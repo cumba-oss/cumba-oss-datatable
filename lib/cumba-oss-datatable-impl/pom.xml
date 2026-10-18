@@ -110,8 +110,8 @@
             <scope>test</scope>
         </dependency>
         <!-- IDataTableReadConcurrencyContract, applied to this module's tables (IDataTable's
-             concurrent-reads contract). Test scope only; the testkit depends on the API module
-             alone, so no cycle. -->
+             concurrent-reads contract), and LoggerCapture, the shared log-capture test helper.
+             Test scope only; the testkit depends on the API module alone, so no cycle. -->
         <dependency>
             <groupId>net.cumba</groupId>
             <artifactId>cumba-oss-datatable-testkit</artifactId>

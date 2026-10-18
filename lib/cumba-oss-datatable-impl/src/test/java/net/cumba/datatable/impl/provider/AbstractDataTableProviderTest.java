@@ -16,9 +16,9 @@ import net.cumba.datatable.DataTableMeta;
 import net.cumba.datatable.IDataTable;
 import net.cumba.datatable.impl.CachedDataTableColumn;
 import net.cumba.datatable.impl.ColumnCachedDataTable;
-import net.cumba.datatable.impl.testsupport.LoggerCapture;
 import net.cumba.datatable.io.FileInfo;
 import net.cumba.datatable.library.IDataTableLibrary;
+import net.cumba.datatable.testkit.LoggerCapture;
 import net.cumba.datatable.values.DataValueType;
 import org.junit.jupiter.api.Test;
 

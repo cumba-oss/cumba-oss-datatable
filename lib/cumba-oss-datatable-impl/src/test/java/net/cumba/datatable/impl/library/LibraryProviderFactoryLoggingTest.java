@@ -9,7 +9,7 @@ import java.io.FileNotFoundException;
 import java.net.URI;
 import java.nio.file.Path;
 import java.util.Map;
-import net.cumba.datatable.impl.testsupport.LoggerCapture;
+import net.cumba.datatable.testkit.LoggerCapture;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
