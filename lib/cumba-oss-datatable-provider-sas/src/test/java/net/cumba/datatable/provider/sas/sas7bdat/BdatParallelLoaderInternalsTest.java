@@ -26,7 +26,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import net.cumba.datatable.impl.CachedDataTableColumn;
-import net.cumba.datatable.provider.sas.testsupport.LoggerCapture;
+import net.cumba.datatable.testkit.LoggerCapture;
 import net.cumba.datatable.values.DataValueType;
 import net.cumba.datatable.values.MissingValue;
 import net.cumba.sasutils.PositionAwareInputStream;

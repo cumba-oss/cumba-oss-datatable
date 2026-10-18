@@ -15,7 +15,7 @@ import net.cumba.datatable.DataTableMeta;
 import net.cumba.datatable.impl.CachedDataTableColumn;
 import net.cumba.datatable.impl.provider.DataTableMetaSupport;
 import net.cumba.datatable.io.FileInfo;
-import net.cumba.datatable.provider.sas.testsupport.LoggerCapture;
+import net.cumba.datatable.testkit.LoggerCapture;
 import net.cumba.datatable.values.DataValueType;
 import net.cumba.datatable.values.MissingValue;
 import net.cumba.sasutils.VariableType;

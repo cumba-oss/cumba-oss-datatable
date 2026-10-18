@@ -7,7 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
-import net.cumba.datatable.provider.sas.testsupport.LoggerCapture;
+import net.cumba.datatable.testkit.LoggerCapture;
 import net.cumba.datatable.values.MissingValue;
 import net.cumba.sasutils.VariableType;
 import net.cumba.sasutils.bdat.VariableBdat;

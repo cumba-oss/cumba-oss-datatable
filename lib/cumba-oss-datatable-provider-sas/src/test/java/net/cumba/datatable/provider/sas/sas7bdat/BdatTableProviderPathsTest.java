@@ -18,7 +18,7 @@ import java.util.List;
 import net.cumba.datatable.DataTableColumnMeta;
 import net.cumba.datatable.IDataTable;
 import net.cumba.datatable.impl.provider.DataTableMetaSupport;
-import net.cumba.datatable.provider.sas.testsupport.LoggerCapture;
+import net.cumba.datatable.testkit.LoggerCapture;
 import net.cumba.datatable.values.DataValueType;
 import net.cumba.sasutils.VariableType;
 import net.cumba.sasutils.bdat.ColumnName;
