@@ -151,7 +151,7 @@ class LoggerCaptureTest
 
             assertEquals(1, snapshot.size(), "a snapshot does not grow with later records");
             assertEquals(2, log.records().size());
-            assertThrows(UnsupportedOperationException.class, () -> snapshot.clear());
+            assertThrows(UnsupportedOperationException.class, snapshot::clear);
         }
     }
 
@@ -181,15 +181,20 @@ class LoggerCaptureTest
         assertNull(logger.getLevel(), "precondition: the logger inherits its level");
         int handlersBefore = logger.getHandlers().length;
 
-        LoggerCapture log = LoggerCapture.attach(name);
-        assertEquals(Level.ALL, logger.getLevel());
-        assertEquals(handlersBefore + 1, logger.getHandlers().length);
-        log.close();
+        try (LoggerCapture log = LoggerCapture.attach(name))
+        {
+            assertEquals(Level.ALL, logger.getLevel());
+            assertEquals(handlersBefore + 1, logger.getHandlers().length);
+            log.close();
 
-        assertNull(logger.getLevel(), "the inherited (null) level is restored");
+            assertNull(logger.getLevel(), "the inherited (null) level is restored");
+            assertEquals(handlersBefore, logger.getHandlers().length);
+            logger.info("after close");
+            assertEquals(List.of(), log.records(), "a closed capture sees nothing more");
+        }
+        // The try-with-resources closed it a second time: closing is idempotent.
+        assertNull(logger.getLevel());
         assertEquals(handlersBefore, logger.getHandlers().length);
-        logger.info("after close");
-        assertEquals(List.of(), log.records(), "a closed capture sees nothing more");
     }
 
 
