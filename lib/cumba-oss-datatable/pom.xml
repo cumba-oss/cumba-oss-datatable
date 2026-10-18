@@ -44,13 +44,11 @@
         <repo.root.dir>${project.basedir}/../..</repo.root.dir>
 
         <mockito.agent>-javaagent:${org.mockito:mockito-core:jar}</mockito.agent>
-        <!-- Lowered from the 0.80 parent default after the DataTableOrder API removal. The deleted
-             order classes (DataTableOrder, DataTableColumnOrder, OrderDirection,
-             DataTableRowComparator) were heavily unit-tested, so removing them dropped the module
-             aggregate to ~0.79; the remaining uncovered lines are pre-existing infrastructure SPI
-             classes (DataTableIndexFactory reflection loader, IO/provider factories) whose
-             behaviour is covered from downstream modules, not here. -->
-        <jacoco.line.coverage>0.78</jacoco.line.coverage>
+        <!-- JaCoCo line floor of this module: the measured line ratio minus 0.02, truncated to two decimals (test-strength programme, TS-Q1); never lowered.
+             The uncovered lines are mostly infrastructure SPI classes (DataTableIndexFactory
+             reflection loader, IO/provider factories) whose behaviour is covered from downstream
+             modules, not here. -->
+        <jacoco.line.coverage>0.86</jacoco.line.coverage>
 
         <!-- Pitest floors (test-strength programme, TS-Q1 / TS-Q3): the cold KILLED-only
              measurement minus 2 points, truncated. Never lowered; re-seated from a cold run

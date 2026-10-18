@@ -41,12 +41,13 @@
         <!--
             Stated explicitly rather than inherited silently: this module carries real gates on
             its MAIN code, and the gates it is measured against should be readable in the module
-            that has to clear them. JaCoCo: the parent default. Pitest floors (test-strength
+            that has to clear them. JaCoCo: the measured line
+            ratio minus 0.02, truncated (TS-Q1). Pitest floors (test-strength
             programme, TS-Q1 / TS-Q3): the cold KILLED-only measurement minus 2 points, truncated;
             never lowered, re-seated from a cold run after every kill wave. Tune only against a
             real measured number, never a guess.
         -->
-        <jacoco.line.coverage>0.80</jacoco.line.coverage>
+        <jacoco.line.coverage>0.96</jacoco.line.coverage>
         <pitest.coverage.target>96</pitest.coverage.target>
         <pitest.mutation.target>93</pitest.mutation.target>
         <pitest.test.strength.target>93</pitest.test.strength.target>

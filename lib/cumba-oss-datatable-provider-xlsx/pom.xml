@@ -51,6 +51,9 @@
         <pitest.mutation.target>94</pitest.mutation.target>
         <pitest.coverage.target>94</pitest.coverage.target>
         <pitest.test.strength.target>96</pitest.test.strength.target>
+        <!-- JaCoCo line floor of this module (test-strength programme, TS-Q1): the measured
+             line ratio minus 0.02, truncated to two decimals; never lowered. -->
+        <jacoco.line.coverage>0.94</jacoco.line.coverage>
     </properties>
 
     <dependencies>
