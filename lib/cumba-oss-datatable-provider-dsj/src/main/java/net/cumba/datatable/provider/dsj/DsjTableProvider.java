@@ -728,7 +728,8 @@ public class DsjTableProvider extends AbstractDataTableProvider
     /**
      * Determines the {@link DataValueType} for a column based on its data type and target data
      * type. The target data type takes precedence when available; otherwise the general data type
-     * is used.
+     * is used. It never answers {@link DataValueType#LONG} (J2: integers are held as floating
+     * point), which is why {@link DsjTableDataParser} has no {@code LONG} arm.
      *
      * @param aType
      *            the column data type from DataSet-JSON.
@@ -792,7 +793,7 @@ public class DsjTableProvider extends AbstractDataTableProvider
         {
             DataValueType dvt = aMetaColumn.getType();
             IDataTypeMapper mapper = typeMappers[aColumnIndex];
-            boolean isNumeric = dvt == DataValueType.DOUBLE || dvt == DataValueType.LONG;
+            boolean isNumeric = dvt == DataValueType.DOUBLE;
 
             int rowCount = aRowSlice.size();
             for (int ridx = 0; ridx < rowCount; ridx++)
@@ -867,10 +868,6 @@ public class DsjTableProvider extends AbstractDataTableProvider
                         {
                             // A number is not a JSON boolean: same ruling as a string above.
                             aDataColumn.addElement(MissingValue.MIS_ERROR);
-                        }
-                        else if (dvt == DataValueType.LONG)
-                        {
-                            aDataColumn.addElement(num.longValue());
                         }
                         else if (dvt == DataValueType.STRING)
                         {
