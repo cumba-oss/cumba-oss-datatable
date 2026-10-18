@@ -88,6 +88,13 @@
             <artifactId>univocity-parsers</artifactId>
         </dependency>
 
+        <!-- LoggerCapture, the shared log-capture test helper. Test scope only; the testkit
+             depends on the API module alone, so no cycle. -->
+        <dependency>
+            <groupId>net.cumba</groupId>
+            <artifactId>cumba-oss-datatable-testkit</artifactId>
+            <scope>test</scope>
+        </dependency>
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter-engine</artifactId>

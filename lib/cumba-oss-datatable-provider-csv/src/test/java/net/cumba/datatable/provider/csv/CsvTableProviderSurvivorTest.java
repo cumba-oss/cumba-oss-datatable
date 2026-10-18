@@ -21,6 +21,7 @@ import net.cumba.datatable.IDataTable;
 import net.cumba.datatable.impl.provider.DataTableMetaSupport;
 import net.cumba.datatable.io.Property;
 import net.cumba.datatable.library.ILibraryMember;
+import net.cumba.datatable.testkit.LoggerCapture;
 import net.cumba.datatable.values.DataValueType;
 import net.cumba.datatable.values.MissingValue;
 import org.junit.jupiter.api.BeforeEach;
@@ -447,8 +448,7 @@ class CsvTableProviderSurvivorTest
         String csv = "NAME,,SCORE\nAlice,1,95.5\n";
         URI uri = writeTempCsv(csv);
 
-        try (net.cumba.datatable.provider.csv.testsupport.LoggerCapture log = net.cumba.datatable.provider.csv.testsupport.LoggerCapture
-                .attach(CsvTableProvider.class.getName()))
+        try (LoggerCapture log = LoggerCapture.attach(CsvTableProvider.class.getName()))
         {
             provider.provide(uri, CsvProviderSupplier.FI_CSV);
             assertTrue(log.containsMessageContaining("CSV column 2 has blank header"),

@@ -13,7 +13,7 @@ import java.util.Map;
 import net.cumba.datatable.DataTableMeta;
 import net.cumba.datatable.IDataTable;
 import net.cumba.datatable.io.Property;
-import net.cumba.datatable.provider.csv.testsupport.LoggerCapture;
+import net.cumba.datatable.testkit.LoggerCapture;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
