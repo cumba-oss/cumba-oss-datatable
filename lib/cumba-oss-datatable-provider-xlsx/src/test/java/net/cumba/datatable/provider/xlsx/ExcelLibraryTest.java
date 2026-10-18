@@ -27,7 +27,7 @@ import net.cumba.datatable.provider.xlsx.library.ExcelLibrary;
 import net.cumba.datatable.provider.xlsx.library.ExcelLibraryMember;
 import net.cumba.datatable.provider.xlsx.library.ExcelLibraryProvider;
 import net.cumba.datatable.provider.xlsx.library.ExcelLibrarySupplier;
-import net.cumba.datatable.provider.xlsx.testsupport.LoggerCapture;
+import net.cumba.datatable.testkit.LoggerCapture;
 import net.cumba.datatable.values.DataValueType;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
