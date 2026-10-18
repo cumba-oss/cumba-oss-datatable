@@ -7,6 +7,7 @@ ordinary **main** code so consumers depend on a normal jar instead of a `test-ja
 |---|---|
 | `MockTable` | a Mockito-backed `IDataTable` from a fluent column spec |
 | `TestMetadataFixtures` | in-memory `IMetadataLibrary` / `IDataTableMetadata` / `IColumnMetadata` / `ICodeList` fixtures |
+| `LoggerCapture` | a capture of what production code logs through `System.Logger` (JUL-backed): `attach(name)` / `attachRoot()` in try-with-resources, then `records()` / `messages()` / `parametersOf(i)` / `indexOfMessageContaining(s)` |
 
 ## Maven coordinates
 
