@@ -9,7 +9,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ForkJoinWorkerThread;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import net.cumba.datatable.ColumnContent;
@@ -52,7 +55,7 @@ class IDataTableReadConcurrencyContractTest
 
     /**
      * The planted first-touch control (PACK G fold, G4 review): a per-column cache filled on first
-     * use, published before it is filled (check-then-act on a plain field, no synchronisation). The
+     * use, published before it is filled (check-then-act, the cache itself unsynchronised). The
      * warm arm's serial reference read fills every cache before the threads start, so it accepts
      * the table — that is the vacuity the cold arm exists for — and the cold arm, whose threads
      * first-touch an untouched instance together, must reject it.
@@ -385,40 +388,88 @@ class IDataTableReadConcurrencyContractTest
 
     /**
      * The planted first-touch control: a per-column value cache built on first use. The slot is
-     * checked, the empty array published into it, and only then filled (with a pause per row that
-     * keeps the window open) — the check-then-act shape of a lazily filled map or array with no
-     * synchronisation. A thread arriving while another fills the column reads its {@code null}s. A
-     * plain array of slots rather than a {@code HashMap} on purpose: the shape under test is the
-     * publication, and a racing {@code HashMap.put} could corrupt the map instead of answering.
+     * checked, the empty array published into it, and only then filled — the check-then-act shape
+     * of a lazily filled map or array with no synchronisation. A thread arriving while another
+     * fills the column reads its {@code null}s. Array caches rather than a {@code HashMap} on
+     * purpose: the shape under test is the publication, and a racing {@code HashMap.put} could
+     * corrupt the map instead of answering.
+     *
+     * <p>
+     * The mismatch is FORCED, not timed: with only a 12-row fill window (about 240 µs) a loaded
+     * runner scheduled the other readers after it, the cold arm saw no race and this control failed
+     * (cumba-oss-datatable run 44187, Pitest's unmutated run, 2026-10-20). A worker that publishes
+     * a cache now writes no cell until some reader has read the LAST row of a published cache still
+     * empty (one latch per instance, so any column's empty read releases every waiting publisher).
+     * That reader has by then seen the whole column empty — a column-content scan reads every row
+     * before it, a row read answers {@code null} — so its answer differs from the serial one
+     * whatever runs next. The thread that built the table never waits, so the reference read stays
+     * serial and the warm arm blind. Nor does a fork-join worker: the parallel-rows pass splits the
+     * rows, and a waiting worker may hold the only task that would read the last row (measured: a 5
+     * s stall in 2 of 300 runs). That pass therefore races only by chance; the three rounds carry
+     * the forced mismatch.
      */
     private static final class FirstTouchCacheTable extends Delegating
     {
 
-        // Published before it is filled on purpose: the first-touch race this fixture models.
-        private final @Nullable Object[][] columns;
+        /** A safety bound only: the barrier-released readers arrive long before it. */
+        private static final long MEET_SECONDS = 5;
+
+        private final Thread owner = Thread.currentThread();
+
+        // Published before it is filled on purpose: the first-touch race this fixture models. The
+        // slots are atomic only so another reader sees a published cache at once; the cache itself
+        // is a plain array, filled after the empty last-row read.
+        private final AtomicReferenceArray<Object[]> columns;
+
+        private final CountDownLatch readEmpty = new CountDownLatch(1);
 
         FirstTouchCacheTable(IDataTable aDelegate)
         {
             super(aDelegate);
-            columns = new Object[aDelegate.getColumnCount()][];
+            columns = new AtomicReferenceArray<>(aDelegate.getColumnCount());
         }
 
 
         @Override
         public @Nullable Object getValue(long aRow, int aColumn)
         {
-            Object[] cache = columns[aColumn];
+            Object[] cache = columns.get(aColumn);
             if (cache == null)
             {
                 cache = new Object[(int) delegate.getRowCount()];
-                columns[aColumn] = cache;
+                columns.set(aColumn, cache);
+                if (Thread.currentThread() != owner
+                        && !(Thread.currentThread() instanceof ForkJoinWorkerThread))
+                {
+                    awaitAnEmptyRead();
+                }
                 for (int r = 0; r < cache.length; r++)
                 {
-                    hold();
                     cache[r] = delegate.getValue(r, aColumn);
                 }
+                return cache[(int) aRow];
             }
-            return cache[(int) aRow];
+            Object value = cache[(int) aRow];
+            if (value == null && aRow == cache.length - 1)
+            {
+                readEmpty.countDown();
+            }
+            return value;
+        }
+
+
+        private void awaitAnEmptyRead()
+        {
+            try
+            {
+                // false (nobody came within the bound) needs no handling: the cold arm then finds
+                // no race and the test's assertThrows fails, saying nothing was thrown
+                readEmpty.await(MEET_SECONDS, TimeUnit.SECONDS);
+            }
+            catch (InterruptedException ex)
+            {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 
