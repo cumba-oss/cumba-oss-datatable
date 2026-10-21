@@ -384,9 +384,13 @@ public class XptTableProvider extends AbstractDataTableProvider
     /**
      * Build a {@link DataTableMeta} from a pre-parsed XPT dataset descriptor without iterating any
      * observations.
+     *
+     * @throws net.cumba.sasutils.xpt.XptFormatException
+     *             if the member's NAMESTR records carry a defect ({@link DatasetXpt#getDefect()}).
      */
-    protected DataTableMeta buildMeta(URI aUri, DatasetXpt aDataSet)
+    protected DataTableMeta buildMeta(URI aUri, DatasetXpt aDataSet) throws IOException
     {
+        aDataSet.requireReadable();
         DataTableMetaSupport dtms = new DataTableMetaSupport(getMetadata());
 
         dtms.setTable(aUri, aDataSet.getName());
@@ -478,12 +482,14 @@ public class XptTableProvider extends AbstractDataTableProvider
      *            the parsed dataset descriptor.
      * @return the parsed data table.
      * @throws net.cumba.sasutils.xpt.XptFormatException
-     *             if the file is truncated inside an observation.
+     *             if the member's NAMESTR records carry a defect ({@link DatasetXpt#getDefect()}),
+     *             or the file is truncated inside an observation.
      * @throws IOException
      *             in case of any I/O error.
      */
     public IDataTable provide(URI aUri, File aFile, DatasetXpt aDataSet) throws IOException
     {
+        aDataSet.requireReadable();
         DataTableMetaSupport dtms = new DataTableMetaSupport(getMetadata());
 
         dtms.setTable(aUri, aDataSet.getName());

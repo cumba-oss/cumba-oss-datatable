@@ -35,7 +35,8 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Reads SAS Transport (XPT) files as multi-dataset libraries, parsing dataset and variable metadata
- * from the transport file headers.
+ * from the transport file headers. A file whose layout is damaged is refused as a whole; a member
+ * whose NAMESTR records carry a defect is listed without columns, and only opening it fails.
  */
 public class XptLibraryProvider extends AbstractLibraryProvider
 {
@@ -110,9 +111,13 @@ public class XptLibraryProvider extends AbstractLibraryProvider
             {
                     0
             };
-            DataTableColumnMeta[] columns = ds.getVariables().stream()//
-                    .map(v -> mapToColumnMeta(v, counter[0]++, dsUri))//
-                    .toArray(DataTableColumnMeta[]::new);
+            // A member whose NAMESTR records carry a defect is listed without columns (its
+            // variables may not even have a type); opening it fails with that defect, while the
+            // other members of the file still list and open.
+            DataTableColumnMeta[] columns = ds.getDefect() != null ? new DataTableColumnMeta[0]
+                    : ds.getVariables().stream()//
+                            .map(v -> mapToColumnMeta(v, counter[0]++, dsUri))//
+                            .toArray(DataTableColumnMeta[]::new);
 
             XptLibraryMember mem = XptLibraryMember.builder()//
                     .library(lib)//
