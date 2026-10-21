@@ -20,6 +20,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import net.cumba.datatable.DataTableColumnMeta;
 import net.cumba.datatable.DataTableMeta;
 import net.cumba.datatable.IDataTable;
 import net.cumba.datatable.library.IDataTableLibrary;
@@ -254,8 +255,8 @@ class XptMalformedFileTest
                     .getMembers().toList();
             assertEquals(List.of(firstName, "SECOND"),
                     members.stream().map(XptLibraryMember::getName).toList());
-            assertEquals(columnNames(expected),
-                    Arrays.stream(members.get(0).getColumns()).map(c -> c.getName()).toList());
+            assertEquals(columnNames(expected), Arrays.stream(members.get(0).getColumns())
+                    .map(DataTableColumnMeta::getName).toList());
             assertSameRows(expected,
                     new XptTableProvider().provide(members.get(0), XptProviderSupplier.FI_XPT));
             XptLibraryMember second = members.get(1);
@@ -273,7 +274,7 @@ class XptMalformedFileTest
         assertEquals(columnNames(expected),
                 Arrays.stream(new XptTableProvider()
                         .provideMetaData(firstUri, XptProviderSupplier.FI_XPT).getColumns())
-                        .map(c -> c.getName()).toList());
+                        .map(DataTableColumnMeta::getName).toList());
 
         URI secondUri = URI.create(uri + "#SECOND");
         assertInstanceOf(XptFormatException.class, assertThrows(IOException.class,
@@ -286,7 +287,8 @@ class XptMalformedFileTest
 
     private static List<String> columnNames(IDataTable aTable)
     {
-        return Arrays.stream(aTable.getMetaData().getColumns()).map(c -> c.getName()).toList();
+        return Arrays.stream(aTable.getMetaData().getColumns()).map(DataTableColumnMeta::getName)
+                .toList();
     }
 
 
