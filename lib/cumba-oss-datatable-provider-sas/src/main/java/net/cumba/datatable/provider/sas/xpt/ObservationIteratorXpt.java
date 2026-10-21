@@ -30,7 +30,13 @@ import org.thshsh.struct.Struct;
 
 /**
  * This class is used so that we can stream Observations into memory and not have to read them all
- * at once
+ * at once.
+ * <p>
+ * {@link Iterator} methods cannot throw a checked exception, so {@link #hasNext()} and
+ * {@link #next()} report a failed read - a truncated file is an
+ * {@link net.cumba.sasutils.xpt.XptFormatException} - as an {@link IllegalStateException} whose
+ * cause is the {@link IOException}; {@code XptTableProvider} unwraps it. The constructors are not
+ * bound by that contract and throw the {@code IOException} itself.
  *
  * @author daniel.watson
  *
@@ -75,13 +81,41 @@ public class ObservationIteratorXpt implements Iterator<XptObservation>
 
     private List<XptVarParser> parsers;
 
-    public ObservationIteratorXpt(DatasetXpt aDataSet, InputStream aStream)
+    /**
+     * Creates an iterator over the observations of {@code aDataSet}, decoding character values as
+     * {@link #DEFAULT_CHARSET}.
+     *
+     * @param aDataSet
+     *            the parsed member whose observations are read
+     * @param aStream
+     *            a stream over the whole XPT file, positioned at its first byte; the iterator skips
+     *            to the member's observation start byte and does not close the stream
+     * @throws IOException
+     *             if skipping to the observation start fails
+     */
+    public ObservationIteratorXpt(DatasetXpt aDataSet, InputStream aStream) throws IOException
     {
         this(aDataSet, DEFAULT_CHARSET, aStream);
     }
 
 
+    /**
+     * Creates an iterator over the observations of {@code aDataSet}.
+     *
+     * @param aDataSet
+     *            the parsed member whose observations are read
+     * @param aCharset
+     *            the charset character values are decoded with
+     * @param aStream
+     *            a stream over the whole XPT file, positioned at its first byte; the iterator skips
+     *            to the member's observation start byte and does not close the stream
+     * @throws IOException
+     *             if skipping to the observation start fails (it used to escape as an
+     *             {@code IllegalArgumentException}, which the provider's {@code IOException} path
+     *             did not catch)
+     */
     public ObservationIteratorXpt(DatasetXpt aDataSet, Charset aCharset, InputStream aStream)
+        throws IOException
     {
 
         member = aDataSet;
@@ -100,18 +134,11 @@ public class ObservationIteratorXpt implements Iterator<XptObservation>
         }
         observationSize = offset;
 
-        try
-        {
-            // The frame reader owns the stream, the pushback, the read buffer and all three
-            // end-of-member decisions (F-prov-02 truncated tail, F-prov-11 header-record end,
-            // blank padding); this iterator only maps frames to XptObservations.
-            frames = new ObservationFrameReaderXpt(aStream, observationSize,
-                    member.getObservationStartByte());
-        }
-        catch (IOException e)
-        {
-            throw new IllegalArgumentException(e);
-        }
+        // The frame reader owns the stream, the pushback, the read buffer and all three
+        // end-of-member decisions (F-prov-02 truncated tail, F-prov-11 header-record end,
+        // blank padding); this iterator only maps frames to XptObservations.
+        frames = new ObservationFrameReaderXpt(aStream, observationSize,
+                member.getObservationStartByte());
         buffer = new byte[observationSize];
 
     }

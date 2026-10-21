@@ -104,6 +104,9 @@ public class XptVarParser
      * @param aLength
      *            the number of bytes (1-8) comprising the IBM float.
      * @return the IEEE 754 double value, or a NaN encoding a SAS missing value.
+     * @throws IllegalArgumentException
+     *             if {@code aLength} is outside 1..8; {@code ParserXpt} refuses a NAMESTR with such
+     *             a numeric length, so a parsed file never reaches this.
      */
     public static double ibmToIeee(byte[] aBuffer, int aOffset, int aLength)
     {

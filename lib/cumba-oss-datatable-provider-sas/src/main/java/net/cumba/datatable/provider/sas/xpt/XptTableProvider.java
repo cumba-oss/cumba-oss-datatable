@@ -348,8 +348,11 @@ public class XptTableProvider extends AbstractDataTableProvider
      * @param aFragment
      *            the dataset name selected by the URI fragment, or blank for the first dataset.
      * @return the metadata for the selected dataset.
+     * @throws net.cumba.sasutils.xpt.XptFormatException
+     *             if the file is not a well-formed XPT file.
      * @throws IOException
-     *             if the file holds no datasets, or none matching {@code aFragment}.
+     *             if the file cannot be read, holds no datasets, or none matching
+     *             {@code aFragment}.
      */
     private DataTableMeta buildMetaFrom(File aFile, URI aUri, @Nullable String aFragment)
         throws IOException
@@ -415,6 +418,8 @@ public class XptTableProvider extends AbstractDataTableProvider
      * @param aFile
      *            the XPT file.
      * @return the parsed data table.
+     * @throws net.cumba.sasutils.xpt.XptFormatException
+     *             if the file is not a well-formed XPT file, or is truncated inside an observation.
      * @throws IOException
      *             in case of any I/O error.
      */
@@ -442,6 +447,8 @@ public class XptTableProvider extends AbstractDataTableProvider
      * @param aDataSetName
      *            the dataset name to look up (case-insensitive).
      * @return the parsed data table.
+     * @throws net.cumba.sasutils.xpt.XptFormatException
+     *             if the file is not a well-formed XPT file, or is truncated inside an observation.
      * @throws IOException
      *             in case of any I/O error, or if the named dataset is not present in the file.
      */
@@ -470,6 +477,8 @@ public class XptTableProvider extends AbstractDataTableProvider
      * @param aDataSet
      *            the parsed dataset descriptor.
      * @return the parsed data table.
+     * @throws net.cumba.sasutils.xpt.XptFormatException
+     *             if the file is truncated inside an observation.
      * @throws IOException
      *             in case of any I/O error.
      */

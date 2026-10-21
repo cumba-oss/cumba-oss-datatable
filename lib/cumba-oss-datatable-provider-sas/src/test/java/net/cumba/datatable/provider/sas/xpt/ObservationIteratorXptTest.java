@@ -11,12 +11,15 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.io.ByteArrayInputStream;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import net.cumba.sasutils.xpt.DatasetHeaderXpt;
 import net.cumba.sasutils.xpt.DatasetXpt;
+import net.cumba.sasutils.xpt.LibraryXpt;
 import net.cumba.sasutils.xpt.VariableXpt;
 import net.cumba.sasutils.xpt.XptConstants;
 import org.junit.jupiter.api.Test;
@@ -46,7 +49,7 @@ class ObservationIteratorXptTest
 
 
     @Test
-    void testGetAndSetCharset()
+    void testGetAndSetCharset() throws IOException
     {
         DatasetXpt ds = createMockDataset(4);
         ByteArrayInputStream in = new ByteArrayInputStream(new byte[0]);
@@ -60,7 +63,7 @@ class ObservationIteratorXptTest
 
 
     @Test
-    void testConstructorWithCharset()
+    void testConstructorWithCharset() throws IOException
     {
         DatasetXpt ds = createMockDataset(4);
         ByteArrayInputStream in = new ByteArrayInputStream(new byte[0]);
@@ -71,7 +74,7 @@ class ObservationIteratorXptTest
 
 
     @Test
-    void testHasNextEmptyStream()
+    void testHasNextEmptyStream() throws IOException
     {
         DatasetXpt ds = createMockDataset(4);
         ByteArrayInputStream in = new ByteArrayInputStream(new byte[0]);
@@ -82,7 +85,7 @@ class ObservationIteratorXptTest
 
 
     @Test
-    void testHasNextWithAllSpaces()
+    void testHasNextWithAllSpaces() throws IOException
     {
         // A buffer full of spaces (SENTINEL) means no real data
         DatasetXpt ds = createMockDataset(4);
@@ -98,7 +101,7 @@ class ObservationIteratorXptTest
 
 
     @Test
-    void testHasNextAndNextWithData()
+    void testHasNextAndNextWithData() throws IOException
     {
         DatasetXpt ds = createMockDataset(4);
         byte[] data = "Test".getBytes(StandardCharsets.UTF_8);
@@ -114,7 +117,7 @@ class ObservationIteratorXptTest
 
 
     @Test
-    void testMultipleObservations()
+    void testMultipleObservations() throws IOException
     {
         DatasetXpt ds = createMockDataset(4);
         // Two observations: "AAAA" and "BBBB"
@@ -146,7 +149,7 @@ class ObservationIteratorXptTest
 
 
     @Test
-    void testPartialReadOfObservationDataThrows()
+    void testPartialReadOfObservationDataThrows() throws IOException
     {
         DatasetXpt ds = createMockDataset(8);
         byte[] data =
@@ -164,7 +167,7 @@ class ObservationIteratorXptTest
 
 
     @Test
-    void testTruncationAfterCompleteObservationsThrows()
+    void testTruncationAfterCompleteObservationsThrows() throws IOException
     {
         DatasetXpt ds = createMockDataset(4);
         // one complete observation, then the file ends 2 bytes into the second one
@@ -180,7 +183,7 @@ class ObservationIteratorXptTest
 
 
     @Test
-    void testShortAllPaddingTailIsCleanEndOfFile()
+    void testShortAllPaddingTailIsCleanEndOfFile() throws IOException
     {
         DatasetXpt ds = createMockDataset(8);
         // one complete observation followed by a 3-byte tail of record padding (spaces)
@@ -191,6 +194,48 @@ class ObservationIteratorXptTest
         assertTrue(iter.hasNext());
         assertNotNull(iter.next());
         assertFalse(iter.hasNext(), "an all-sentinel short tail is a clean end, not truncation");
+    }
+
+
+    /**
+     * A constructor is not bound by the Iterator contract: when it cannot skip to the member's
+     * observations, the IOException itself reaches the caller. It used to be wrapped in an
+     * IllegalArgumentException, which XptTableProvider's IOException path - it unwraps only an
+     * IllegalStateException - let through unchecked.
+     */
+    @Test
+    void aConstructorThatCannotReachTheObservationsThrowsTheIoException() throws IOException
+    {
+        VariableXpt variable = new VariableXpt();
+        variable.name = "V1";
+        variable.variableTypeId = 2;
+        variable.length = 4;
+        DatasetXpt ds = new DatasetXpt(new LibraryXpt(new File("unused.xpt")),
+                new DatasetHeaderXpt());
+        ds.getVariables().add(variable);
+        ds.setObservationStartByte(XptConstants.HEADER_TAG.length() * 4L);
+        IOException synthetic = new IOException("synthetic seek failure");
+        try (InputStream failing = new InputStream()
+        {
+
+            @Override
+            public int read() throws IOException
+            {
+                throw synthetic;
+            }
+
+
+            @Override
+            public int read(byte[] aBuffer, int aOffset, int aLength) throws IOException
+            {
+                throw synthetic;
+            }
+        })
+        {
+            IOException e = assertThrows(IOException.class,
+                    () -> new ObservationIteratorXpt(ds, failing));
+            assertEquals(synthetic, e);
+        }
     }
 
     // --- F-D16: IOException in the read path is surfaced as IllegalStateException whose
@@ -239,7 +284,7 @@ class ObservationIteratorXptTest
 
 
     @Test
-    void aHeaderRecordFillingTheWholeBufferIsNotAnObservation()
+    void aHeaderRecordFillingTheWholeBufferIsNotAnObservation() throws IOException
     {
         // observationSize == the tag length, so `buffer.length - 20` is 0 and the old bound
         // `i < 0` could never hold: the tag was always read as data.
@@ -253,7 +298,7 @@ class ObservationIteratorXptTest
 
 
     @Test
-    void aHeaderRecordExactlyFillingTheRestOfTheBufferIsNotAnObservation()
+    void aHeaderRecordExactlyFillingTheRestOfTheBufferIsNotAnObservation() throws IOException
     {
         // 25-byte observations: the tag starts at index 5 of the second buffer and all 20 of its
         // bytes are present, but the old strict `<` skipped the comparison at i == 5 == checkEnd.
@@ -267,7 +312,7 @@ class ObservationIteratorXptTest
 
 
     @Test
-    void aHeaderRecordSplitAcrossTwoReadsIsNotAnObservation()
+    void aHeaderRecordSplitAcrossTwoReadsIsNotAnObservation() throws IOException
     {
         // 30-byte observations: the second buffer holds 20 bytes of padding then only the first
         // 10 bytes of the tag. The remaining 10 are completed from the stream.
@@ -282,7 +327,7 @@ class ObservationIteratorXptTest
 
 
     @Test
-    void textThatMerelyStartsLikeTheHeaderTagIsStillAnObservation()
+    void textThatMerelyStartsLikeTheHeaderTagIsStillAnObservation() throws IOException
     {
         // The discriminator must stay the FULL 20-byte tag. Weakening it to a prefix match would
         // end the dataset early on ordinary character data - here a value that shares the tag's
@@ -299,7 +344,7 @@ class ObservationIteratorXptTest
 
 
     @Test
-    void bytesReadToCompleteTheTagAreGivenBackWhenTheyDoNotCompleteIt()
+    void bytesReadToCompleteTheTagAreGivenBackWhenTheyDoNotCompleteIt() throws IOException
     {
         // The split-tag completion reads 10 bytes ahead. When they do not complete the tag those
         // bytes are real observation data and must reappear in the following rows - otherwise the
@@ -351,7 +396,7 @@ class ObservationIteratorXptTest
 
 
     @Test
-    void nextReadsForItselfWhenTheCallerNeverAsksHasNext()
+    void nextReadsForItselfWhenTheCallerNeverAsksHasNext() throws IOException
     {
         // Iterator contract: next() is allowed on its own. It keeps its own "needToRead" flag, so a
         // next() that relied on hasNext() having read would hand the SAME buffer back twice — every
