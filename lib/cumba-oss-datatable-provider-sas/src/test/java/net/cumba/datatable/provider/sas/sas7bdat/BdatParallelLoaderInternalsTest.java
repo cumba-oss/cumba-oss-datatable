@@ -21,10 +21,13 @@ import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import net.cumba.datatable.impl.CachedDataTableColumn;
 import net.cumba.datatable.testkit.LoggerCapture;
 import net.cumba.datatable.values.DataValueType;
@@ -481,6 +484,60 @@ class BdatParallelLoaderInternalsTest
 
 
     @Test
+    void aFirstMismatchInColumnZeroIsNotReplacedByALaterPagesColumn() throws IOException
+    {
+        // Pages are consumed in file order, so the first disagreement is the earliest page's even
+        // when that is column 0 -- the one index the "not yet seen" test (-1) sits next to. Page 1
+        // disagrees in columns 0 and 1, every later page only in column 1. One worker, so the
+        // pages are parsed in file order and the column-0 parser's first call is page 1's row 0.
+        LoaderFixture f = new LoaderFixture("numeric1_15x4733");
+        DataValueType[] types = f.types.clone();
+        assertEquals(DataValueType.DOUBLE, types[0], "an all-numeric fixture");
+        assertEquals(DataValueType.DOUBLE, types[1], "an all-numeric fixture");
+        types[0] = DataValueType.STRING;
+        AtomicBoolean firstCell = new AtomicBoolean(true);
+        ByteOrder byteOrder = f.dataset.getByteOrder().getByteOrder();
+        List<BdatVarParser> parsers = new ArrayList<>(f.parsers);
+        parsers.set(0, new BdatVarParser(f.dataset.getVariables().get(0),
+                StandardCharsets.ISO_8859_1, byteOrder)
+        {
+
+            @Override
+            public Object getValue(byte[] aBuffer)
+            {
+                return firstCell.getAndSet(false) ? (Object) 1.0 : "x";
+            }
+        });
+        parsers.set(1, new BdatVarParser(f.dataset.getVariables().get(1),
+                StandardCharsets.ISO_8859_1, byteOrder)
+        {
+
+            @Override
+            public Object getValue(byte[] aBuffer)
+            {
+                return "x";
+            }
+        });
+        CachedDataTableColumn[] columns = new CachedDataTableColumn[types.length];
+        for (int i = 0; i < columns.length; i++)
+        {
+            columns[i] = new CachedDataTableColumn(i, types[i]);
+        }
+
+        try (LoggerCapture log = LoggerCapture.attach(LOGGER_NAME))
+        {
+            BdatParallelLoader.LoadResult result = new BdatParallelLoader(f.dataset, f.stream(),
+                    parsers, columns, types, _ ->
+                    {
+                    }, 1, 4).load();
+            assertEquals(4733, result.rowCount());
+            assertEquals(1 + result.rowCount(), result.typeMismatchCount());
+            assertTrue(reportedMismatch(log, 1 + result.rowCount(), 0), parameters(log).toString());
+        }
+    }
+
+
+    @Test
     void agreeingTypesAreNotReported() throws IOException
     {
         // Guards the report against firing on the normal path: a WARNING on every load would
@@ -619,6 +676,9 @@ class BdatParallelLoaderInternalsTest
 
         IOException ex = assertThrows(IOException.class, loader::load);
         assertSame(boom, ex, "the reader's own IOException must not be re-wrapped");
+        assertTrue(Arrays.stream(ex.getSuppressed()).anyMatch(ExecutionException.class::isInstance),
+                "the consumer's ExecutionException (its stack) must survive as a suppressed one: "
+                        + Arrays.toString(ex.getSuppressed()));
     }
 
 
@@ -637,6 +697,225 @@ class BdatParallelLoaderInternalsTest
         IOException ex = assertThrows(IOException.class, loader::load);
         assertSame(boom, ex.getCause(),
                 "the worker's own cause must reach the caller, not the ExecutionException wrapper");
+        assertTrue(Arrays.stream(ex.getSuppressed()).anyMatch(ExecutionException.class::isInstance),
+                Arrays.toString(ex.getSuppressed()));
+    }
+
+
+    @Test
+    void aProducerFailureBesideAWorkerFailureTravelsAsSuppressed() throws IOException
+    {
+        // The worker's failure is surfaced, but a concurrent producer failure is often the real
+        // root cause, so it must not be dropped. Deterministic: the first page's worker fails only
+        // after the producer thread -- which fails on the second page request -- has terminated.
+        LoaderFixture f = new LoaderFixture("doubles_12x25");
+        IllegalStateException workerBoom = new IllegalStateException("worker: malformed page");
+        IllegalStateException producerBoom = new IllegalStateException("producer: no page index");
+        AtomicReference<Thread> producer = new AtomicReference<>();
+        Iterator<BdatParallelLoader.PageSupplier> source = new Iterator<>()
+        {
+
+            private int requests;
+
+            @Override
+            public boolean hasNext()
+            {
+                return true;
+            }
+
+
+            @Override
+            public BdatParallelLoader.PageSupplier next()
+            {
+                if (requests++ > 0)
+                {
+                    throw producerBoom;
+                }
+                producer.set(Thread.currentThread());
+                return () ->
+                {
+                    joinQuietly(producer.get());
+                    throw workerBoom;
+                };
+            }
+        };
+        BdatParallelLoader loader = new BdatParallelLoader(f.dataset, source, f.parsers,
+                f.columns(), f.types, _ ->
+                {
+                }, 2, 4);
+
+        IOException ex = assertThrows(IOException.class, loader::load);
+        assertSame(workerBoom, ex.getCause());
+        assertTrue(Arrays.asList(ex.getSuppressed()).contains(producerBoom),
+                "the producer's failure must travel with the worker's: "
+                        + Arrays.toString(ex.getSuppressed()));
+    }
+
+
+    @Test
+    void aProducerBlockedOnTheInFlightCapIsInterruptedWhenAWorkerFails() throws IOException
+    {
+        // With a cap of one, the producer's next step after the first page is a wait -- for the
+        // first page's permit, which a failed page never returns. Only the consumer's interrupt
+        // can end that wait; without it the producer never exits and load() waits for it forever.
+        // Here the second page request is that wait: interruptible, and bounded, so that a missing
+        // interrupt fails the assertion below instead of hanging the build.
+        LoaderFixture f = new LoaderFixture("doubles_12x25");
+        IllegalStateException boom = new IllegalStateException("malformed first page");
+        CountDownLatch never = new CountDownLatch(1);
+        AtomicBoolean producerInterrupted = new AtomicBoolean();
+        Iterator<BdatParallelLoader.PageSupplier> source = new Iterator<>()
+        {
+
+            private int requests;
+
+            @Override
+            public boolean hasNext()
+            {
+                return requests < 2;
+            }
+
+
+            @Override
+            public BdatParallelLoader.PageSupplier next()
+            {
+                if (requests++ == 0)
+                {
+                    return () ->
+                    {
+                        throw boom;
+                    };
+                }
+                try
+                {
+                    assertFalse(never.await(5, TimeUnit.SECONDS), "never released");
+                }
+                catch (InterruptedException e)
+                {
+                    producerInterrupted.set(true);
+                    Thread.currentThread().interrupt();
+                }
+                throw new IllegalStateException("second page request ended");
+            }
+        };
+        BdatParallelLoader loader = new BdatParallelLoader(f.dataset, source, f.parsers,
+                f.columns(), f.types, _ ->
+                {
+                }, 2, 1);
+
+        IOException ex = assertThrows(IOException.class, loader::load);
+        assertSame(boom, ex.getCause());
+        assertTrue(producerInterrupted.get(),
+                "the failed load must interrupt its producer rather than wait for it");
+    }
+
+
+    @Test
+    void theLoadDoesNotReturnWhileASiblingWorkerIsStillRunning()
+        throws IOException, InterruptedException
+    {
+        // CRITICAL contract of load(): after a failure it returns only once every worker has
+        // stopped, so a worker can never touch the caller's resources (the mmap segment) after
+        // they are released. The second page's worker ignores the shutdown interrupt until the
+        // probe releases it, so a load() that does not wait returns first. No sleep decides the
+        // result: the correct loader CANNOT return before the release, and `finishedBeforeReturn`
+        // is read at the moment load() returns.
+        LoaderFixture f = new LoaderFixture("doubles_12x25");
+        IllegalStateException boom = new IllegalStateException("malformed first page");
+        CountDownLatch secondRunning = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        AtomicBoolean secondFinished = new AtomicBoolean();
+        List<BdatParallelLoader.PageSupplier> suppliers = List.of(() ->
+        {
+            awaitUninterruptibly(secondRunning);
+            throw boom;
+        }, () ->
+        {
+            secondRunning.countDown();
+            awaitUninterruptibly(release);
+            secondFinished.set(true);
+            return null;
+        });
+        BdatParallelLoader loader = new BdatParallelLoader(f.dataset, suppliers.iterator(),
+                f.parsers, f.columns(), f.types, _ ->
+                {
+                }, 2, 4);
+
+        AtomicReference<Throwable> outcome = new AtomicReference<>();
+        AtomicBoolean finishedBeforeReturn = new AtomicBoolean();
+        CountDownLatch returned = new CountDownLatch(1);
+        Thread loading = new Thread(() ->
+        {
+            try
+            {
+                loader.load();
+            }
+            catch (IOException | RuntimeException e)
+            {
+                outcome.set(e);
+            }
+            finally
+            {
+                finishedBeforeReturn.set(secondFinished.get());
+                returned.countDown();
+            }
+        }, "probe-load");
+        loading.setDaemon(true);
+        loading.start();
+        try
+        {
+            assertTrue(secondRunning.await(30, TimeUnit.SECONDS), "the second page never ran");
+            assertFalse(returned.await(300, TimeUnit.MILLISECONDS),
+                    "load() returned while a worker was still running");
+        }
+        finally
+        {
+            release.countDown();
+        }
+        assertTrue(returned.await(30, TimeUnit.SECONDS), "load() never returned");
+        assertTrue(finishedBeforeReturn.get(), "load() returned before its worker had stopped");
+        assertSame(boom, outcome.get().getCause());
+    }
+
+
+    private static void awaitUninterruptibly(CountDownLatch aLatch)
+    {
+        boolean interrupted = false;
+        try
+        {
+            while (true)
+            {
+                try
+                {
+                    assertTrue(aLatch.await(30, TimeUnit.SECONDS), "latch never released");
+                    return;
+                }
+                catch (InterruptedException e)
+                {
+                    interrupted = true;
+                }
+            }
+        }
+        finally
+        {
+            if (interrupted)
+            {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
+
+    private static void joinQuietly(Thread aThread)
+    {
+        try
+        {
+            aThread.join(30_000);
+        }
+        catch (InterruptedException e)
+        {
+            Thread.currentThread().interrupt();
+        }
     }
 
 

@@ -485,13 +485,28 @@ public class BdatTableProvider extends AbstractDataTableProvider
         {
             BdatTableDataParser tableParser = new BdatTableDataParser(builtMeta);
 
-            ObservationIteratorBdat2 iter = new ObservationIteratorBdat2(aDataSet, aStream);
-            while (iter.hasNext())
+            try
             {
-                tableParser.addDataRow(new BdatObservation(parsers, iter.next()));
+                ObservationIteratorBdat2 iter = new ObservationIteratorBdat2(aDataSet, aStream);
+                while (iter.hasNext())
+                {
+                    tableParser.addDataRow(new BdatObservation(parsers, iter.next()));
+                }
+                identifiedDeletedRecords = iter.getParsedDeletedRowCount();
             }
-
-            identifiedDeletedRecords = iter.getParsedDeletedRowCount();
+            catch (IllegalStateException ex)
+            {
+                // The page iterator wraps a read failure (a file cut short: EOFException) as an
+                // IllegalStateException to honour the Iterator contract. Restore the declared
+                // throws IOException, as XptTableProvider does (F-D16) and as the parallel paths
+                // already did; the iterator's wrapper survives as a suppressed exception.
+                if (ex.getCause() instanceof IOException ioe)
+                {
+                    ioe.addSuppressed(ex);
+                    throw ioe;
+                }
+                throw ex;
+            }
             table = tableParser.completeTable();
         }
 

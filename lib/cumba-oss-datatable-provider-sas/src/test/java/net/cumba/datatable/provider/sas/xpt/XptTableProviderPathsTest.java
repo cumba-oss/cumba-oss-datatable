@@ -369,6 +369,11 @@ class XptTableProviderPathsTest
         IOException ex = assertThrows(IOException.class,
                 () -> new NoDownloadProvider().provide(cut.toUri(), cut.toFile()));
         assertTrue(ex.getMessage().contains("Truncated XPT file"), ex.getMessage());
+        // the iterator's wrapper is not lost: it travels as a suppressed exception
+        assertTrue(
+                java.util.Arrays.stream(ex.getSuppressed())
+                        .anyMatch(IllegalStateException.class::isInstance),
+                java.util.Arrays.toString(ex.getSuppressed()));
     }
 
 

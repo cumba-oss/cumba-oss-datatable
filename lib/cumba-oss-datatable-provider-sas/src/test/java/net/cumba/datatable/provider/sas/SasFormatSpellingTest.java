@@ -65,6 +65,8 @@ class SasFormatSpellingTest
             new Row("8.2", 0, 0, true, "8.2"), //
             new Row("DATE9.", 0, 0, true, "DATE9."), //
             new Row(" 8.2 ", 0, 0, false, "8.2"), //
+            // the '.' may be the name's first character (a bare ".2" decimals spelling)
+            new Row(".2", 0, 0, true, ".2"), //
             new Row("BEST8", 0, 0, true, "BEST8."), //
             // a blank name on a character column: no format, whatever its width
             new Row(null, 10, 0, false, null), //
@@ -100,8 +102,8 @@ class SasFormatSpellingTest
      * Planted control: the rule the XPT readers had before this plan (a blank name is no format,
      * whatever the width; decimals appended on any column) must fail this table, and exactly on the
      * rows it got wrong -- the named character format with decimals, the four bare {@code w.d} rows
-     * and the three pass-through rows of the PACK G fold (it appended a {@code .} to a name already
-     * holding the whole spelling). If it passed, the table could not tell the fix from the defect.
+     * and the four pass-through rows (it appended a {@code .} to a name already holding the whole
+     * spelling). If it passed, the table could not tell the fix from the defect.
      */
     @Test
     void theOldDropRuleFailsExactlyTheBareWdRows()
@@ -116,8 +118,8 @@ class SasFormatSpellingTest
                     + (aDecimals > 0 ? aDecimals : "");
         };
         List<String> wrong = mismatches(oldRule);
-        assertEquals(8, wrong.size(), wrong::toString);
-        assertEquals(List.of("$CHAR8.", "8.", "8.1", "3.", "12.2", "8.2", "DATE9.", "8.2"),
+        assertEquals(9, wrong.size(), wrong::toString);
+        assertEquals(List.of("$CHAR8.", "8.", "8.1", "3.", "12.2", "8.2", "DATE9.", "8.2", ".2"),
                 wrong.stream().map(s -> s.substring(s.indexOf("expected=") + 9, s.indexOf(']')))
                         .toList());
     }

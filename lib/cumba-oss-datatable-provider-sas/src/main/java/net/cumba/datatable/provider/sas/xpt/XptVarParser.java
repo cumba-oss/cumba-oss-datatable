@@ -134,11 +134,9 @@ public class XptVarParser
             mantissa = (mantissa << 8) | (aBuffer[aOffset + i] & 0xFF);
         }
 
-        if (aLength < 8)
-        {
-            // handle numbers with length < 8
-            mantissa = mantissa << ((8 - aLength) * 8);
-        }
+        // promote a shorter number to the high end of the 56-bit mantissa; for aLength == 8 the
+        // shift is 0, so no length test is needed
+        mantissa = mantissa << ((8 - aLength) * 8);
 
         // Handle zero
         if (mantissa == 0)

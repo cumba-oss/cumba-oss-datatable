@@ -276,6 +276,125 @@ class BdatTableProviderPathsTest
 
     // ==================== progress events on all three load paths ====================
 
+    /** The three load paths, as {@code {bdat.parallel, bdat.mmap}}. */
+    private static final String[][] PATHS =
+    {
+            {
+                    "false", "false"
+            },
+            {
+                    "true", "false"
+            },
+            {
+                    "true", "true"
+            }
+    };
+
+    @Test
+    void aFileCutShortFailsAsAnIoExceptionOnEveryPath(@TempDir Path aTmp) throws IOException
+    {
+        // numeric1_15x4733: 1024-byte header + 60 pages of 4096 bytes, rows spread over the data
+        // pages. Cut after page 30, half the rows are gone. The stream paths run into the end of
+        // the file; the mmap path skips the declared pages beyond the mapped file and must then be
+        // stopped by the row-count check -- never a short table, and never an exception type the
+        // caller does not catch (IOException is the declared contract; an IllegalStateException
+        // escaping the load reaches the UI as an unexpected-error dialog).
+        byte[] all = Files.readAllBytes(fixture("numeric1_15x4733", aTmp));
+        assertEquals(1024 + 60 * 4096, all.length, "the fixture's layout");
+        Path cut = aTmp.resolve("cut.sas7bdat");
+        Files.write(cut, java.util.Arrays.copyOf(all, 1024 + 30 * 4096));
+        for (String[] mode : PATHS)
+        {
+            String where = "parallel=" + mode[0] + ", mmap=" + mode[1];
+            IOException ex = assertThrows(IOException.class, () -> load(cut, mode[0], mode[1]),
+                    where);
+            if ("true".equals(mode[1]))
+            {
+                assertTrue(ex.getMessage().contains("Can't read all rows. Expected=4733"),
+                        where + ": " + ex.getMessage());
+            }
+            if ("false".equals(mode[0]))
+            {
+                // the end of the file, as the reader saw it, with the iterator's wrapper kept
+                assertTrue(ex instanceof java.io.EOFException, where + ": " + ex);
+                assertTrue(java.util.Arrays.stream(ex.getSuppressed())
+                        .anyMatch(IllegalStateException.class::isInstance), where);
+            }
+        }
+    }
+
+
+    @Test
+    void aStringLongerInUtf8ThanDeclaredWidensTheColumnOnEveryPath(@TempDir Path aTmp)
+        throws IOException
+    {
+        // charset_wlt1 (Windows Latin 1): Species is a 16-byte CHARACTER column. Sixteen 0xE4
+        // bytes ('ä') fill one cell; in UTF-8 that is 32 bytes, so the load must widen the
+        // declared length, on the parallel paths exactly as on the sequential one (the parallel
+        // tail completes the columns before it reconciles).
+        byte[] all = Files.readAllBytes(fixture("charset_wlt1", aTmp));
+        byte[] probe = "Iris-setosa     ".getBytes(StandardCharsets.ISO_8859_1);
+        int at = indexOf(all, probe);
+        assertTrue(at > 0, "the fixture holds an uncompressed 'Iris-setosa' cell");
+        java.util.Arrays.fill(all, at, at + probe.length, (byte) 0xE4);
+        Path patched = aTmp.resolve("wide.sas7bdat");
+        Files.write(patched, all);
+        for (String[] mode : PATHS)
+        {
+            String where = "parallel=" + mode[0] + ", mmap=" + mode[1];
+            IDataTable table = load(patched, mode[0], mode[1]);
+            DataTableColumnMeta species = table.getMetaData().getColumn("Species");
+            assertEquals(32, species.getLength(), where);
+        }
+    }
+
+
+    @Test
+    void theRowLimitAdmitsExactlyTheLargestArrayLength()
+    {
+        // A header declaring more rows than one column buffer can hold is refused up front, before
+        // anything is allocated; exactly SOFT_MAX_ARRAY_LENGTH is still admitted (this fake has no
+        // further header, so the admitted load then fails on it -- with anything but the refusal).
+        long limit = net.cumba.datatable.impl.databuffer.AbstractDataBuffer.SOFT_MAX_ARRAY_LENGTH;
+        OutOfMemoryError refused = assertThrows(OutOfMemoryError.class,
+                () -> new BdatTableProvider().provide(URI.create("file:///x.sas7bdat"),
+                        InputStream.nullInputStream(), rowCount(limit + 1)));
+        assertEquals("Too many rows!", refused.getMessage());
+        Throwable admitted = assertThrows(Throwable.class,
+                () -> new BdatTableProvider().provide(URI.create("file:///x.sas7bdat"),
+                        InputStream.nullInputStream(), rowCount(limit)));
+        assertFalse(admitted instanceof OutOfMemoryError, admitted.toString());
+    }
+
+
+    /** A descriptor that declares only a row count. */
+    private static DatasetBdat rowCount(long aRows)
+    {
+        return new DatasetBdat()
+        {
+
+            @Override
+            public Long getRowCount()
+            {
+                return aRows;
+            }
+        };
+    }
+
+
+    private static int indexOf(byte[] aHaystack, byte[] aNeedle)
+    {
+        for (int i = 0; i + aNeedle.length <= aHaystack.length; i++)
+        {
+            if (java.util.Arrays.equals(aHaystack, i, i + aNeedle.length, aNeedle, 0,
+                    aNeedle.length))
+            {
+                return i;
+            }
+        }
+        return -1;
+    }
+
 
     @Test
     void theFileAndStreamOverloadsAgreeWithTheUriEntryPoint(@TempDir Path aTmp) throws IOException

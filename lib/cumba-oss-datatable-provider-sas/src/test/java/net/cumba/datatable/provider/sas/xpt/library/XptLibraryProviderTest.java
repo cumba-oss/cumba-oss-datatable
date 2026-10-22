@@ -18,6 +18,7 @@ import net.cumba.datatable.library.IDataTableLibrary;
 import net.cumba.datatable.library.ILibraryMember;
 import net.cumba.datatable.provider.sas.xpt.XptProviderSupplier;
 import net.cumba.datatable.provider.sas.xpt.XptTableProvider;
+import net.cumba.datatable.testkit.LoggerCapture;
 import net.cumba.datatable.values.DataValueType;
 import net.cumba.sasutils.VariableType;
 import net.cumba.sasutils.xpt.VariableXpt;
@@ -262,10 +263,17 @@ class XptLibraryProviderTest
     {
         VariableXpt v = makeVar(null, VariableType.CHARACTER, "anon", (short) 8, null, (short) 0,
                 (short) 0);
-        DataTableColumnMeta meta = provider.mapToColumnMeta(v, 2, URI.create("file:///x.xpt"));
-        assertEquals(2, meta.getIndex());
-        assertEquals("V3", meta.getName());
-        assertEquals(DataValueType.STRING, meta.getType());
+        try (LoggerCapture log = LoggerCapture.attach(XptLibraryProvider.class.getName()))
+        {
+            DataTableColumnMeta meta = provider.mapToColumnMeta(v, 2, URI.create("file:///x.xpt"));
+            assertEquals(2, meta.getIndex());
+            assertEquals("V3", meta.getName());
+            assertEquals(DataValueType.STRING, meta.getType());
+            // a synthesised name is a guess at a broken NAMESTR record, so it is logged -- as
+            // XptTableProvider.addColumn logs it when the same member is opened
+            assertTrue(log.containsMessageContaining("has no name"), log.messages().toString());
+            assertTrue(log.containsMessageContaining("V3"), log.messages().toString());
+        }
     }
 
     // ==================== getFullFormatName ====================

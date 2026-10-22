@@ -41,13 +41,38 @@ class XptNumberArmNaNTest
 
 
     /**
+     * The two defensive arms, which a parsed file never reaches ({@code XptVarParser.getValue}
+     * yields a boxed Double or a String): a {@code null} cell is the column type's empty value --
+     * {@code ""} for a CHARACTER column, {@code MIS_UNKNOWN} for a numeric one -- exactly as the
+     * BDAT twin's arm answers, and any other value type is {@code MIS_UNKNOWN}.
+     */
+    @Test
+    void theNullAndForeignValueArmsAnswerAsTheBdatTwinDoes() throws ReflectiveOperationException
+    {
+        assertEquals("", addOne(null, DataValueType.STRING), "null cell, CHARACTER column");
+        assertEquals(MissingValue.MIS_UNKNOWN, addOne(null, DataValueType.DOUBLE),
+                "null cell, numeric column");
+        assertEquals(MissingValue.MIS_UNKNOWN, addOne(new Object(), DataValueType.DOUBLE),
+                "a value of no handled type");
+    }
+
+
+    /**
      * Runs the private {@code addData2Column} over a one-row slice whose only cell is the given raw
      * value, and returns what the column then holds.
      */
     private static @Nullable Object addOne(Object aRawValue) throws ReflectiveOperationException
     {
-        DataTableColumnMeta meta = DataTableColumnMeta.builder().index(0).name("X")
-                .type(DataValueType.DOUBLE).build();
+        return addOne(aRawValue, DataValueType.DOUBLE);
+    }
+
+
+    /** As {@link #addOne(Object)}, for a column of the given type. */
+    private static @Nullable Object addOne(@Nullable Object aRawValue, DataValueType aType)
+        throws ReflectiveOperationException
+    {
+        DataTableColumnMeta meta = DataTableColumnMeta.builder().index(0).name("X").type(aType)
+                .build();
         DataTableMeta tableMeta = DataTableMeta.builder().rowCount(1).totalRowCount(1)
                 .setColumns(meta).build();
         Class<?> parserCls = Class.forName(
@@ -66,7 +91,7 @@ class XptNumberArmNaNTest
                 return aRawValue;
             }
         };
-        CachedDataTableColumn col = new CachedDataTableColumn(0, DataValueType.DOUBLE);
+        CachedDataTableColumn col = new CachedDataTableColumn(0, aType);
         Method m = parserCls.getDeclaredMethod("addData2Column", List.class, int.class,
                 DataTableColumnMeta.class, CachedDataTableColumn.class);
         m.setAccessible(true);

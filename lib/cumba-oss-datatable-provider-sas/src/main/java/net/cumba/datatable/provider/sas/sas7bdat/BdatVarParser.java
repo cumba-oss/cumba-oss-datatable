@@ -185,15 +185,11 @@ public class BdatVarParser
             res = (res << 8) | (aBuffer[i] & 0xFF);
         }
 
-        if (aLength < 8)
-        {
-            // F-prov-06: promote the accumulated aLength-byte value to the high end of the
-            // 64-bit word. The value was accumulated one BYTE at a time, so the promotion is
-            // (8 - aLength) * 8 BITS - the same arithmetic as the sibling decoder
-            // XptVarParser.ibmToIeee - not 8 - aLength.
-            int shift = (8 - aLength) * 8;
-            res = res << shift;
-        }
+        // F-prov-06: promote the accumulated aLength-byte value to the high end of the 64-bit
+        // word. The value was accumulated one BYTE at a time, so the promotion is
+        // (8 - aLength) * 8 BITS - the same arithmetic as the sibling decoder
+        // XptVarParser.ibmToIeee - not 8 - aLength. For aLength == 8 the shift is 0.
+        res = res << ((8 - aLength) * 8);
 
         return res;
     }
