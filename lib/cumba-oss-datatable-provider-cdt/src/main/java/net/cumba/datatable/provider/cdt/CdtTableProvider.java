@@ -16,7 +16,6 @@ import net.cumba.datatable.help.URIHelper;
 import net.cumba.datatable.impl.provider.AbstractDataTableProvider;
 import net.cumba.datatable.io.FileInfo;
 import net.cumba.datatable.io.Property;
-import net.cumba.datatable.library.ILibraryMember;
 
 import org.jspecify.annotations.Nullable;
 
@@ -39,8 +38,6 @@ public class CdtTableProvider extends AbstractDataTableProvider
                     + " for future use; currently accepted but not enforced.",
             true);
 
-    private static final List<Property> PROPERTIES = List.of();
-
     @SuppressWarnings("this-escape")
     public CdtTableProvider()
     {
@@ -53,21 +50,6 @@ public class CdtTableProvider extends AbstractDataTableProvider
     public List<FileInfo> getSupportedFileInfos()
     {
         return CdtProviderSupplier.FIS;
-    }
-
-
-    @Override
-    public List<Property> getProviderProperties(URI aUri, @Nullable FileInfo aFileInfo)
-    {
-        return PROPERTIES;
-    }
-
-
-    @Override
-    public List<Property> getProviderProperties(ILibraryMember aMember,
-            @Nullable FileInfo aFileInfo)
-    {
-        return PROPERTIES;
     }
 
 

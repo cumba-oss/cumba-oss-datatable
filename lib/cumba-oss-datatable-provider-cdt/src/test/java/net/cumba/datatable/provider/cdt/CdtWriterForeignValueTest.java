@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
 import java.math.BigDecimal;
 import net.cumba.datatable.DataTableColumnMeta;
 import net.cumba.datatable.DataTableMeta;
@@ -71,6 +72,36 @@ class CdtWriterForeignValueTest
     }
 
 
+    /**
+     * A one-cell {@code TIME8.} table like {@link #foreignTable}, except that the cell is
+     * {@code 0.0} on the first read and {@code 86400.0} on every later one; {@code aReads[0]}
+     * counts the reads.
+     */
+    private static IDataTable midnightThenOneDayTable(int[] aReads)
+    {
+        IDataTable inner = foreignTable(DataValueType.DOUBLE, "TIME8.", "unused");
+        return new ColumnCachedDataTable(inner.getMetaData(), placeholderColumn())
+        {
+
+            @Override
+            public @Nullable Object getValue(long aRow, int aColumn)
+            {
+                inner.getValue(aRow, aColumn);
+                return aReads[0]++ == 0 ? 0.0 : 86_400.0;
+            }
+        };
+    }
+
+
+    private static CachedDataTableColumn placeholderColumn()
+    {
+        CachedDataTableColumn column = new CachedDataTableColumn(0, DataValueType.STRING);
+        column.addElement("placeholder");
+        column.complete();
+        return column;
+    }
+
+
     private static String body(IDataTable aTable)
     {
         String text = CdtWriter.toString(aTable);
@@ -87,7 +118,10 @@ class CdtWriterForeignValueTest
     {
         IDataValue dv = new DataValueString("SCREENED");
 
-        assertTrue(body(foreignTable(DataValueType.STRING, null, dv)).contains("SCREENED"),
+        // exactly the wrapped text: DataValueString.toString() is "\"SCREENED\"", which contains
+        // the word too, so only the whole field tells the two apart
+        assertEquals("\nSCREENED\n" + CdtWriter.FENCE + "\n",
+                body(foreignTable(DataValueType.STRING, null, dv)),
                 "an IDataValue cell must be written as its wrapped value, not as its toString()");
     }
 
@@ -187,6 +221,23 @@ class CdtWriterForeignValueTest
         assertEquals("col V type=Time format=TIME8.", midnight.lines().toList().get(1), midnight);
         assertTrue(body(foreignTable(DataValueType.DOUBLE, "TIME8.", 0.0)).contains("00:00:00"),
                 "midnight is the first representable time");
+    }
+
+
+    @Test
+    void aTimeThatLeavesTheRangeAfterTheKindScanIsStillRefused()
+    {
+        // The kind scan reads every cell first and demotes a TIME column holding a value outside
+        // [0, 86400) to Num, so a table that keeps its values never reaches renderTime's own range
+        // check. A foreign table need not keep them: this one answers 0 (midnight) to the scan and
+        // exactly one day afterwards. The writer must still refuse the value, not write it as the
+        // impossible time 24:00:00.
+        int[] reads = new int[1];
+        IDataTable table = midnightThenOneDayTable(reads);
+        IOException ex = assertThrows(IOException.class,
+                () -> CdtWriter.writeDataset(table, null, null, null, new StringBuilder()));
+        assertTrue(ex.getMessage().contains("TIME value 86400.0"), ex.getMessage());
+        assertEquals(2, reads[0], "one read by the kind scan, one by the row writer");
     }
 
 
