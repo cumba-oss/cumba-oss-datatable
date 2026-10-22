@@ -127,8 +127,11 @@ class SyntheticDataTableTest
         {
                 "x"
         }, 2);
-        assertThrows(IndexOutOfBoundsException.class, () -> t.getValue(2, 0));
-        assertThrows(IndexOutOfBoundsException.class, () -> t.getValue(-1, 0));
+        assertEquals("row 2 outside [0, 2)",
+                assertThrows(IndexOutOfBoundsException.class, () -> t.getValue(2, 0)).getMessage());
+        assertEquals("row -1 outside [0, 2)",
+                assertThrows(IndexOutOfBoundsException.class, () -> t.getValue(-1, 0))
+                        .getMessage());
     }
 
     // ⚠ REDUCTION (register R2): the internal twin ends with noFormatCatalogIsConfigured(),

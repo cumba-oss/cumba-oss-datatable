@@ -55,7 +55,7 @@ public final class TestMetadataFixtures
 
     public static ICodelistEntry entry(String aCode, String aDecode)
     {
-        return new FixtureCodelistEntry(aCode, aDecode, null, Map.of());
+        return new FixtureCodelistEntry(aCode, aDecode, null);
     }
 
 
@@ -73,7 +73,7 @@ public final class TestMetadataFixtures
      */
     public static ICodelistEntry entry(String aCode, String aDecode, String aConceptId)
     {
-        return new FixtureCodelistEntry(aCode, aDecode, aConceptId, Map.of());
+        return new FixtureCodelistEntry(aCode, aDecode, aConceptId);
     }
 
     // ------------------------------------------------------------------
@@ -676,8 +676,9 @@ public final class TestMetadataFixtures
     }
 
 
-    private record FixtureCodelistEntry(String code, String decode, @Nullable String conceptId,
-            Map<String, Object> meta) implements ICodelistEntry
+    /** A codelist entry; the fixtures never give an entry metadata of its own. */
+    private record FixtureCodelistEntry(String code, String decode,
+            @Nullable String conceptId) implements ICodelistEntry
     {
 
         @Override
@@ -704,14 +705,14 @@ public final class TestMetadataFixtures
         @Override
         public Set<String> getMetaKeys()
         {
-            return Collections.unmodifiableSet(meta.keySet());
+            return Collections.emptySet();
         }
 
 
         @Override
         public Optional<Object> getMetaValue(String aKey)
         {
-            return Optional.ofNullable(meta.get(aKey));
+            return Optional.empty();
         }
     }
 

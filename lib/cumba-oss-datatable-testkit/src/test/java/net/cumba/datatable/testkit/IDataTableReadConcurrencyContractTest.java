@@ -12,6 +12,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ForkJoinWorkerThread;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -269,6 +270,67 @@ class IDataTableReadConcurrencyContractTest
         synchronized (aCalls)
         {
             return ++aCalls[0];
+        }
+    }
+
+
+    /**
+     * The cold arm takes exactly one untouched instance per round, one for the serial reference and
+     * one for the parallel rows -- and a single round is allowed.
+     */
+    @Test
+    void theColdArmTakesOneInstancePerRoundPlusTheReferenceAndTheParallelRows()
+    {
+        AtomicInteger handedOut = new AtomicInteger();
+
+        assertDoesNotThrow(() -> IDataTableReadConcurrencyContract.checkCold(() ->
+        {
+            handedOut.incrementAndGet();
+            return table(6);
+        }, 2, 1));
+
+        assertEquals(3, handedOut.get());
+    }
+
+
+    /** The cold arm also compares the parallel row stream of an untouched instance. */
+    @Test
+    void theColdArmRejectsARowStreamThatDisagreesWithGetRow()
+    {
+        IDataTable other = table(12);
+        AssertionError error = assertThrows(AssertionError.class,
+                () -> IDataTableReadConcurrencyContract.checkCold(() -> new Delegating(table(12))
+                {
+
+                    @Override
+                    public Stream<IDataTableRow> getRows()
+                    {
+                        return other.getRows().skip(1);
+                    }
+                }, 2, 1));
+        assertTrue(error.getMessage().contains("getRows().parallel() on an untouched instance"),
+                error.getMessage());
+    }
+
+
+    /**
+     * A caller interrupted while it waits for the reading threads gets an assertion error and keeps
+     * its interrupt flag.
+     */
+    @Test
+    void anInterruptedCallerFailsAndKeepsItsInterruptFlag()
+    {
+        Thread.currentThread().interrupt();
+        try
+        {
+            AssertionError error = assertThrows(AssertionError.class,
+                    () -> IDataTableReadConcurrencyContract.check(table(6)));
+            assertEquals("interrupted", error.getMessage());
+            assertTrue(Thread.currentThread().isInterrupted());
+        }
+        finally
+        {
+            Thread.interrupted();
         }
     }
 
