@@ -234,8 +234,9 @@ class MockTableTest
     @Test
     void missingAndBlankFastPathsAgreeWithTheCellValues()
     {
-        // The stubs these exercise exist because Mockito answers an unstubbed default method
-        // `false`, which silently turned collected values from [1, 3] into ["", ""] once.
+        // The fast paths (isMissingOrNull / isEmptyOrMissing) are the interface defaults over
+        // getValue. History: the Mockito-era fixture left them unstubbed, Mockito answered an
+        // unstubbed default `false`, and collected values turned from [1, 3] into ["", ""] once.
         IDataTable t = MockTable.of().col("X", "v", "", null).build();
 
         assertFalse(t.isMissingOrNull(0, 0));
@@ -359,13 +360,12 @@ class MockTableTest
     @Test
     void tableGetDataValueDelegatesToTheColumnView()
     {
-        // IDataTable.getDataValue(row, col) is a DEFAULT method, `getColumn(col).getDataValue
-        // (row)`, and Mockito does NOT run an unstubbed default method -- so MockTable stubs the
-        // table view as well, from the SAME cells array as the column view. ⛔ Do not "simplify"
-        // by deleting that stub on the strength of a NO_COVERAGE report against it: that reading
-        // is a pitest lambda-attribution artifact and deleting the stub took 14 tests red
-        // (measured 2026-09-11). This test pins that the two views answer the same INSTANCE, not
-        // merely an equal one, which is what makes the duplication safe.
+        // IDataTable.getDataValue(row, col) is a DEFAULT method (`getColumn(col).getDataValue
+        // (row)` in spirit; literally a re-wrap through DataValueSupport.getAsDataValue). The real
+        // table overrides it only so BOTH views hand back the SAME stored cell instance, not an
+        // equal re-wrap -- this test pins that instance identity. History: the Mockito-era fixture
+        // had to stub the table view separately from the column view, and deleting that stub on
+        // the strength of a NO_COVERAGE report once took 14 tests red (2026-09-11).
         IDataTable t = MockTable.of().col("A", "x").colLong("L", 7L).build();
 
         for (int c = 0; c < 2; c++)
@@ -602,8 +602,9 @@ class MockTableTest
     @Test
     void realRowIndexIsTheDisplayRowIndex()
     {
-        // MockTable models a non-filtered, non-sorted base table; the unstubbed Mockito default
-        // of 0 would mask the actual row in every Violation the engine emits.
+        // MockTable models a non-filtered, non-sorted base table: the interface default
+        // range-checks and echoes the row. History: the Mockito-era fixture had to stub this; an
+        // unstubbed 0 would have masked the actual row in every Violation the engine emits.
         IDataTable t = MockTable.of().col("A", "x", "y", "z").build();
 
         assertEquals(0L, t.getRealRowIndex(0));
@@ -906,12 +907,12 @@ class MockTableTest
 
 
     @Test
-    void columnAndColumnMetaAccessorsAreStubbed()
+    void columnAndColumnMetaAccessorsAnswerTheRealValues()
     {
-        // col.getRowCount(), meta.getColumn(idx) and a NON-ZERO colMeta.getIndex() were all
-        // unasserted, so a mutant deleting each stub survived behind Mockito's defaults
-        // (0L / null / 0). meta.getColumn(idx) is the accessor ScalarSemantics uses to read a
-        // column's declared type.
+        // col.getRowCount(), meta.getColumn(idx) and a NON-ZERO colMeta.getIndex() were once
+        // unasserted (history: a mutant deleting each of the then-stubs survived behind
+        // Mockito's defaults 0L / null / 0). meta.getColumn(idx) is the accessor ScalarSemantics
+        // uses to read a column's declared type.
         IDataTable t = MockTable.of().col("A", "a1", "a2").col("B", "b1", "b2").build();
 
         assertEquals(2L, t.getColumn(0).getRowCount());
@@ -954,10 +955,9 @@ class MockTableTest
         // colSasMissing fixture in this class uses a value that fails BOTH ("x",
         // "NOT-A-NUMBER"), so without this a mutant swapping Long.parseLong for
         // Double.parseDouble inside allParseAsLong survives: it would classify this column LONG,
-        // and Long.valueOf("1.5") would then throw out of build() — failing HERE, loudly, which
-        // is exactly what hoisting that parse out of the thenReturn(...) argument bought. Before
-        // the hoist the same throw happened with a Mockito stubbing open and resurfaced as an
-        // UnfinishedStubbingException in an unrelated later test.
+        // and Long.parseLong("1.5") in sasMissingCell would then throw out of build() — failing
+        // HERE, loudly. (History: in the Mockito-era fixture the same throw happened with a
+        // stubbing open and resurfaced as an UnfinishedStubbingException in an unrelated test.)
         IDataTable t = MockTable.of().colSasMissing("D", "1.5", null).build();
 
         assertEquals(DataValueType.STRING, t.getMetaData().getOptionalColumn("D").getType());
@@ -1051,6 +1051,29 @@ class MockTableTest
 
 
     @Test
+    void colDouble_aNaNWhosePayloadIsNoMissingCodeIsRejected()
+    {
+        // Measured 2026-10-22 (review round 1, L2): for such a NaN a production double column
+        // answers the raw NaN from getValue but a MISSING-typed cell from getDataValue. One cell
+        // object cannot give two answers, so build() refuses the input instead of pinning half of
+        // the product. A MissingValue's own payload and the bare NaN stay accepted.
+        // (A quiet NaN: the JVM need not preserve a signalling pattern through longBitsToDouble.)
+        double payload = Double.longBitsToDouble(0x7ff8000000000123L);
+        MockTable builder = MockTable.of().colDouble("D", payload);
+
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, builder::build);
+        assertTrue(ex.getMessage().contains("0x7ff8000000000123"), ex.getMessage());
+        assertTrue(ex.getMessage().contains("names no MissingValue code"), ex.getMessage());
+
+        IDataTable ok = MockTable.of().colDouble("D", MissingValue.MIS_A.asDouble(), Double.NaN)
+                .build();
+        assertEquals(MissingValue.MIS_A, ok.getValue(0, 0));
+        assertEquals(MissingValue.MIS, ok.getValue(1, 0));
+        assertEquals(DataValueType.MISSING, ok.getDataValue(0, 0).getType());
+    }
+
+
+    @Test
     void cellsAnswerTheRealDefaults_getValueAsNumberAndIsEmptyOrMissing()
     {
         // Both were unstubbed on the mock and answered null / false for every cell.
@@ -1108,6 +1131,14 @@ class MockTableTest
                 assertThrows(IndexOutOfBoundsException.class, () -> t.getValue(0, 9)).getMessage());
         assertEquals(ExMsgs.indexOutOfBounds("row", 7L, 0L, 1L),
                 assertThrows(IndexOutOfBoundsException.class, () -> t.getColumn(0).getValue(7))
+                        .getMessage());
+        // ⚠ row == rowCount with a bad column too: under the `>` boundary mutant of the table's
+        // own row check the read falls through to the COLUMN check and answers the column
+        // message -- the review's example (round 1, M1). The row message must win here as well.
+        assertEquals(ExMsgs.indexOutOfBounds("row", 1L, 0L, 1L),
+                assertThrows(IndexOutOfBoundsException.class, () -> t.getValue(1, 9)).getMessage());
+        assertEquals(ExMsgs.indexOutOfBounds("row", 1L, 0L, 1L),
+                assertThrows(IndexOutOfBoundsException.class, () -> t.getDataValue(1, 9))
                         .getMessage());
     }
 

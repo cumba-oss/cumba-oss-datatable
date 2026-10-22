@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Function;
+import net.cumba.datatable.ColumnContent;
 import net.cumba.datatable.DataTableColumnMeta;
 import net.cumba.datatable.DataTableMeta;
 import net.cumba.datatable.IDataTable;
@@ -39,41 +40,79 @@ import org.junit.jupiter.api.Test;
  * </p>
  *
  * <p>
- * The literal covers every column kind of the builder — {@code col} (incl. a missing and a blank
- * cell), {@code colSasMissing} in both its LONG and its STRING shape, {@code colLong},
+ * Three literals. The first covers every column kind of the builder — {@code col} (incl. a missing
+ * and a blank cell), {@code colSasMissing} in both its LONG and its STRING shape, {@code colLong},
  * {@code colDouble} (incl. {@code 30.0}, {@code -0.0} and {@code NaN}, the three values whose
- * rendering or storage the product normalises). Byte-identical in both twins; the constructors it
- * uses are public with the same signatures in both impls.
+ * rendering or storage the product normalises). The second drives the buffers {@code complete()}
+ * specialises: an all-integral DOUBLE column ({@code DataBufferIntegralDouble}), a repetitive
+ * STRING column ({@code DataBufferFactor}), an all-missing {@code colSasMissing} (a LONG column of
+ * nothing but {@code MIS}), and a {@code MissingValue}-payload NaN in a DOUBLE column (a NaN whose
+ * payload names NO missing code is rejected by the builder: measured here 2026-10-22, a production
+ * double column answers it raw from {@code getValue} and as a missing from {@code getDataValue},
+ * review round 1 L2). The third is a 0-row table ({@code NO_ROWS}, and the {@code 0 <= row < 0}
+ * bounds text). Byte-identical in both twins; the constructors it uses are public with the same
+ * signatures in both impls.
  * </p>
  */
 class MockTableBufferParityTest
 {
 
-    /** Column KIND order of the builder: col, colSasMissing, colLong, colDouble. */
-    private static final int ROWS = 5;
+    /** A NaN carrying a {@link MissingValue} payload, as a SAS special missing is stored. */
+    private static final double PAYLOAD_NAN = MissingValue.MIS_A.asDouble();
 
-    private static IDataTable fixture()
+    /** One literal: the fixture and the oracle built from the same cells. */
+    private record Case(String name, IDataTable fixture, IDataTable oracle)
     {
-        return MockTable.of().name("DM") //
+    }
+
+    private static List<Case> cases()
+    {
+        List<Case> out = new ArrayList<>();
+
+        // 1. every column kind; column KIND order of the builder: col, colSasMissing, colLong,
+        // colDouble
+        IDataTable f1 = MockTable.of().name("DM") //
                 .col("S", "a", "", null, "007", "b") //
                 .colSasMissing("K", "007", null, "7", "-3", "0") //
                 .colSasMissing("T", "x", null, "1.5", "", "y") //
                 .colLong("L", 7L, null, -3L, 0L, Long.MAX_VALUE) //
                 .colDouble("D", 30.0, null, -0.0, Double.NaN, 36.6) //
                 .build();
-    }
+        List<CachedDataTableColumn> c1 = new ArrayList<>();
+        c1.add(column(0, DataValueType.STRING, "a", "", MissingValue.MIS, "007", "b"));
+        c1.add(column(1, DataValueType.LONG, 7L, MissingValue.MIS, 7L, -3L, 0L));
+        c1.add(column(2, DataValueType.STRING, "x", MissingValue.MIS, "1.5", "", "y"));
+        c1.add(column(3, DataValueType.LONG, 7L, MissingValue.MIS, -3L, 0L, Long.MAX_VALUE));
+        c1.add(column(4, DataValueType.DOUBLE, 30.0, MissingValue.MIS, -0.0, Double.NaN, 36.6));
+        out.add(new Case("every kind", f1, new ColumnCachedDataTable(f1.getMetaData(), c1)));
 
+        // 2. the specialised buffers: a repetitive STRING column (factor), an all-missing
+        // colSasMissing (LONG of nothing but MIS), an all-integral DOUBLE column, a DOUBLE column
+        // with a MissingValue-payload NaN (a SAS special missing)
+        IDataTable f2 = MockTable.of().name("AE") //
+                .col("F", "a", "a", "b", "a", "b", "b") //
+                .colSasMissing("M", null, null, null, null, null, null) //
+                .colDouble("I", 1.0, 2.0, null, 3.0, 0.0, -4.0) //
+                .colDouble("P", 1.5, PAYLOAD_NAN, 2.5, null, 1.5, Double.NaN) //
+                .build();
+        List<CachedDataTableColumn> c2 = new ArrayList<>();
+        c2.add(column(0, DataValueType.STRING, "a", "a", "b", "a", "b", "b"));
+        c2.add(column(1, DataValueType.LONG, MissingValue.MIS, MissingValue.MIS, MissingValue.MIS,
+                MissingValue.MIS, MissingValue.MIS, MissingValue.MIS));
+        c2.add(column(2, DataValueType.DOUBLE, 1.0, 2.0, MissingValue.MIS, 3.0, 0.0, -4.0));
+        c2.add(column(3, DataValueType.DOUBLE, 1.5, PAYLOAD_NAN, 2.5, MissingValue.MIS, 1.5,
+                Double.NaN));
+        out.add(new Case("specialised buffers", f2,
+                new ColumnCachedDataTable(f2.getMetaData(), c2)));
 
-    /** The same literal through the production column and table classes. */
-    private static IDataTable oracle(DataTableMeta aMeta)
-    {
-        List<CachedDataTableColumn> cols = new ArrayList<>();
-        cols.add(column(0, DataValueType.STRING, "a", "", MissingValue.MIS, "007", "b"));
-        cols.add(column(1, DataValueType.LONG, 7L, MissingValue.MIS, 7L, -3L, 0L));
-        cols.add(column(2, DataValueType.STRING, "x", MissingValue.MIS, "1.5", "", "y"));
-        cols.add(column(3, DataValueType.LONG, 7L, MissingValue.MIS, -3L, 0L, Long.MAX_VALUE));
-        cols.add(column(4, DataValueType.DOUBLE, 30.0, MissingValue.MIS, -0.0, Double.NaN, 36.6));
-        return new ColumnCachedDataTable(aMeta, cols);
+        // 3. no rows at all
+        IDataTable f3 = MockTable.of().name("EMPTY").col("S").colLong("L").colDouble("D").build();
+        List<CachedDataTableColumn> c3 = new ArrayList<>();
+        c3.add(column(0, DataValueType.STRING));
+        c3.add(column(1, DataValueType.LONG));
+        c3.add(column(2, DataValueType.DOUBLE));
+        out.add(new Case("0 rows", f3, new ColumnCachedDataTable(f3.getMetaData(), c3)));
+        return out;
     }
 
 
@@ -92,115 +131,151 @@ class MockTableBufferParityTest
     @Test
     void theFixtureMetaIsWhatTheOracleIsBuiltOn()
     {
-        IDataTable fx = fixture();
-        DataTableMeta meta = fx.getMetaData();
+        List<Case> cases = cases();
+        assertEquals(3, cases.size());
+        Case first = cases.get(0);
+        DataTableMeta meta = first.fixture().getMetaData();
         assertEquals(List.of("S", "K", "T", "L", "D"),
                 meta.getAllColumns().map(DataTableColumnMeta::getName).toList());
         assertEquals(
                 List.of(DataValueType.STRING, DataValueType.LONG, DataValueType.STRING,
                         DataValueType.LONG, DataValueType.DOUBLE),
                 meta.getAllColumns().map(DataTableColumnMeta::getType).toList());
-        IDataTable or = oracle(meta);
-        assertEquals(or.getRowCount(), fx.getRowCount());
-        assertEquals(or.getColumnCount(), fx.getColumnCount());
-        assertEquals(ROWS, fx.getRowCount());
+        assertEquals(DataValueType.LONG,
+                cases.get(1).fixture().getMetaData().getColumn(1).getType(),
+                "an all-missing colSasMissing column is LONG");
+        for (Case c : cases)
+        {
+            assertEquals(c.oracle().getRowCount(), c.fixture().getRowCount(), c.name());
+            assertEquals(c.oracle().getColumnCount(), c.fixture().getColumnCount(), c.name());
+        }
+        assertEquals(5, first.fixture().getRowCount());
+        assertEquals(6, cases.get(1).fixture().getRowCount());
+        assertEquals(0, cases.get(2).fixture().getRowCount());
+        assertEquals(ColumnContent.NO_ROWS, cases.get(2).fixture().getColumnContent(0));
     }
 
 
     @Test
     void everyCellAnswersAlikeThroughTheTableView()
     {
-        IDataTable fx = fixture();
-        IDataTable or = oracle(fx.getMetaData());
-        for (int c = 0; c < fx.getColumnCount(); c++)
+        int cells = 0;
+        for (Case cs : cases())
         {
-            for (long r = 0; r < ROWS; r++)
+            IDataTable fx = cs.fixture();
+            IDataTable or = cs.oracle();
+            for (int c = 0; c < fx.getColumnCount(); c++)
             {
-                String at = "table[" + r + "," + c + "] ";
-                same(at + "getValue", or.getValue(r, c), fx.getValue(r, c));
-                sameCell(at, or.getDataValue(r, c), fx.getDataValue(r, c));
-                assertEquals(or.hashCodeAt(r, c), fx.hashCodeAt(r, c), at + "hashCodeAt");
-                assertEquals(or.isMissingOrNull(r, c), fx.isMissingOrNull(r, c),
-                        at + "isMissingOrNull");
-                assertEquals(or.isEmptyOrMissing(r, c), fx.isEmptyOrMissing(r, c),
-                        at + "isEmptyOrMissing");
-                assertEquals(or.isSupplied(r, c), fx.isSupplied(r, c), at + "isSupplied");
+                for (long r = 0; r < fx.getRowCount(); r++)
+                {
+                    String at = cs.name() + " table[" + r + "," + c + "] ";
+                    same(at + "getValue", or.getValue(r, c), fx.getValue(r, c));
+                    sameCell(at, or.getDataValue(r, c), fx.getDataValue(r, c));
+                    assertEquals(or.hashCodeAt(r, c), fx.hashCodeAt(r, c), at + "hashCodeAt");
+                    assertEquals(or.isMissingOrNull(r, c), fx.isMissingOrNull(r, c),
+                            at + "isMissingOrNull");
+                    assertEquals(or.isEmptyOrMissing(r, c), fx.isEmptyOrMissing(r, c),
+                            at + "isEmptyOrMissing");
+                    assertEquals(or.isSupplied(r, c), fx.isSupplied(r, c), at + "isSupplied");
+                    cells++;
+                }
+                assertEquals(or.getColumnContent(c), fx.getColumnContent(c),
+                        cs.name() + " getColumnContent(" + c + ")");
             }
-            assertEquals(or.getColumnContent(c), fx.getColumnContent(c),
-                    "getColumnContent(" + c + ")");
         }
+        assertEquals(5 * 5 + 6 * 4, cells, "every cell of every literal was compared");
     }
 
 
     @Test
     void everyCellAnswersAlikeThroughTheColumnView()
     {
-        IDataTable fx = fixture();
-        IDataTable or = oracle(fx.getMetaData());
-        for (int c = 0; c < fx.getColumnCount(); c++)
+        int cells = 0;
+        for (Case cs : cases())
         {
-            IDataTableColumn oc = or.getColumn(c);
-            IDataTableColumn fc = fx.getColumn(c);
-            assertEquals(oc.getRowCount(), fc.getRowCount(), "column " + c + " getRowCount");
-            for (long r = 0; r < ROWS; r++)
+            IDataTable fx = cs.fixture();
+            IDataTable or = cs.oracle();
+            for (int c = 0; c < fx.getColumnCount(); c++)
             {
-                String at = "column[" + c + "].row " + r + " ";
-                same(at + "getValue", oc.getValue(r), fc.getValue(r));
-                sameCell(at, oc.getDataValue(r), fc.getDataValue(r));
-                assertEquals(oc.hashCodeAt(r), fc.hashCodeAt(r), at + "hashCodeAt");
-                assertEquals(oc.isMissingOrNull(r), fc.isMissingOrNull(r), at + "isMissingOrNull");
-                assertEquals(oc.isEmptyOrMissing(r), fc.isEmptyOrMissing(r),
-                        at + "isEmptyOrMissing");
+                IDataTableColumn oc = or.getColumn(c);
+                IDataTableColumn fc = fx.getColumn(c);
+                assertEquals(oc.getRowCount(), fc.getRowCount(),
+                        cs.name() + " column " + c + " getRowCount");
+                for (long r = 0; r < fx.getRowCount(); r++)
+                {
+                    String at = cs.name() + " column[" + c + "].row " + r + " ";
+                    same(at + "getValue", oc.getValue(r), fc.getValue(r));
+                    sameCell(at, oc.getDataValue(r), fc.getDataValue(r));
+                    assertEquals(oc.hashCodeAt(r), fc.hashCodeAt(r), at + "hashCodeAt");
+                    assertEquals(oc.isMissingOrNull(r), fc.isMissingOrNull(r),
+                            at + "isMissingOrNull");
+                    assertEquals(oc.isEmptyOrMissing(r), fc.isEmptyOrMissing(r),
+                            at + "isEmptyOrMissing");
+                    cells++;
+                }
+                assertEquals(oc.getValueList(), fc.getValueList(),
+                        cs.name() + " column " + c + " getValueList");
             }
-            assertEquals(oc.getValueList(), fc.getValueList(), "column " + c + " getValueList");
         }
+        assertEquals(5 * 5 + 6 * 4, cells, "every cell of every literal was compared");
     }
 
 
     @Test
     void boundsFailWithTheSameMessageInBothDimensions()
     {
-        IDataTable fx = fixture();
-        IDataTable or = oracle(fx.getMetaData());
         List<String> messages = new ArrayList<>();
-        messages.add(sameThrow("getValue(ROWS, 0)", or, fx, t -> t.getValue(ROWS, 0)));
-        messages.add(sameThrow("getValue(-1, 0)", or, fx, t -> t.getValue(-1, 0)));
-        messages.add(sameThrow("getValue(0, 5)", or, fx, t -> t.getValue(0, 5)));
-        messages.add(sameThrow("getValue(0, -1)", or, fx, t -> t.getValue(0, -1)));
-        messages.add(sameThrow("getValue(ROWS, 5): the row is checked first", or, fx,
-                t -> t.getValue(ROWS, 5)));
-        messages.add(sameThrow("getDataValue(ROWS, 0)", or, fx, t -> t.getDataValue(ROWS, 0)));
-        messages.add(sameThrow("getDataValue(0, 5)", or, fx, t -> t.getDataValue(0, 5)));
-        messages.add(sameThrow("hashCodeAt(ROWS, 0)", or, fx, t -> t.hashCodeAt(ROWS, 0)));
-        messages.add(
-                sameThrow("isMissingOrNull(ROWS, 0)", or, fx, t -> t.isMissingOrNull(ROWS, 0)));
-        messages.add(
-                sameThrow("isEmptyOrMissing(ROWS, 0)", or, fx, t -> t.isEmptyOrMissing(ROWS, 0)));
-        messages.add(sameThrow("getColumn(5)", or, fx, t -> t.getColumn(5)));
-        messages.add(sameThrow("getColumn(-1)", or, fx, t -> t.getColumn(-1)));
-        messages.add(sameThrow("getColumn(0).getValue(ROWS)", or, fx,
-                t -> t.getColumn(0).getValue(ROWS)));
-        messages.add(sameThrow("getColumn(0).getDataValue(-1)", or, fx,
-                t -> t.getColumn(0).getDataValue(-1)));
-        messages.add(sameThrow("getColumn(0).hashCodeAt(ROWS)", or, fx,
-                t -> t.getColumn(0).hashCodeAt(ROWS)));
-        messages.add(sameThrow("getRealRowIndex(ROWS)", or, fx, t -> t.getRealRowIndex(ROWS)));
+        for (Case cs : cases())
+        {
+            IDataTable fx = cs.fixture();
+            IDataTable or = cs.oracle();
+            long rc = fx.getRowCount();
+            int cc = fx.getColumnCount();
+            String n = cs.name() + " ";
+            messages.add(sameThrow(n + "getValue(rc, 0)", or, fx, t -> t.getValue(rc, 0)));
+            messages.add(sameThrow(n + "getValue(-1, 0)", or, fx, t -> t.getValue(-1, 0)));
+            messages.add(sameThrow(n + "getValue(0, cc)", or, fx, t -> t.getValue(0, cc)));
+            messages.add(sameThrow(n + "getValue(0, -1)", or, fx, t -> t.getValue(0, -1)));
+            messages.add(sameThrow(n + "getValue(rc, cc): the row is checked first", or, fx,
+                    t -> t.getValue(rc, cc)));
+            messages.add(sameThrow(n + "getDataValue(rc, 0)", or, fx, t -> t.getDataValue(rc, 0)));
+            messages.add(sameThrow(n + "getDataValue(0, cc)", or, fx, t -> t.getDataValue(0, cc)));
+            messages.add(
+                    sameThrow(n + "getDataValue(rc, cc)", or, fx, t -> t.getDataValue(rc, cc)));
+            messages.add(sameThrow(n + "hashCodeAt(rc, 0)", or, fx, t -> t.hashCodeAt(rc, 0)));
+            messages.add(
+                    sameThrow(n + "isMissingOrNull(rc, 0)", or, fx, t -> t.isMissingOrNull(rc, 0)));
+            messages.add(sameThrow(n + "isEmptyOrMissing(rc, 0)", or, fx,
+                    t -> t.isEmptyOrMissing(rc, 0)));
+            messages.add(sameThrow(n + "getColumn(cc)", or, fx, t -> t.getColumn(cc)));
+            messages.add(sameThrow(n + "getColumn(-1)", or, fx, t -> t.getColumn(-1)));
+            messages.add(sameThrow(n + "getColumn(0).getValue(rc)", or, fx,
+                    t -> t.getColumn(0).getValue(rc)));
+            messages.add(sameThrow(n + "getColumn(0).getDataValue(-1)", or, fx,
+                    t -> t.getColumn(0).getDataValue(-1)));
+            messages.add(sameThrow(n + "getColumn(0).hashCodeAt(rc)", or, fx,
+                    t -> t.getColumn(0).hashCodeAt(rc)));
+            messages.add(sameThrow(n + "getRealRowIndex(rc)", or, fx, t -> t.getRealRowIndex(rc)));
+        }
 
         // Every pair threw the same text, and the text is the production ExMsgs wording -- not
         // the testkit's former "is out of bounds, valid range" phrasing.
-        assertEquals(16, messages.size());
-        assertEquals(16, messages.stream().filter(m -> m.contains("is out of range")).count(),
+        assertEquals(3 * 17, messages.size());
+        assertEquals(3 * 17, messages.stream().filter(m -> m.contains("is out of range")).count(),
                 () -> "production wording expected in every message: " + messages);
         assertEquals("Row 5 is out of range 0 <= row < 5", messages.get(0));
         assertEquals("Column 5 is out of range 0 <= column < 5", messages.get(2));
         assertEquals(messages.get(0), messages.get(4), "the row is checked before the column");
+        assertEquals("Row 0 is out of range 0 <= row < 0", messages.get(2 * 17),
+                "a 0-row table rejects row 0 with the production text");
     }
 
 
     private static void same(String aWhat, @Nullable Object aExpected, @Nullable Object aActual)
     {
         // Objects.equals on the raw objects; a Double NaN never equals itself, so compare the
-        // bits for doubles (the oracle's -0.0 is stored as 0.0 and so must the fixture's).
+        // bits for doubles (the oracle's -0.0 is stored as 0.0 and so must the fixture's; a
+        // payload NaN keeps its bits on both sides).
         if (aExpected instanceof Double e && aActual instanceof Double a)
         {
             assertEquals(Double.doubleToRawLongBits(e), Double.doubleToRawLongBits(a),

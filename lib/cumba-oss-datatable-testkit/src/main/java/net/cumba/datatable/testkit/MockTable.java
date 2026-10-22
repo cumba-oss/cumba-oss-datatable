@@ -425,9 +425,14 @@ public final class MockTable
     /**
      * A numeric cell. A {@code null} is the {@code MIS} missing. A LONG is a {@link DataValueLong}.
      * A DOUBLE is normalised exactly as {@code DataBufferDouble} stores it
-     * ({@link DataValueDouble#normalizeForStore}): {@code -0.0} becomes {@code 0.0}, and a NaN
-     * payload is the {@link DataValueMissing} that payload denotes (a bare {@code NaN} is
-     * {@code MIS}) &mdash; a real double buffer has no present-NaN cell.
+     * ({@link DataValueDouble#normalizeForStore}): {@code -0.0} becomes {@code 0.0}; a bare
+     * {@code NaN} is {@code MIS}; a NaN whose payload names a missing code is that
+     * {@link DataValueMissing}. ⛔ A NaN whose payload names <em>no</em> missing code is
+     * <b>rejected</b>: measured 2026-10-22 (review round 1, L2), a production double column answers
+     * the raw {@code NaN} from {@code getValue} but a {@code MISSING}-typed cell from
+     * {@code getDataValue} for it, and no single cell object can model two answers &mdash; a
+     * fixture that picked one would silently pin half of the product. Pass {@code Double.NaN}
+     * (bare, i.e. {@code MIS}) or a {@code MissingValue}'s own payload ({@code mv.asDouble()}).
      */
     private static IDataValue numericCell(@Nullable Number aRaw, DataValueType aType)
     {
@@ -440,8 +445,21 @@ public final class MockTable
             return new DataValueLong(aRaw.longValue());
         }
         double d = DataValueDouble.normalizeForStore(aRaw.doubleValue());
-        return Double.isNaN(d) ? new DataValueMissing(MissingValue.forNaN(d))
-                : new DataValueDouble(d);
+        if (!Double.isNaN(d))
+        {
+            return new DataValueDouble(d);
+        }
+        MissingValue mv = MissingValue.forValue(d, null);
+        if (mv == null)
+        {
+            throw new IllegalArgumentException("colDouble: the NaN with payload bits 0x"
+                    + Long.toHexString(Double.doubleToRawLongBits(d))
+                    + " names no MissingValue code and is not accepted: a production double"
+                    + " column answers the raw NaN from getValue but a missing cell from"
+                    + " getDataValue for it, so no single cell can model it. Pass Double.NaN"
+                    + " (bare, = MIS) or a MissingValue's own payload (mv.asDouble()).");
+        }
+        return new DataValueMissing(mv);
     }
 
 
