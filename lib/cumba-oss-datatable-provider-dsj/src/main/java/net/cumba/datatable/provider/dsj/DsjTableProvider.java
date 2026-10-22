@@ -226,7 +226,8 @@ public class DsjTableProvider extends AbstractDataTableProvider
         dsjtp.setHandlerMetadata(table ->
         {
             declaredRows[0] = table.getRecords();
-            return handleMetadata(table, aURI, metaHolder, mappersHolder);
+            handleMetadata(table, aURI, metaHolder, mappersHolder);
+            return 0; // never abort: the rows are wanted
         });
 
         dsjtp.setHandlerChunkRows((chunkIdx, _, count, rows) ->
@@ -534,7 +535,7 @@ public class DsjTableProvider extends AbstractDataTableProvider
     }
 
 
-    private int handleMetadata(DsjTable aTable, URI aURI, DataTableMeta[] aMetaHolder,
+    private void handleMetadata(DsjTable aTable, URI aURI, DataTableMeta[] aMetaHolder,
             IDataTypeMapper[][] aMappersHolder)
     {
         DataTableMetaSupport metaSup = new DataTableMetaSupport(getMetadata());
@@ -571,8 +572,6 @@ public class DsjTableProvider extends AbstractDataTableProvider
         IDataTypeMapper[] typeMappers = Arrays.stream(meta.getColumns())
                 .map(this::createDataTypeMapper).toArray(IDataTypeMapper[]::new);
         aMappersHolder[0] = typeMappers;
-
-        return 0;
     }
 
 
