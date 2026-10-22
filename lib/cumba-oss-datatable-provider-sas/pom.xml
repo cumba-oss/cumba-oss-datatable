@@ -48,9 +48,9 @@
              measurement minus 2 points, truncated. Never lowered; re-seated from a cold run
              after every kill wave. The measured figures live in the programme reports,
              never in this pom. -->
-        <pitest.mutation.target>86</pitest.mutation.target>
+        <pitest.mutation.target>89</pitest.mutation.target>
         <pitest.coverage.target>94</pitest.coverage.target>
-        <pitest.test.strength.target>87</pitest.test.strength.target>
+        <pitest.test.strength.target>90</pitest.test.strength.target>
         <!-- JaCoCo line floor of this module (test-strength programme, TS-Q1): the measured
              line ratio minus 0.02, truncated to two decimals; never lowered. -->
         <jacoco.line.coverage>0.94</jacoco.line.coverage>

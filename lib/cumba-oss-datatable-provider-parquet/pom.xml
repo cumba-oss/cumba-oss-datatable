@@ -49,7 +49,7 @@
              measurement minus 2 points, truncated. Never lowered; re-seated from a cold run
              after every kill wave. The measured figures live in the programme reports,
              never in this pom. -->
-        <pitest.mutation.target>73</pitest.mutation.target>
+        <pitest.mutation.target>74</pitest.mutation.target>
         <pitest.coverage.target>89</pitest.coverage.target>
         <pitest.test.strength.target>79</pitest.test.strength.target>
         <!-- JaCoCo line floor of this module (test-strength programme, TS-Q1): the measured

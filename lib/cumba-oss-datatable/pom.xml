@@ -54,9 +54,9 @@
              measurement minus 2 points, truncated. Never lowered; re-seated from a cold run
              after every kill wave. The measured figures live in the programme reports,
              never in this pom. -->
-        <pitest.mutation.target>78</pitest.mutation.target>
+        <pitest.mutation.target>79</pitest.mutation.target>
         <pitest.coverage.target>85</pitest.coverage.target>
-        <pitest.test.strength.target>88</pitest.test.strength.target>
+        <pitest.test.strength.target>89</pitest.test.strength.target>
     </properties>
 
     <dependencies>
