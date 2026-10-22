@@ -19,6 +19,7 @@ import java.util.Map;
 import net.cumba.datatable.DataTableMeta;
 import net.cumba.datatable.IDataTable;
 import net.cumba.datatable.values.DataValueSupport;
+import net.cumba.datatable.values.DataValueType;
 import net.cumba.datatable.values.MissingValue;
 import org.apache.hadoop.conf.Configuration;
 import org.apache.parquet.example.data.Group;
@@ -250,8 +251,7 @@ class ParquetTableProviderCoverageTest
         Type group = Types.optionalGroup().optional(PrimitiveTypeName.INT32).named("x")
                 .named("nested");
         // covers ParquetTableProvider#getDataValueType -> DataValueType.OTHER branch
-        assertEquals(net.cumba.datatable.values.DataValueType.OTHER,
-                provider.getDataValueType(group));
+        assertEquals(DataValueType.OTHER, provider.getDataValueType(group));
     }
 
     // ---------- failure path: corrupted file ----------
@@ -351,8 +351,8 @@ class ParquetTableProviderCoverageTest
         net.cumba.datatable.impl.provider.DataTableMetaSupport support = //
                 new net.cumba.datatable.impl.provider.DataTableMetaSupport(null);
         support.setTable(URI.create("file:///tmp/test2.parquet"));
-        support.addColumn("FOO", net.cumba.datatable.values.DataValueType.STRING);
-        support.addColumn("V2", net.cumba.datatable.values.DataValueType.STRING);
+        support.addColumn("FOO", DataValueType.STRING);
+        support.addColumn("V2", DataValueType.STRING);
         DataTableMeta meta = support.getTableMeta().rowCount(0).totalRowCount(0).build();
 
         Class<?> inner = Class.forName(
@@ -407,6 +407,28 @@ class ParquetTableProviderCoverageTest
     }
 
     // ---------- helpers ----------
+
+
+    /** A Parquet ENUM column (BINARY annotated ENUM) is a text column of the symbol names. */
+    @Test
+    void testEnumColumnReadsItsSymbolsAsText() throws Exception
+    {
+        MessageType schema = Types.buildMessage().optional(PrimitiveTypeName.BINARY)
+                .as(LogicalTypeAnnotation.enumType()).named("ENM").named("table");
+        Path file = writeParquetWithSchema(schema, (factory, idx) ->
+        {
+            Group g = factory.newGroup();
+            g.add("ENM", idx == 0 ? "MALE" : "FEMALE");
+            return g;
+        }, "enum.parquet", 2);
+
+        IDataTable table = new ParquetTableProvider().provide(file.toUri(),
+                ParquetProviderSupplier.FI_PARQUET);
+
+        assertEquals(DataValueType.STRING, table.getMetaData().getColumn("ENM").getType());
+        assertEquals("MALE", table.getValue(0, 0));
+        assertEquals("FEMALE", table.getValue(1, 0));
+    }
 
     @FunctionalInterface
     private interface RowWriter

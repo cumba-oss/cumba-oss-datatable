@@ -683,13 +683,10 @@ public class ParquetTableProvider extends AbstractDataTableProvider
                     // for the precision trade-off.
                     aDataColumn.addElement(toSasSeconds(inst));
                 }
-                else if (val instanceof Enum<?> enumVal)
-                {
-                    // tri(non-null) never returns null; Enum.name() is non-null.
-                    aDataColumn.addElement(Objects.requireNonNull(tri(enumVal.name())));
-                }
                 else
                 {
+                    // Anything else as its text. (No Java enum gets here: the Map reader hands a
+                    // Parquet ENUM column over as a String, read by the String arm above.)
                     // tri(non-null) never returns null; val.toString() is non-null.
                     aDataColumn.addElement(Objects.requireNonNull(tri(val.toString())));
                 }
