@@ -5,6 +5,8 @@ package net.cumba.datatable.impl.merge;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -357,5 +359,28 @@ class KeyCellReaderTest
                     GroupKeyPolicy.KEEP_MISSING_KEYS.keyIdentity(mock.getColumn(0).getDataValue(r)),
                     reader.read(r));
         }
+    }
+
+
+    /**
+     * A column the table's metadata names but its held columns lack reads the old way: the reader
+     * is built (a zero-row table never reads it), and a read throws like the old path did.
+     */
+    @Test
+    void aColumnTheTableNamesButDoesNotHold_takesTheOldPath()
+    {
+        DataTableColumnMeta k = DataTableColumnMeta.builder().index(0).name("K").label("K")
+                .type(DataValueType.STRING).build();
+        DataTableColumnMeta missing = DataTableColumnMeta.builder().index(1).name("M").label("M")
+                .type(DataValueType.STRING).build();
+        CachedDataTableColumn held = new CachedDataTableColumn(0, DataValueType.STRING);
+        held.addElement("a");
+        held.complete(1);
+        IDataTable t = new ColumnCachedDataTable(DataTableMeta.builder().name("T").label("T")
+                .setColumns(k, missing).rowCount(1).totalRowCount(1).build(), held);
+        KeyCellReader reader = KeyCellReader.of(t, 1);
+        assertNotNull(reader, "built without reading a row");
+        assertThrows(IndexOutOfBoundsException.class, () -> reader.read(0));
+        assertEquals("a", KeyCellReader.of(t, 0).read(0), "the held column reads normally");
     }
 }

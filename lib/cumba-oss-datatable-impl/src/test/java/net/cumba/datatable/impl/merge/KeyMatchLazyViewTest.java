@@ -6,6 +6,7 @@ package net.cumba.datatable.impl.merge;
 import static net.cumba.datatable.impl.merge.MergeFixtures.table;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.BitSet;
 import java.util.concurrent.atomic.AtomicLong;
@@ -111,5 +112,21 @@ class KeyMatchLazyViewTest
         t1.join();
         t2.join();
         assertEquals(0, wrong.get(), "mappings answered wrong under two concurrent readers");
+    }
+
+
+    @Test
+    void theOneRowCacheNeverServesAnotherRow_andNamesTheRowItRefuses()
+    {
+        IDataTable base = table("BASE", "ID,X", "K2,a", "K1,b");
+        IDataTable key = table("KEY", "ID,V", "K1,one", "K2,two");
+        KeyMatchLazyView view = new KeyMatchLazyView(matcher(base, key, null), 2);
+        assertEquals(1, view.getRealRow(base, 0));
+        assertEquals(0, view.getRealRow(base, 1));
+        assertEquals(1, view.getRealRow(base, 0));
+        assertEquals(0, view.getRealRow(base, 1));
+        IndexOutOfBoundsException ex = assertThrows(IndexOutOfBoundsException.class,
+                () -> view.getRealRow(base, 2));
+        assertTrue(ex.getMessage().contains("row"), ex.getMessage());
     }
 }

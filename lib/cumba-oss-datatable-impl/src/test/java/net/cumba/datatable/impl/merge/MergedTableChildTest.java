@@ -348,4 +348,155 @@ class MergedTableChildTest
         assertEquals("CO", ex.dataset());
         assertEquals(List.of(0L, 1L), List.of(ex.firstRow(), ex.secondRow()));
     }
+
+
+    @Test
+    void aFixedParentTheResolverLacks_isUnresolved_bindsNothing()
+    {
+        MergedTable left = MergedTables.build(request(suppRows())
+                .child(ChildMergeSpec.builder().parentDataset("AE").joinType(JoinType.LEFT).build())
+                .build());
+        assertEquals(2, left.getRowCount());
+        assertEquals(List.of(new UnresolvedDataset(MergeKind.CHILD, "AE")),
+                left.unresolvedDatasets());
+        assertFalse(columnNames(left).contains("AE.AESEQ"));
+        assertTrue(left.issues().isEmpty());
+        MergedTable inner = MergedTables.build(request(suppRows())
+                .child(ChildMergeSpec.builder().parentDataset("AE").build()).build());
+        assertEquals(0, inner.getRowCount(), "inner: no row has a parent record");
+    }
+
+
+    @Test
+    void aRowWithABlankRdomain_bindsNothing()
+    {
+        IDataTable supp = table("SUPPX", "STUDYID,RDOMAIN,USUBJID,IDVAR,IDVARVAL,QNAM,QVAL",
+                "S1,,01-001,AESEQ,1,Q,a", "S1,AE,01-001,AESEQ,2,Q,b");
+        MergedTable t = MergedTables.build(request(supp, ae())
+                .child(ChildMergeSpec.builder().joinType(JoinType.LEFT).build()).build());
+        assertEquals(List.of(UNSUPPLIED, "2"), column(t, "AE.AESEQ"));
+        assertTrue(t.issues().isEmpty());
+    }
+
+
+    @Test
+    void anIssueNamesTheParentTheRowPointsAt()
+    {
+        IDataTable supp = table("SUPPX", "STUDYID,RDOMAIN,USUBJID,IDVAR,IDVARVAL,QNAM,QVAL",
+                "S1,AE,01-001,AESEQ,1,Q,a", "S1,CM,01-001,CMGRPID,G1,Q,b");
+        MergedTable t = MergedTables.build(request(supp, ae(), cm())
+                .child(ChildMergeSpec.builder().joinType(JoinType.LEFT).build()).build());
+        assertEquals(List.of("1", UNSUPPLIED), column(t, "AE.AESEQ"));
+        assertEquals(List.of(UNSUPPLIED, UNSUPPLIED), column(t, "CM.CMTRT"));
+        assertEquals(1, t.issues().size(), t.issues().toString());
+        assertEquals("CM", t.issues().get(0).column());
+        assertEquals("pointer column CMGRPID is not a column of parent CM",
+                t.issues().get(0).message());
+        assertEquals(List.of(1L), t.issues().get(0).sourceRows());
+    }
+
+
+    /**
+     * {@code n:1}: the parent's pointer columns are checked in name order, whatever order the
+     * primary's rows named them in.
+     */
+    @Test
+    void nToOne_theCheckWalksThePointerColumnsInNameOrder()
+    {
+        IDataTable co = table("CO", "STUDYID,RDOMAIN,USUBJID,IDVAR,IDVARVAL,COVAL",
+                "S1,AE,01-001,AELNKID,L1,x", "S1,AE,01-001,AEGRPID,G1,y");
+        IDataTable ae = table("AE", "STUDYID,DOMAIN,USUBJID,AESEQ:N,AEGRPID,AELNKID",
+                "S1,AE,01-001,1,G1,L1", "S1,AE,01-001,2,G1,L1");
+        CardinalityViolationException ex = assertThrows(CardinalityViolationException.class,
+                () -> MergedTables.build(request(co, ae).child(
+                        ChildMergeSpec.builder().cardinality(Cardinality.MANY_TO_ONE).build())
+                        .build()));
+        assertEquals("Cardinality n:1: AE has duplicate key (AEGRPID=G1) at rows 1 and 2",
+                ex.getMessage());
+    }
+
+
+    @Test
+    void aCharacterPointerColumn_comparesTheText()
+    {
+        IDataTable co = table("CO", "STUDYID,RDOMAIN,USUBJID,IDVAR,IDVARVAL,COVAL",
+                "S1,AE,01-001,AEGRPID,01,padded", "S1,AE,01-001,AEGRPID,1,exact");
+        IDataTable ae = table("AE", "STUDYID,DOMAIN,USUBJID,AESEQ:N,AEGRPID", "S1,AE,01-001,1,1");
+        MergedTable t = MergedTables.build(request(co, ae)
+                .child(ChildMergeSpec.builder().joinType(JoinType.LEFT).build()).build());
+        assertEquals(List.of(UNSUPPLIED, "1"), column(t, "AE.AESEQ"),
+                "a character column: \"01\" is not \"1\"");
+    }
+
+
+    @Test
+    void send_withoutSubjectKeys_bindsByThePointerAlone()
+    {
+        IDataTable supp = table("SUPPCL", "STUDYID,RDOMAIN,USUBJID,POOLID,IDVAR,IDVARVAL,QNAM,QVAL",
+                "S1,CL,,,CLSEQ,1,X,v");
+        MergedTable t = MergedTables.build(request(supp, sendCl()).standard(MergeStandard.SEND)
+                .child(ChildMergeSpec.builder().subjectKeys(List.of()).build()).build());
+        assertEquals(List.of("1", "1", "1", "1"), column(t, "CL.CLSEQ"),
+                "every CL record with CLSEQ 1, no subject to narrow by");
+    }
+
+
+    /**
+     * SEND, a non-subject key component ({@code STUDYID}) beside the subject: a study-wide row
+     * finds its own study's records only.
+     */
+    @Test
+    void send_aStudyWideRow_staysInItsStudy()
+    {
+        IDataTable cl = table("CL", "STUDYID,DOMAIN,USUBJID,POOLID,CLSEQ:N", "S1,CL,A1,,1",
+                "S2,CL,A1,,1");
+        IDataTable supp = table("SUPPCL", "STUDYID,RDOMAIN,USUBJID,POOLID,IDVAR,IDVARVAL,QNAM,QVAL",
+                "S1,CL,,,CLSEQ,1,X,v", "S2,CL,,,CLSEQ,1,X,w");
+        MergedTable t = MergedTables.build(request(supp, cl).standard(MergeStandard.SEND)
+                .child(ChildMergeSpec.builder().subjectKeys(List.of("STUDYID", "USUBJID")).build())
+                .build());
+        assertEquals(List.of("S1", "S2"), column(t, "CL.STUDYID"));
+        assertEquals(List.of(0L, 1L), realRows(t));
+    }
+
+
+    /**
+     * The pointer columns at column 0 — RDOMAIN, IDVAR, IDVARVAL on the primary, the pointed-at
+     * column and POOLID on the parent — are found.
+     */
+    @Test
+    void pointerColumnsAtColumnZero_areFound()
+    {
+        IDataTable rdomainFirst = table("SUPPX", "RDOMAIN,STUDYID,USUBJID,IDVAR,IDVARVAL,QVAL",
+                "AE,S1,01-001,AESEQ,1,a");
+        assertEquals(List.of("1"), column(MergedTables
+                .build(request(rdomainFirst, ae()).child(ChildMergeSpec.builder().build()).build()),
+                "AE.AESEQ"));
+        IDataTable idvarFirst = table("SUPPX", "IDVAR,STUDYID,RDOMAIN,USUBJID,IDVARVAL,QVAL",
+                "AESEQ,S1,AE,01-001,1,a");
+        assertEquals(List.of("1"),
+                column(MergedTables.build(
+                        request(idvarFirst, ae()).child(ChildMergeSpec.builder().build()).build()),
+                        "AE.AESEQ"));
+        IDataTable idvarvalFirst = table("SUPPX", "IDVARVAL,STUDYID,RDOMAIN,USUBJID,IDVAR,QVAL",
+                "1,S1,AE,01-001,AESEQ,a");
+        assertEquals(List.of("1"), column(MergedTables.build(
+                request(idvarvalFirst, ae()).child(ChildMergeSpec.builder().build()).build()),
+                "AE.AESEQ"));
+        IDataTable seqFirst = table("AE", "AESEQ:N,STUDYID,DOMAIN,USUBJID,AESMIE",
+                "1,S1,AE,01-001,N", "2,S1,AE,01-001,Y");
+        MergedTable parent0 = MergedTables.build(request(suppRows(), seqFirst)
+                .child(ChildMergeSpec.builder().parentDataset("AE").joinType(JoinType.LEFT).build())
+                .build());
+        assertEquals(List.of("N", UNSUPPLIED), column(parent0, "AE.AESMIE"),
+                "AESEQ at column 0 of the parent is found; the CM row names a column AE lacks");
+        // SEND: POOLID at column 0 on both sides still joins the subject key
+        IDataTable cl = table("CL", "POOLID,STUDYID,DOMAIN,USUBJID,CLSEQ:N", "P1,S1,CL,,1",
+                "P2,S1,CL,,1");
+        IDataTable supp = table("SUPPCL", "POOLID,STUDYID,RDOMAIN,USUBJID,IDVAR,IDVARVAL,QNAM,QVAL",
+                "P2,S1,CL,,CLSEQ,1,X,v");
+        MergedTable pools = MergedTables
+                .build(request(supp, cl).standard(MergeStandard.SEND).child(sd0077()).build());
+        assertEquals(List.of("P2"), column(pools, "CL.POOLID"), "pool P1's record is not P2's");
+    }
 }

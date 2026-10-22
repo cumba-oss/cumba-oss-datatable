@@ -646,4 +646,29 @@ class MergedTableKeyedTest
                                         .key(KeyColumn.sided("DM.ARMCD", "ARMCD")).build())
                                 .build()));
     }
+
+
+    /**
+     * {@code 1:n} holds when every primary key is unique — the check must not fire on a unique
+     * primary — and a violation names every key component, comma-separated.
+     */
+    @Test
+    void oneToN_holdsOnAUniquePrimary_aViolationNamesEveryKeyComponent()
+    {
+        IDataTable dm = table("DM", "STUDYID,USUBJID,AGE:N", "S1,01-001,54", "S1,01-002,61");
+        IDataTable vs = table("VS", "STUDYID,USUBJID,VSTESTCD", "S1,01-001,HR", "S1,01-001,WT",
+                "S1,01-002,HR");
+        MergedTable t = MergedTables.build(request(dm, vs)
+                .keyed(KeyedMergeSpec.builder().qualifier("VS").key(KeyColumn.of("STUDYID"))
+                        .key(KeyColumn.of("USUBJID")).cardinality(Cardinality.ONE_TO_MANY).build())
+                .build());
+        assertEquals(List.of("HR", "WT", "HR"), column(t, "VS.VSTESTCD"));
+        IDataTable dupDm = table("DM", "STUDYID,USUBJID,AGE:N", "S1,01-001,54", "S1,01-001,55");
+        CardinalityViolationException ex = assertThrows(CardinalityViolationException.class,
+                () -> MergedTables.build(request(dupDm, vs).keyed(KeyedMergeSpec.builder()
+                        .qualifier("VS").key(KeyColumn.of("STUDYID")).key(KeyColumn.of("USUBJID"))
+                        .cardinality(Cardinality.ONE_TO_MANY).build()).build()));
+        assertEquals("Cardinality 1:n: DM has duplicate key (STUDYID=S1, USUBJID=01-001) at rows 1"
+                + " and 2", ex.getMessage());
+    }
 }

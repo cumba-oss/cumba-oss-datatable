@@ -21,6 +21,7 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import net.cumba.datatable.DataTableColumnMeta;
 import net.cumba.datatable.IDataTable;
+import net.cumba.datatable.impl.view.UnionDataTable;
 import net.cumba.datatable.merge.KeyColumn;
 import net.cumba.datatable.merge.KeyedMergeSpec;
 import net.cumba.datatable.merge.MalformedSidedKeyException;
@@ -740,5 +741,137 @@ class MergedTableSuppTest
         assertEquals(List.of(UNSUPPLIED, UNSUPPLIED, UNSUPPLIED), column(t, "AETRTEM"));
         assertTrue(t.issues().isEmpty(), t.issues().toString());
         assertEquals(Set.of("AETRTEM"), t.suppQnams(), "the QNAM still exists");
+    }
+
+
+    /** The supplemental columns at column 0 — QNAM, QVAL, QLABEL, IDVAR, IDVARVAL — are found. */
+    @Test
+    void suppColumnsAtColumnZero_areFound()
+    {
+        MergedTable qnam = merge(ae(),
+                table("SUPPAE", "QNAM,STUDYID,RDOMAIN,USUBJID,IDVAR,IDVARVAL,QLABEL,QVAL",
+                        "Q,S1,AE,01-001,AESEQ,1,Label Q,Y"));
+        assertEquals(List.of("Y", UNSUPPLIED), column(qnam, "Q"));
+        MergedTable qval = merge(ae(),
+                table("SUPPAE", "QVAL,STUDYID,RDOMAIN,USUBJID,IDVAR,IDVARVAL,QNAM,QLABEL",
+                        "Y,S1,AE,01-001,AESEQ,1,Q,Label Q"));
+        assertEquals(List.of("Y", UNSUPPLIED), column(qval, "Q"));
+        assertTrue(qval.issues().isEmpty(), qval.issues().toString());
+        MergedTable qlabel = merge(ae(),
+                table("SUPPAE", "QLABEL,STUDYID,RDOMAIN,USUBJID,IDVAR,IDVARVAL,QNAM,QVAL",
+                        "Label Q,S1,AE,01-001,AESEQ,1,Q,Y"));
+        assertEquals("Label Q", qlabel.getMetaData().getColumn("Q").getLabel());
+        MergedTable idvar = merge(ae(),
+                table("SUPPAE", "IDVAR,IDVARVAL,STUDYID,RDOMAIN,USUBJID,QNAM,QLABEL,QVAL",
+                        "AESEQ,2,S1,AE,01-001,Q,L,Y"));
+        assertEquals(List.of(UNSUPPLIED, "Y"), column(idvar, "Q"));
+        MergedTable idvarval = merge(ae(),
+                table("SUPPAE", "IDVARVAL,IDVAR,STUDYID,RDOMAIN,USUBJID,QNAM,QLABEL,QVAL",
+                        "2,AESEQ,S1,AE,01-001,Q,L,Y"));
+        assertEquals(List.of(UNSUPPLIED, "Y"), column(idvarval, "Q"));
+    }
+
+
+    @Test
+    void theBasesColumnZero_winsOverAQualifierOfItsName_p10()
+    {
+        IDataTable ae = table("AE", "AESPID,STUDYID,DOMAIN,USUBJID,AESEQ:N", "A1,S1,AE,01-001,1");
+        MergedTable t = merge(ae,
+                suppae("S1,AE,01-001,AESEQ,1,AESPID,Dup,Y", "S1,AE,01-001,AESEQ,1,Q,L,Y"));
+        assertEquals(List.of("AESPID", "STUDYID", "DOMAIN", "USUBJID", "AESEQ", "Q"),
+                columnNames(t));
+        assertEquals("A1", MergeFixtures.text(t, 0, "AESPID"));
+        assertEquals("AESPID", t.getMetaData().getMetaData(MergeMeta.SUPP_SKIPPED_QNAMS));
+        assertTrue(t.issues().isEmpty());
+    }
+
+
+    @Test
+    void theIdvarColumnAtBaseColumnZero_isNumeric_andBinds()
+    {
+        IDataTable ae = table("AE", "AESEQ:N,STUDYID,DOMAIN,USUBJID", "1,S1,AE,01-001",
+                "2,S1,AE,01-001");
+        MergedTable t = merge(ae, suppae("S1,AE,01-001,AESEQ,1.0,Q,L,Y"));
+        assertEquals(List.of("Y", UNSUPPLIED), column(t, "Q"),
+                "1.0 is 1 in a numeric column, even at column 0");
+        assertTrue(t.issues().isEmpty(), t.issues().toString());
+    }
+
+
+    @Test
+    void aStackedSuppOfOneMember_namesRowsPlainly()
+    {
+        IDataTable one = new UnionDataTable("SUPPAE",
+                suppae("S1,AE,01-001,AESEQ,1,Q,L,Y", "S1,AE,01-001,AESEQ,1,Q,L,N"));
+        assertEquals(1, ((UnionDataTable) one).memberCount());
+        MergedTable t = merge(ae(), one);
+        assertEquals("SUPPAE: qualifier Q: more than one row qualifies one record (rows 1, 2)",
+                onlyIssue(t).message());
+    }
+
+
+    @Test
+    void halfAPair_namesTheHalfFound()
+    {
+        IDataTable ae = ae();
+        IDataTable supp = suppae("S1,AE,01-001,AESEQ,1,Q,L,Y");
+        MalformedSidedKeyException ex = assertThrows(MalformedSidedKeyException.class,
+                () -> MergedTables.build(request(ae, supp).supp(SuppMergeSpec.builder()
+                        .keys(List.of(KeyColumn.of("USUBJID"), KeyColumn.of("IDVARVAL"))).build())
+                        .build()));
+        assertTrue(ex.getMessage().contains("found only IDVARVAL"), ex.getMessage());
+    }
+
+
+    @Test
+    void aKeyColumnAtSuppColumnZeroTheBaseLacks_isWarnedOnTheSuppSide()
+    {
+        IDataTable supp = table("SUPPAE", "XKEY,STUDYID,RDOMAIN,USUBJID,IDVAR,IDVARVAL,QNAM,QVAL",
+                "k,S1,AE,01-001,AESEQ,1,Q,Y");
+        try (var logs = LogCapture.of(SuppKeyShape.class))
+        {
+            MergedTable t = MergedTables.build(request(ae(), supp).supp(SuppMergeSpec.builder()
+                    .keys(List.of(KeyColumn.of("STUDYID"), KeyColumn.sided("DOMAIN", "RDOMAIN"),
+                            KeyColumn.of("USUBJID"), KeyColumn.of("XKEY"), KeyColumn.of("IDVAR"),
+                            KeyColumn.of("IDVARVAL")))
+                    .build()).build());
+            assertEquals(List.of("Y", UNSUPPLIED), column(t, "Q"));
+            assertTrue(
+                    logs.anyMessageContains("key column XKEY is present on one side only (SUPPAE)"),
+                    logs.records().toString());
+        }
+    }
+
+
+    @Test
+    void send_aStudyWideRow_staysInItsStudy()
+    {
+        IDataTable cl = table("CL", "STUDYID,DOMAIN,USUBJID,POOLID,CLSEQ:N", "S1,CL,A1,,1",
+                "S2,CL,A1,,1");
+        MergedTable t = merge(cl, table("SUPPCL",
+                "STUDYID,RDOMAIN,USUBJID,POOLID,IDVAR,IDVARVAL,QNAM,QVAL", "S1,CL,,,CLSEQ,1,X,Y"));
+        assertEquals(List.of("Y", UNSUPPLIED), column(t, "X"));
+        assertTrue(t.issues().isEmpty());
+    }
+
+
+    /**
+     * Case 3 for the second subject: both of that subject's rows are named, the first subject is
+     * untouched.
+     */
+    @Test
+    void case3_forTheSecondSubject_namesThatSubjectsRows()
+    {
+        IDataTable ae = table("AE", "STUDYID,DOMAIN,USUBJID,AESEQ:N", "S1,AE,01-001,1",
+                "S1,AE,01-002,1");
+        MergedTable t = merge(ae, suppae("S1,AE,01-001,AESEQ,1,Q,L,A", "S1,AE,01-002,,,Q,L,N",
+                "S1,AE,01-002,AESEQ,1,Q,L,Y"));
+        assertEquals(List.of("A", UNSUPPLIED), column(t, "Q"));
+        MergeIssue issue = onlyIssue(t);
+        assertTrue(
+                issue.message().contains(
+                        "a subject-level and a record-level row qualify one subject (rows 2, 3)"),
+                issue.message());
+        assertEquals(List.of(1L, 2L), issue.sourceRows());
     }
 }
