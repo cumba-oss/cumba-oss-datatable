@@ -22,7 +22,8 @@
         Test helpers for the corej-datatable contract, published as ordinary MAIN code so
         consumers depend on a normal jar instead of a test-jar.
 
-        MockTable builds a Mockito-backed IDataTable from a fluent column spec;
+        MockTable builds a real in-memory IDataTable (production cell classes, interface
+        defaults; no Mockito) from a fluent column spec;
         TestMetadataFixtures builds in-memory IMetadataLibrary / IDataTableMetadata /
         IColumnMetadata / ICodeList fixtures. Both were previously net.cumba.cdisc.core.*
         classes in corej-cdisc-core's TEST tree, reached across the module boundary by a
@@ -37,7 +38,6 @@
         <!-- Repo-root anchor, depth 2 (see the root pom). -->
         <repo.root.dir>${project.basedir}/../..</repo.root.dir>
 
-        <mockito.agent>-javaagent:${org.mockito:mockito-core:jar}</mockito.agent>
         <!--
             Stated explicitly rather than inherited silently: this module carries real gates on
             its MAIN code, and the gates it is measured against should be readable in the module
@@ -64,20 +64,6 @@
         <dependency>
             <groupId>org.jspecify</groupId>
             <artifactId>jspecify</artifactId>
-        </dependency>
-
-        <!--
-            COMPILE scope, deliberately: MockTable calls Mockito throughout, so a consumer
-            genuinely needs it present. Consumers declare this testkit at <scope>test</scope>,
-            and a test-scoped dependency's transitives stay test-scoped, so compile-scope
-            Mockito cannot reach anyone's production classpath; the containment <provided>
-            would buy is already there. What <provided> would add is a worse failure mode: a
-            consumer that forgets to declare Mockito gets a NoClassDefFoundError at test
-            RUNTIME instead of a compile error.
-        -->
-        <dependency>
-            <groupId>org.mockito</groupId>
-            <artifactId>mockito-core</artifactId>
         </dependency>
 
         <dependency>

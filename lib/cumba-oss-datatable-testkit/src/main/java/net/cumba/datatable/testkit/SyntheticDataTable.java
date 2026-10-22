@@ -1,5 +1,8 @@
 package net.cumba.datatable.testkit;
 
+// OSS-IDENTITY datatable-testkit: byte-identical in cumba-datatable and cumba-oss-datatable.
+// Edit in cumba-datatable, then copy; check_oss_identity.py fails on any divergence.
+
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -11,9 +14,9 @@ import net.cumba.datatable.values.DataValueType;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A fast, <b>real</b> (non-Mockito) {@link IDataTable} over plain arrays — for harnesses that build
- * thousands of small tables, or one table of millions of rows, where {@link MockTable}'s Mockito
- * stubbing is too slow. An empty-string / {@code null} cell reads as missing.
+ * A fast, <b>real</b> {@link IDataTable} over plain arrays — for harnesses that build thousands of
+ * small tables, or one table of millions of rows, where {@link MockTable}'s per-cell
+ * {@code IDataValue} objects are not wanted. An empty-string / {@code null} cell reads as missing.
  *
  * <h2>Why it lives here</h2>
  * <p>

@@ -1,7 +1,11 @@
 package net.cumba.datatable.testkit;
 
+// OSS-IDENTITY datatable-testkit: byte-identical in cumba-datatable and cumba-oss-datatable.
+// Edit in cumba-datatable, then copy; check_oss_identity.py fails on any divergence.
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -9,9 +13,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import java.util.NoSuchElementException;
+import java.util.stream.Stream;
 import net.cumba.datatable.DataTableColumnMeta;
 import net.cumba.datatable.DataTableMeta;
+import net.cumba.datatable.ExMsgs;
 import net.cumba.datatable.IDataTable;
+import net.cumba.datatable.IDataTableColumn;
 import net.cumba.datatable.values.DataValueType;
 import net.cumba.datatable.values.IDataValue;
 import net.cumba.datatable.values.MissingValue;
@@ -450,10 +457,10 @@ class MockTableTest
         assertEquals(List.of(t.getColumn(0), t.getColumn(1)), t.getColumns(0, 1).toList());
         assertEquals(List.of(t.getColumn(1)), t.getColumns(1).toList());
         assertThrows(NoSuchElementException.class, () -> t.getColumns("NOPE").toList());
-        assertEquals("column 2 is out of bounds, valid range is [0, 2)",
+        assertEquals("Column 2 is out of range 0 <= column < 2",
                 assertThrows(IndexOutOfBoundsException.class, () -> t.getColumns(2).toList())
                         .getMessage());
-        assertEquals("column -1 is out of bounds, valid range is [0, 2)",
+        assertEquals("Column -1 is out of range 0 <= column < 2",
                 assertThrows(IndexOutOfBoundsException.class, () -> t.getColumns(-1).toList())
                         .getMessage());
     }
@@ -494,9 +501,9 @@ class MockTableTest
         // separates `idx >= count` from `idx > count`, and under the `>` mutant the index falls
         // through to colNames[idx] / List.get(idx), which raise IndexOutOfBoundsException
         // SUBCLASSES -- so a type-only assertion is satisfied by the mutant and proves nothing.
-        assertEquals("column 1 is out of bounds, valid range is [0, 1)",
+        assertEquals("Column 1 is out of range 0 <= column < 1",
                 assertThrows(IndexOutOfBoundsException.class, () -> t.getColumn(1)).getMessage());
-        assertEquals("column -1 is out of bounds, valid range is [0, 1)",
+        assertEquals("Column -1 is out of range 0 <= column < 1",
                 assertThrows(IndexOutOfBoundsException.class, () -> t.getColumn(-1)).getMessage());
         // the meta view is the REAL DataTableMeta (T1 of PLAN-merged-evaluation-table): its own
         // range check and message
@@ -778,6 +785,16 @@ class MockTableTest
                         .getClass(),
                 "row == rowCount must raise IndexOutOfBoundsException itself, not the"
                         + " ArrayIndexOutOfBoundsException subclass a raw array access raises");
+        // ... with the production text, through both views (the table view checks the row
+        // against its own row count first; the column view against its cell count).
+        assertEquals(ExMsgs.indexOutOfBounds("row", 1L, 0L, 1L),
+                assertThrows(IndexOutOfBoundsException.class, () -> t.getColumn(0).getValue(1))
+                        .getMessage());
+        assertEquals(ExMsgs.indexOutOfBounds("row", 1L, 0L, 1L),
+                assertThrows(IndexOutOfBoundsException.class, () -> t.getValue(1, 0)).getMessage());
+        assertEquals(ExMsgs.indexOutOfBounds("row", 1L, 0L, 1L),
+                assertThrows(IndexOutOfBoundsException.class, () -> t.getDataValue(1, 0))
+                        .getMessage());
     }
 
     // ---- ragged tables are rejected ----------------------------------
@@ -1005,6 +1022,147 @@ class MockTableTest
         assertEquals(MissingValue.MIS.hashCodeStable(), t.getColumn(0).hashCodeAt(1));
         assertEquals(MissingValue.MIS.hashCodeStable(), t.hashCodeAt(1, 1));
         assertEquals(MissingValue.MIS.hashCodeStable(), t.getColumn(1).hashCodeAt(1));
+    }
+
+    // ---- the real table: pins of what the production classes answer -----------------------
+
+
+    @Test
+    void colDouble_rendersTheProductsCanonicalTextAndNormalisesLikeABuffer()
+    {
+        // The Mockito predecessor rendered a DOUBLE as raw.toString() -- "30.0" -- where every real
+        // double cell (DataValueDouble.getValueAsString = DataValueSupport.toCleanText) renders
+        // "30". One engine test had pinned the mock's answer. And a real double buffer normalises
+        // on store (DataValueDouble.normalizeForStore): -0.0 becomes 0.0, a bare NaN is the
+        // missing payload -- there is no present-NaN cell.
+        IDataTable t = MockTable.of().colDouble("D", 30.0, 36.6, -0.0, Double.NaN).build();
+
+        assertEquals("30", t.getDataValue(0, 0).getValueAsString());
+        assertEquals("36.6", t.getDataValue(1, 0).getValueAsString());
+        assertEquals(30.0d, t.getDataValue(0, 0).getValue());
+        assertEquals(0L, Double.doubleToRawLongBits((Double) t.getValue(2, 0)),
+                "-0.0 is stored as 0.0, as DataBufferDouble stores it");
+        assertEquals("0", t.getDataValue(2, 0).getValueAsString());
+        assertTrue(t.getDataValue(3, 0).isMissingOrInvalid(), "a bare NaN is a missing cell");
+        assertEquals(MissingValue.MIS, t.getValue(3, 0));
+        assertEquals(DataValueType.MISSING, t.getDataValue(3, 0).getType());
+        assertEquals(".", t.getDataValue(3, 0).getValueAsString());
+    }
+
+
+    @Test
+    void cellsAnswerTheRealDefaults_getValueAsNumberAndIsEmptyOrMissing()
+    {
+        // Both were unstubbed on the mock and answered null / false for every cell.
+        IDataTable t = MockTable.of().col("S", "x", "", null).colLong("L", 7L, null, 0L)
+                .colDouble("D", 1.5, null, 0.0).build();
+
+        assertTrue(Double.isNaN(t.getDataValue(0, 0).getValueAsNumber().doubleValue()),
+                "a STRING cell is not a number");
+        assertEquals(7L, t.getDataValue(0, 1).getValueAsNumber());
+        assertEquals(1.5d, t.getDataValue(0, 2).getValueAsNumber());
+        assertTrue(Double.isNaN(t.getDataValue(1, 1).getValueAsNumber().doubleValue()),
+                "a missing cell is not a number either");
+
+        assertFalse(t.getDataValue(0, 0).isEmptyOrMissing());
+        assertTrue(t.getDataValue(1, 0).isEmptyOrMissing(), "the empty string is blank");
+        assertTrue(t.getDataValue(2, 0).isEmptyOrMissing(), "a missing char cell is blank");
+        assertFalse(t.getDataValue(0, 1).isEmptyOrMissing());
+        assertTrue(t.getDataValue(1, 1).isEmptyOrMissing());
+        assertFalse(t.getDataValue(2, 1).isEmptyOrMissing(), "0 is a present number");
+        assertFalse(t.getDataValue(2, 2).isEmptyOrMissing(), "0.0 is a present number");
+    }
+
+
+    @Test
+    void realRowIndexRangeChecksWithTheProductionMessage()
+    {
+        // The mock echoed ANY long; the interface default (and every real table) range-checks.
+        IDataTable t = MockTable.of().col("A", "x", "y", "z").build();
+
+        assertEquals(ExMsgs.indexOutOfBounds("row", 3L, 0L, 3L),
+                assertThrows(IndexOutOfBoundsException.class, () -> t.getRealRowIndex(3))
+                        .getMessage());
+        assertEquals(ExMsgs.indexOutOfBounds("row", -1L, 0L, 3L),
+                assertThrows(IndexOutOfBoundsException.class, () -> t.getRealRowIndex(-1))
+                        .getMessage());
+        assertEquals(3L, t.getRows().count());
+        assertEquals(-1L, t.getDisplayRowIndex(3));
+    }
+
+
+    @Test
+    void tableViewChecksTheRowBeforeTheColumn_likeColumnCachedDataTable()
+    {
+        // ColumnCachedDataTable.getValue(row, col) checks the row against the table's row count
+        // first, then resolves the column; so for a read that is out of range in BOTH dimensions
+        // the row message is the one a caller sees. Same text, same order here.
+        IDataTable t = MockTable.of().col("A", "x").build();
+
+        assertEquals(ExMsgs.indexOutOfBounds("row", 7L, 0L, 1L),
+                assertThrows(IndexOutOfBoundsException.class, () -> t.getValue(7, 9)).getMessage());
+        assertEquals(ExMsgs.indexOutOfBounds("row", 7L, 0L, 1L),
+                assertThrows(IndexOutOfBoundsException.class, () -> t.getDataValue(7, 9))
+                        .getMessage());
+        assertEquals(ExMsgs.indexOutOfBounds("column", 9, 0, 1),
+                assertThrows(IndexOutOfBoundsException.class, () -> t.getValue(0, 9)).getMessage());
+        assertEquals(ExMsgs.indexOutOfBounds("row", 7L, 0L, 1L),
+                assertThrows(IndexOutOfBoundsException.class, () -> t.getColumn(0).getValue(7))
+                        .getMessage());
+    }
+
+
+    @Test
+    void getColumnsFailsLazily_onConsumptionNotAtTheCall()
+    {
+        // The IDataTableMeta defaults are Arrays.stream(...).map(this::getColumn): an unknown
+        // index or name is reported when the stream is consumed. The mock threw at the call.
+        IDataTable t = MockTable.of().col("A", "x").col("B", "y").build();
+
+        Stream<IDataTableColumn> byIndex = t.getColumns(0, 5);
+        assertThrows(IndexOutOfBoundsException.class, byIndex::toList);
+        Stream<IDataTableColumn> byName = t.getColumns("A", "NOPE");
+        assertThrows(NoSuchElementException.class, byName::toList);
+        Stream<IDataTableColumn> byList = t.getColumns(List.of("NOPE"));
+        assertThrows(NoSuchElementException.class, byList::toList);
+        assertEquals(2, t.getColumns(0, 1).count());
+    }
+
+
+    @Test
+    void cellsCompareByValue_columnsAreIdentityStable_andTheBuiltTableIsImmutable()
+    {
+        // Real value objects: two equal cells ARE equal (the mock gave every cell its own
+        // identity). A column is ONE object per index (the default would mint a view per call).
+        IDataTable t = MockTable.of().col("S", "x", "x", null, null)
+                .colLong("L", 7L, 7L, null, null).build();
+
+        assertEquals(t.getDataValue(0, 0), t.getDataValue(1, 0));
+        assertNotSame(t.getDataValue(0, 0), t.getDataValue(1, 0));
+        assertEquals(t.getDataValue(2, 0), t.getDataValue(3, 1),
+                "a missing char cell and a missing numeric cell are the same value, MIS");
+        assertEquals(t.getDataValue(0, 1), t.getDataValue(1, 1));
+        assertEquals(t.getDataValue(0, 0).hashCode(), t.getDataValue(1, 0).hashCode());
+        assertSame(t.getColumn(0), t.getColumn(0));
+        assertSame(t.getColumn(1), t.getColumn("L"));
+        assertSame(t.getColumn(0).getDataValue(0), t.getDataValue(0, 0));
+    }
+
+
+    @Test
+    void concurrentReadsAgreeWithTheSerialRead()
+    {
+        // No mock locks any more: the testkit's own read-concurrency harness, the one the
+        // production tables are checked with, over a fixture of every column kind.
+        IDataTable t = MockTable.of()
+                .col("S", "a", "", null, "d", "e", "f", "g", "h", "i", "j", "k", "l")
+                .colSasMissing("K", "1", null, "3", "4", "5", "6", "7", "8", "9", "10", "11", "12")
+                .colLong("L", 1L, 2L, null, 4L, 5L, 6L, 7L, 8L, 9L, 10L, 11L, 12L)
+                .colDouble("D", 1.5, null, 3.5, 4.5, 5.5, 6.5, 7.5, 8.5, 9.5, 10.5, 11.5, 12.5)
+                .build();
+
+        IDataTableReadConcurrencyContract.check(t);
+        assertEquals(12L, t.getRowCount());
     }
 
 }
