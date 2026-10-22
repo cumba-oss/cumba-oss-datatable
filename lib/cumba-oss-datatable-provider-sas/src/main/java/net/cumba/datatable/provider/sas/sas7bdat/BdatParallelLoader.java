@@ -846,10 +846,21 @@ public final class BdatParallelLoader
     }
 
 
+    /**
+     * The failure as the caller's {@link IOException}: an IOException as it is; the page iterator's
+     * IllegalStateException wrapper of an IOException (its Iterator-contract wrapping of, e.g., the
+     * EOFException of a file cut short) as that IOException, the wrapper kept as a suppressed
+     * exception -- the same exception the sequential path throws; anything else wrapped.
+     */
     private static IOException asIoException(Throwable aCause)
     {
         if (aCause instanceof IOException io)
         {
+            return io;
+        }
+        if (aCause instanceof IllegalStateException ise && ise.getCause() instanceof IOException io)
+        {
+            io.addSuppressed(ise);
             return io;
         }
         return new IOException(aCause.getMessage(), aCause);

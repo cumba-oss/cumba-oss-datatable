@@ -753,13 +753,14 @@ class BdatParallelLoaderInternalsTest
 
 
     @Test
-    void aProducerBlockedOnTheInFlightCapIsInterruptedWhenAWorkerFails() throws IOException
+    void aFailedLoadInterruptsItsProducerWhileItWaitsForTheNextPage() throws IOException
     {
-        // With a cap of one, the producer's next step after the first page is a wait -- for the
-        // first page's permit, which a failed page never returns. Only the consumer's interrupt
-        // can end that wait; without it the producer never exits and load() waits for it forever.
-        // Here the second page request is that wait: interruptible, and bounded, so that a missing
-        // interrupt fails the assertion below instead of hanging the build.
+        // A producer still waiting when a page fails -- on its page source, or (cap of one) on the
+        // permit a failed page never returns -- can only be stopped by the consumer's interrupt;
+        // without it the producer never exits and load() waits for it forever. This test has the
+        // producer wait inside its second page request (next() below), interruptibly and bounded,
+        // so that a missing interrupt fails the assertion instead of hanging the build. The cap of
+        // one only keeps the producer from asking ahead of that request.
         LoaderFixture f = new LoaderFixture("doubles_12x25");
         IllegalStateException boom = new IllegalStateException("malformed first page");
         CountDownLatch never = new CountDownLatch(1);

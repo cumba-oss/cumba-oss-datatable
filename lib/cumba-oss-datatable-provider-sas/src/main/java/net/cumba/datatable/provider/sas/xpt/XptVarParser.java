@@ -111,9 +111,10 @@ public class XptVarParser
     public static double ibmToIeee(byte[] aBuffer, int aOffset, int aLength)
     {
         // F-prov-15: an XPORT numeric is 1..8 bytes. Beyond 8 the loop below accumulates more than
-        // 56 mantissa bits AND the promotion shift is skipped, so a corrupt NAMESTR length decoded
-        // to a plausible-looking but wrong finite number rather than to an error -- the worst
-        // outcome for a clinical value. The sibling decoder BdatVarParser.unpackRaw64 already
+        // 56 mantissa bits AND the promotion shift becomes a negative (masked) amount, so a corrupt
+        // NAMESTR length would decode to a plausible-looking but wrong finite number rather than to
+        // an error -- the worst outcome for a clinical value. The sibling decoder
+        // BdatVarParser.unpackRaw64 already
         // range-checks its length; this one did not.
         if (aLength < 1 || aLength > 8)
         {

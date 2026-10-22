@@ -313,9 +313,10 @@ class BdatTableProviderPathsTest
                 assertTrue(ex.getMessage().contains("Can't read all rows. Expected=4733"),
                         where + ": " + ex.getMessage());
             }
-            if ("false".equals(mode[0]))
+            if ("false".equals(mode[1]))
             {
-                // the end of the file, as the reader saw it, with the iterator's wrapper kept
+                // both stream paths: the end of the file, as the reader saw it (one exception,
+                // one message), with the iterator's wrapper kept
                 assertTrue(ex instanceof java.io.EOFException, where + ": " + ex);
                 assertTrue(java.util.Arrays.stream(ex.getSuppressed())
                         .anyMatch(IllegalStateException.class::isInstance), where);
