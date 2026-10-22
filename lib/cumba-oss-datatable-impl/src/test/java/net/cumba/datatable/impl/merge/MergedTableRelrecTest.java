@@ -26,6 +26,7 @@ import net.cumba.datatable.merge.MergeIssue;
 import net.cumba.datatable.merge.MergeKind;
 import net.cumba.datatable.merge.MergeMeta;
 import net.cumba.datatable.merge.MergeNaming;
+import net.cumba.datatable.merge.MergedPart;
 import net.cumba.datatable.merge.MergedTable;
 import net.cumba.datatable.merge.MergedTables;
 import net.cumba.datatable.merge.RelrecLinks;
@@ -602,5 +603,275 @@ class MergedTableRelrecTest
             assertEquals(t.issues().get(0).message(),
                     t.getMetaData().getColumn("CMTRT").getMetaData(MergeMeta.MERGE_ERROR));
         }
+    }
+
+    // ---- the addressed set (P-14) over every link shape, read through RELREC._matched_ ----
+
+
+    private static MergedTable leftWithFlags(IDataTable aPrimary, IDataTable aRelrec,
+            IDataTable... aRelated)
+    {
+        IDataTable[] others = new IDataTable[aRelated.length + 1];
+        others[0] = aRelrec;
+        System.arraycopy(aRelated, 0, others, 1, aRelated.length);
+        return MergedTables
+                .build(request(aPrimary, others).relrec(left()).matchedFlags(true).build());
+    }
+
+
+    /**
+     * A link naming a study addresses that study's record only: the primary holds the same subject
+     * and sequence number in two studies, RELREC names {@code S1}. Both link shapes.
+     */
+    @Test
+    void addressed_aLinkNamingAStudy_addressesThatStudysRecordOnly()
+    {
+        IDataTable ae = table("AE", "STUDYID,DOMAIN,USUBJID,AESEQ:N,AELNKID", "S1,AE,01-001,1,L1",
+                "S2,AE,01-001,1,L1");
+        IDataTable cm = table("CM", "STUDYID,DOMAIN,USUBJID,CMSEQ:N,CMLNKID,CMTRT",
+                "S1,CM,01-001,1,L1,ASPIRIN");
+        MergedTable record = leftWithFlags(ae,
+                relrec("S1,AE,01-001,AESEQ,1,R1", "S1,CM,01-001,CMSEQ,1,R1"), cm);
+        assertEquals(List.of("true", "false"), column(record, "RELREC._matched_"));
+        assertEquals(List.of("ASPIRIN", UNSUPPLIED), column(record, "CM.CMTRT"));
+        MergedTable dataset = leftWithFlags(ae, relrec("S1,AE,,AELNKID,,R1", "S1,CM,,CMLNKID,,R1"),
+                cm);
+        assertEquals(List.of("true", "false"), column(dataset, "RELREC._matched_"));
+        assertEquals(List.of("ASPIRIN", UNSUPPLIED), column(dataset, "CM.CMTRT"));
+        // the control: a study the primary does not hold addresses nothing
+        MergedTable none = leftWithFlags(ae, relrec("S9,AE,,AELNKID,,R1", "S9,CM,,CMLNKID,,R1"),
+                cm);
+        assertEquals(List.of("false", "false"), column(none, "RELREC._matched_"));
+    }
+
+
+    /** A link naming no study ({@code STUDYID} blank) addresses the record in every study. */
+    @Test
+    void addressed_aLinkNamingNoStudy_addressesEveryStudy()
+    {
+        IDataTable ae = table("AE", "STUDYID,DOMAIN,USUBJID,AESEQ:N,AELNKID", "S1,AE,01-001,1,L1",
+                "S2,AE,01-001,1,L1", "S2,AE,01-001,2,L2");
+        IDataTable cm = table("CM", "STUDYID,DOMAIN,USUBJID,CMSEQ:N,CMLNKID,CMTRT",
+                "S1,CM,01-001,1,L1,ASPIRIN");
+        MergedTable record = leftWithFlags(ae,
+                relrec(",AE,01-001,AESEQ,1,R1", ",CM,01-001,CMSEQ,1,R1"), cm);
+        assertEquals(List.of("true", "true", "false"), column(record, "RELREC._matched_"));
+        assertEquals(List.of("ASPIRIN", UNSUPPLIED, UNSUPPLIED), column(record, "CM.CMTRT"),
+                "the pairs still join within the study");
+        MergedTable dataset = leftWithFlags(ae, relrec(",AE,,AELNKID,,R1", ",CM,,CMLNKID,,R1"), cm);
+        assertEquals(List.of("true", "true", "true"), column(dataset, "RELREC._matched_"));
+        assertEquals(List.of("ASPIRIN", UNSUPPLIED, UNSUPPLIED), column(dataset, "CM.CMTRT"));
+    }
+
+
+    /**
+     * A record-level link whose RELREC row names no subject ({@code USUBJID} blank) addresses the
+     * records with {@code IDVAR == IDVARVAL} in every subject (the scan); the pairs join within the
+     * subject.
+     */
+    @Test
+    void addressed_aRecordLevelLinkNamingNoSubject_addressesEverySubjectsRecord()
+    {
+        IDataTable ae = table("AE", "STUDYID,DOMAIN,USUBJID,AESEQ:N,AETERM", "S1,AE,01-001,1,HEAD",
+                "S1,AE,01-001,2,NAUSEA", "S1,AE,01-002,1,RASH");
+        IDataTable cm = table("CM", "STUDYID,DOMAIN,USUBJID,CMSEQ:N,CMTRT",
+                "S1,CM,01-001,1,ASPIRIN", "S1,CM,01-002,1,CREAM");
+        MergedTable t = leftWithFlags(ae, relrec("S1,AE,,AESEQ,1,R1", "S1,CM,,CMSEQ,1,R1"), cm);
+        assertEquals(List.of("true", "false", "true"), column(t, "RELREC._matched_"));
+        assertEquals(List.of("ASPIRIN", UNSUPPLIED, "CREAM"), column(t, "CM.CMTRT"));
+    }
+
+
+    /**
+     * A dataset-level link whose RELREC row names a subject addresses that subject's records only
+     * (the scan, filtered to the subject), not every record carrying a value in {@code IDVAR}.
+     */
+    @Test
+    void addressed_aDatasetLevelLinkNamingASubject_addressesThatSubjectOnly()
+    {
+        IDataTable ae = table("AE", "STUDYID,DOMAIN,USUBJID,AELNKID,AETERM", "S1,AE,01-001,L1,HEAD",
+                "S1,AE,01-002,L1,RASH", "S1,AE,01-001,L2,NAUSEA");
+        IDataTable fa = table("FA", "STUDYID,DOMAIN,USUBJID,FALNKID,FAOBJ", "S1,FA,01-001,L1,A",
+                "S1,FA,01-002,L1,B");
+        MergedTable t = leftWithFlags(ae,
+                relrec("S1,AE,01-001,AELNKID,,R1", "S1,FA,01-001,FALNKID,,R1"), fa);
+        assertEquals(List.of("true", "false", "true"), column(t, "RELREC._matched_"));
+        assertEquals(List.of("A", UNSUPPLIED, UNSUPPLIED), column(t, "FA.FAOBJ"),
+                "L2 has no FA record; 01-002 is outside the link's subject");
+    }
+
+
+    /**
+     * The {@code IDVAR} column of the primary at column 0, numeric: the link value is normalised by
+     * the column's type ({@code 1.0} is {@code 1}), the record is addressed and paired.
+     */
+    @Test
+    void addressed_theIdvarColumnAtColumnZero_isNumericAndAddressed()
+    {
+        IDataTable ae = table("AE", "AESEQ:N,STUDYID,DOMAIN,USUBJID,AETERM", "1,S1,AE,01-001,HEAD",
+                "2,S1,AE,01-001,NAUSEA");
+        MergedTable t = leftWithFlags(ae,
+                relrec("S1,AE,01-001,AESEQ,1.0,R1", "S1,CM,01-001,CMSEQ,1,R1"), cm());
+        assertEquals(List.of("true", "false"), column(t, "RELREC._matched_"));
+        assertEquals(List.of("ASPIRIN", UNSUPPLIED), column(t, "CM.CMTRT"));
+        MergedTable dataset = leftWithFlags(
+                table("AE", "AELNKID:N,STUDYID,DOMAIN,USUBJID", "1,S1,AE,01-001", "7,S1,AE,01-001"),
+                relrec("S1,AE,,AELNKID,,R1", "S1,CM,,CMLNKID,,R1"),
+                table("CM", "STUDYID,DOMAIN,USUBJID,CMLNKID:N,CMTRT", "S1,CM,01-001,1,ASPIRIN"));
+        assertEquals(List.of("true", "true"), column(dataset, "RELREC._matched_"));
+        assertEquals(List.of("ASPIRIN", UNSUPPLIED), column(dataset, "CM.CMTRT"));
+    }
+
+
+    /**
+     * A primary without {@code USUBJID} and a dataset-level link naming no subject: nothing to join
+     * within, so the domain is flagged (OD-7), nothing is addressed, and the merge completes.
+     */
+    @Test
+    void addressed_aPrimaryWithoutUsubjid_isFlagged_andAddressesNothing()
+    {
+        IDataTable ae = table("AE", "STUDYID,DOMAIN,AELNKID,AETERM", "S1,AE,L1,HEAD");
+        IDataTable fa = table("FA", "STUDYID,DOMAIN,USUBJID,FALNKID,FAOBJ", "S1,FA,01-001,L1,A");
+        MergedTable t = leftWithFlags(ae, relrec("S1,AE,,AELNKID,,R1", "S1,FA,,FALNKID,,R1"), fa);
+        assertEquals(List.of("false"), column(t, "RELREC._matched_"));
+        assertEquals(List.of(UNSUPPLIED), column(t, "FA.FAOBJ"));
+        assertEquals(1, t.issues().size());
+        assertEquals(
+                "RELREC names no subject identifier for AE in its relationship with FA, so"
+                        + " the link joins within USUBJID, which it does not have (RELREC rows 1)",
+                t.issues().get(0).message());
+    }
+
+
+    /** Two issues of one related domain are one {@link MergeIssue}: messages and rows joined. */
+    @Test
+    void twoIssuesOfOneDomain_areReportedAsOne()
+    {
+        IDataTable rr = relrec("S1,AE,01-001,AEGRPID,1,R1", "S1,CM,01-001,CMGRPID,1,R1");
+        MergedTable t = merge(left(), ae(), rr, cm());
+        assertEquals(1, t.issues().size());
+        MergeIssue issue = t.issues().get(0);
+        assertEquals("RELREC names column CMGRPID of related domain CM, which CM does not have"
+                + " (RELREC rows 2); RELREC names column AEGRPID of AE for its relationship with"
+                + " CM, which it does not have (RELREC rows 1)", issue.message());
+        assertEquals(List.of(1L, 0L), issue.sourceRows());
+    }
+
+
+    /** The RELREC flag column is its own part: the part's columns are exactly that column. */
+    @Test
+    void theRelrecFlagColumn_isItsOwnPart()
+    {
+        IDataTable rr = relrec("S1,AE,01-001,AESEQ,1,R1", "S1,CM,01-001,CMSEQ,1,R1");
+        MergedTable t = leftWithFlags(ae(), rr, cm());
+        int flag = t.getMetaData().getColumnIndex("RELREC._matched_");
+        assertTrue(flag >= 0);
+        MergedPart part = t.partOf(flag);
+        assertEquals(MergeKind.RELREC, part.kind());
+        assertEquals("RELREC", part.qualifier());
+        assertEquals(flag, part.firstColumn());
+        assertEquals(1, part.columnCount());
+        assertEquals(flag, part.matchedColumn());
+    }
+
+
+    /**
+     * The pairs are ordered by primary record before the rows are built: R1 links AE seq 2 with CM
+     * seq 1, R2 links AE seq 1 with CM seq 2 — in RELREC order the second record's pair comes
+     * first, the merged rows still follow the primary.
+     */
+    @Test
+    void pairs_followThePrimaryOrder_whateverTheRelrecOrder()
+    {
+        IDataTable rr = relrec("S1,AE,01-001,AESEQ,2,R1", "S1,CM,01-001,CMSEQ,1,R1",
+                "S1,AE,01-001,AESEQ,1,R2", "S1,CM,01-001,CMSEQ,2,R2");
+        MergedTable t = merge(all(), ae(), rr, cm());
+        assertEquals(List.of("1", "2"), column(t, "AESEQ"));
+        assertEquals(List.of("PARACETAMOL", "ASPIRIN"), column(t, "CM.CMTRT"));
+        assertEquals(List.of(0L, 1L), List.of(t.getRealRowIndex(0), t.getRealRowIndex(1)));
+    }
+
+
+    /**
+     * A pair two relationships share is one row, and the rows after it are intact: R1 pairs AE seq
+     * 1 with CM seq 1; R2 pairs it with CM seq 1 again and with CM seq 2.
+     */
+    @Test
+    void aPairSharedByTwoRelationships_isOneRow_theNextRowIntact()
+    {
+        IDataTable rr = relrec("S1,AE,01-001,AESEQ,1,R1", "S1,CM,01-001,CMSEQ,1,R1",
+                "S1,AE,01-001,AESEQ,1,R2", "S1,CM,01-001,CMSEQ,1,R2", "S1,CM,01-001,CMSEQ,2,R2");
+        MergedTable t = merge(all(), ae(), rr, cm());
+        assertEquals(List.of("ASPIRIN", "PARACETAMOL"), column(t, "CM.CMTRT"));
+        assertEquals(List.of("1", "1"), column(t, "AESEQ"));
+    }
+
+
+    /**
+     * OD-5, one-sided {@code RELTYPE}: {@code ONE} on the primary's row alone is {@code 1:n} (two
+     * primary records may not share a related record), on the related row alone {@code n:1}; the
+     * message names the records by their 1-based rows.
+     */
+    @Test
+    void oneSidedReltype_isCheckedOnThatSide_andNamesTheRows()
+    {
+        IDataTable tu = table("TU", "STUDYID,DOMAIN,USUBJID,TUSEQ:N,TULNKID", "S1,TU,01-001,1,L1",
+                "S1,TU,01-001,2,L1");
+        IDataTable tr = table("TR", "STUDYID,DOMAIN,USUBJID,TRSEQ:N,TRLNKID", "S1,TR,01-001,1,L1",
+                "S1,TR,01-001,2,L1");
+        String header = "STUDYID,RDOMAIN,USUBJID,IDVAR,IDVARVAL,RELTYPE,RELID";
+        IDataTable primaryOne = table("RELREC", header, "S1,TU,,TULNKID,,ONE,R1",
+                "S1,TR,,TRLNKID,,,R1");
+        CardinalityViolationException left = assertThrows(CardinalityViolationException.class,
+                () -> merge(all(), tu, primaryOne, tr));
+        assertEquals("the primary dataset", left.dataset());
+        assertEquals(
+                "Cardinality 1:n: the primary dataset has duplicate key (primary records"
+                        + " related to TR record 1 in relationship R1) at rows 1 and 2",
+                left.getMessage());
+        IDataTable relatedOne = table("RELREC", header, "S1,TU,,TULNKID,,,R1",
+                "S1,TR,,TRLNKID,,ONE,R1");
+        CardinalityViolationException right = assertThrows(CardinalityViolationException.class,
+                () -> merge(all(), tu, relatedOne, tr));
+        assertEquals("TR", right.dataset());
+        assertEquals("Cardinality n:1: TR has duplicate key (TR records related to primary record"
+                + " 1 in relationship R1) at rows 1 and 2", right.getMessage());
+        // the control: no RELTYPE at all is n:m, four rows
+        IDataTable none = table("RELREC", header, "S1,TU,,TULNKID,,,R1", "S1,TR,,TRLNKID,,,R1");
+        assertEquals(4, merge(all(), tu, none, tr).getRowCount());
+    }
+
+
+    private static IDataTable mixedRelrec(int aRelationships)
+    {
+        String[] rows = new String[2 * aRelationships];
+        for (int i = 0; i < aRelationships; i++)
+        {
+            boolean recordLevel = i % 2 == 0;
+            rows[2 * i] = "S1,AE,01-001,AESEQ," + (recordLevel ? "1" : "") + ",R" + i;
+            rows[2 * i + 1] = "S1,FA,01-001,FASEQ," + (recordLevel ? "1" : "") + ",R" + i;
+        }
+        return relrec(rows);
+    }
+
+
+    /** The RELREC rows an issue lists are capped at 20, then {@code ...}. */
+    @Test
+    void anIssuesRowList_isCappedAtTwenty()
+    {
+        IDataTable ae = table("AE", "STUDYID,DOMAIN,USUBJID,AESEQ:N", "S1,AE,01-001,1");
+        IDataTable fa = table("FA", "STUDYID,DOMAIN,USUBJID,FASEQ:N,FAOBJ", "S1,FA,01-001,1,A");
+        StringBuilder twenty = new StringBuilder();
+        for (int i = 0; i < 20; i++)
+        {
+            twenty.append(i > 0 ? ", " : "").append(2 * i + 2);
+        }
+        MergedTable exact = merge(left(), ae, mixedRelrec(20), fa);
+        assertTrue(exact.issues().get(0).message().endsWith("(RELREC rows " + twenty + ")"),
+                exact.issues().get(0).message());
+        MergedTable over = merge(left(), ae, mixedRelrec(21), fa);
+        assertTrue(over.issues().get(0).message().endsWith("(RELREC rows " + twenty + ", ...)"),
+                over.issues().get(0).message());
+        assertEquals(21, over.issues().get(0).sourceRows().size());
     }
 }
