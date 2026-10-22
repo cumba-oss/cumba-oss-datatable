@@ -18,8 +18,8 @@ import org.junit.jupiter.api.Test;
 /**
  * {@link LoggerCapture} — the helper every module's log-statement tests stand on, so its own
  * contract is asserted here: what it captures (and at which level), what each query answers, and
- * that closing it puts the logger back exactly as it was. Every test logs to its own logger name,
- * so no two tests share JUL state.
+ * that closing it puts the logger back exactly as it was. Every test but the root-logger one logs
+ * to its own logger name, so no two of them share JUL state.
  */
 class LoggerCaptureTest
 {

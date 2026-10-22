@@ -25,8 +25,9 @@ import org.jspecify.annotations.Nullable;
  * feeds them observable through {@link #parametersOf(int)}.
  * <p>
  * The one shared copy for every module that can depend on this testkit (consumers declare it at
- * {@code <scope>test</scope>}). The API module {@code cumba-datatable} keeps its own test-scoped
- * copy: this testkit depends on that module, so a test dependency the other way would be a cycle.
+ * {@code <scope>test</scope>}). A module this testkit itself depends on cannot use it (a test
+ * dependency the other way would be a cycle) and keeps its own test-scoped copy; in
+ * {@code cumba-datatable} that is the API module.
  * <p>
  * Usage - always in try-with-resources, so the logger's level and handler are restored even when
  * the assertion fails:
