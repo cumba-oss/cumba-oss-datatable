@@ -7,10 +7,10 @@ import org.jspecify.annotations.Nullable;
  * The one scan behind {@link IDataTable#getColumnContent(int)}: fill from the table's cell tests
  * ({@link IDataTable#isEmptyOrMissing(long, int)} for blankness,
  * {@link IDataTable#isMissingOrNull(long, int)} to tell a missing value from {@code ""}),
- * uniformity by comparing every cell with row 0's under value equality, with
- * {@link IDataTable#hashCodeAt(long, int)} as the allocation-free pre-filter. Exits as soon as both
- * answers are known — a filled column with two different values is decided at the second distinct
- * value.
+ * uniformity by comparing every cell with row 0's under value equality until the first difference;
+ * after it a blank cell is classified by the cell tests alone, without reading its value. Exits as
+ * soon as both answers are known — a filled column with two different values is decided at the
+ * second distinct value.
  *
  * <p>
  * Value equality is {@link java.util.Objects#equals} over the raw cell, with one normalisation: a
@@ -56,25 +56,21 @@ public final class ColumnContentScan
             return ColumnContent.NO_ROWS;
         }
         Accumulator acc = new Accumulator();
-        int hash0 = aTable.hashCodeAt(0, aColumn);
         for (long r = 0; r < rowCount; r++)
         {
             boolean blank = aTable.isEmptyOrMissing(r, aColumn);
-            // The hash is the allocation-free pre-filter: different hashes are different values
-            // — except against a missing row 0, whose NaN-coded or null twin hashes differently
-            // and still equals it once normalised. The value is read only where it is needed.
-            boolean readValue = !blank || acc.needsValue()
-                    || (r > 0 && aTable.hashCodeAt(r, aColumn) == hash0);
-            if (r > 0 && !readValue && !acc.firstIsMissing())
+            // The value is read only where it is needed: while the uniformity is open (row 0 is
+            // always read), and for a non-blank cell (a NaN-coded missing the table's cell test
+            // does not decode is missing, not FILLED). Once the uniformity is closed, a blank
+            // cell's fill comes from the table's cell test alone.
+            if (!blank || acc.needsValue())
             {
-                acc.addDifferentValue(blank, blank && aTable.isMissingOrNull(r, aColumn));
+                acc.add(blank, blank && aTable.isMissingOrNull(r, aColumn),
+                        aTable.getValue(r, aColumn));
             }
             else
             {
-                Object value = r == 0 || readValue || acc.firstIsMissing()
-                        ? aTable.getValue(r, aColumn)
-                        : null;
-                acc.add(blank, blank && aTable.isMissingOrNull(r, aColumn), value);
+                acc.addDifferentValue(blank, aTable.isMissingOrNull(r, aColumn));
             }
             if (acc.decided())
             {
@@ -132,8 +128,6 @@ public final class ColumnContentScan
 
         private @Nullable Object firstValue;
 
-        private boolean firstMissing;
-
         /**
          * Adds one cell.
          *
@@ -161,7 +155,6 @@ public final class ColumnContentScan
             {
                 first = false;
                 firstValue = value;
-                firstMissing = missing;
             }
             else if (uniform && !java.util.Objects.equals(value, firstValue))
             {
@@ -171,7 +164,8 @@ public final class ColumnContentScan
 
 
         /**
-         * Adds a cell already known to differ from row 0's value (a hash pre-filter said so).
+         * Adds a cell already known to differ from row 0's value, or one whose value no longer
+         * matters because the uniformity is already closed: only its fill counts.
          *
          * @param aBlank
          *            whether the cell is blank
@@ -198,13 +192,6 @@ public final class ColumnContentScan
         boolean needsValue()
         {
             return first || uniform;
-        }
-
-
-        /** Whether row 0 holds a missing value (then a different hash may still be equal). */
-        boolean firstIsMissing()
-        {
-            return !first && firstMissing;
         }
 
 

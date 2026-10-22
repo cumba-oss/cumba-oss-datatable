@@ -98,12 +98,8 @@ public class DataTableMeta implements IDataTableMeta, Cloneable
      */
     private static Object @Nullable [] getMetaTableFor(IDataTableMeta aMeta)
     {
-        if (aMeta instanceof DataTableMeta dcm)
-        {
-            // as metaTable is immutable, we can simply return the same table
-            return dcm.metaTable;
-        }
-        // this is any other implementation --> we create a new table array.
+        // only called for an implementation other than DataTableMeta (builderFrom answers a
+        // DataTableMeta's own builder): create a new table array.
         List<String> keys = new ArrayList<>(aMeta.getMetaDataKeys());
         if (keys.isEmpty())
         {

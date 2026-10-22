@@ -66,7 +66,7 @@ public interface IDataTableColumn
     default List<@Nullable Object> getValueList()
     {
         long rcl = getRowCount();
-        int rc = (rcl > Integer.MAX_VALUE) ? Integer.MAX_VALUE : Math.toIntExact(rcl);
+        int rc = (int) Math.min(rcl, Integer.MAX_VALUE);
         List<@Nullable Object> view = new GenericListView<>(this::getValue, rc);
         return view;
     }
@@ -186,7 +186,7 @@ public interface IDataTableColumn
     default List<IDataValue> getDataValueList()
     {
         long rcl = getRowCount();
-        int rc = (rcl > Integer.MAX_VALUE) ? Integer.MAX_VALUE : Math.toIntExact(rcl);
+        int rc = (int) Math.min(rcl, Integer.MAX_VALUE);
         return new GenericListView<>(this::getDataValue, rc);
     }
 

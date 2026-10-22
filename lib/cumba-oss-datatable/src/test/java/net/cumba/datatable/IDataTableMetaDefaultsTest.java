@@ -227,4 +227,13 @@ class IDataTableMetaDefaultsTest
         StubMeta m = new StubMeta(false, col(0, "A"));
         assertNull(m.getOptionalColumn("X"));
     }
+
+
+    @Test
+    void getColumn_byIndex_theColumnCountIsOutOfRange_evenWhenAColumnClaimsIt()
+    {
+        // an inconsistent meta: one column, which claims index 1
+        StubMeta m = new StubMeta(true, col(1, "B"));
+        assertThrows(IndexOutOfBoundsException.class, () -> m.getColumn(1));
+    }
 }
