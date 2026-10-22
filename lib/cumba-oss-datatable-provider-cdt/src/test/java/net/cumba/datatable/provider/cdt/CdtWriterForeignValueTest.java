@@ -1,16 +1,21 @@
 package net.cumba.datatable.provider.cdt;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
 import net.cumba.datatable.DataTableColumnMeta;
 import net.cumba.datatable.DataTableMeta;
 import net.cumba.datatable.IDataTable;
+import net.cumba.datatable.impl.CachedDataTableColumn;
+import net.cumba.datatable.impl.ColumnCachedDataTable;
+import net.cumba.datatable.values.DataValueMissing;
+import net.cumba.datatable.values.DataValueString;
 import net.cumba.datatable.values.DataValueType;
 import net.cumba.datatable.values.IDataValue;
 import net.cumba.datatable.values.MissingValue;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -35,9 +40,12 @@ class CdtWriterForeignValueTest
 
     /**
      * A one-row, one-column table whose single cell is whatever object the caller hands in — the
-     * point being that it need not be a value this module's own storage could ever hold.
+     * point being that it need not be a value this module's own storage could ever hold. A real
+     * table underneath (no mock): the row index is bounds-checked as every table checks it, so a
+     * writer that walked past the last row fails instead of reading the foreign cell forever.
      */
-    private static IDataTable foreignTable(DataValueType aType, String aFormat, Object aValue)
+    private static IDataTable foreignTable(DataValueType aType, @Nullable String aFormat,
+            Object aValue)
     {
         DataTableColumnMeta.DataTableColumnMetaBuilder cb = DataTableColumnMeta.builder().index(0)
                 .name("V").type(aType);
@@ -47,12 +55,19 @@ class CdtWriterForeignValueTest
         }
         DataTableMeta meta = DataTableMeta.builder().name("T").rowCount(1).totalRowCount(1)
                 .setColumns(cb.build()).build();
+        CachedDataTableColumn column = new CachedDataTableColumn(0, DataValueType.STRING);
+        column.addElement("placeholder");
+        column.complete();
+        return new ColumnCachedDataTable(meta, column)
+        {
 
-        IDataTable table = mock(IDataTable.class);
-        when(table.getMetaData()).thenReturn(meta);
-        when(table.getRowCount()).thenReturn(1L);
-        when(table.getValue(0L, 0)).thenReturn(aValue);
-        return table;
+            @Override
+            public @Nullable Object getValue(long aRow, int aColumn)
+            {
+                super.getValue(aRow, aColumn);
+                return aValue;
+            }
+        };
     }
 
 
@@ -70,9 +85,7 @@ class CdtWriterForeignValueTest
     @Test
     void dataValueCellIsUnwrappedToItsRawValue()
     {
-        IDataValue dv = mock(IDataValue.class);
-        when(dv.getValue()).thenReturn("SCREENED");
-        when(dv.isMissingOrInvalid()).thenReturn(false);
+        IDataValue dv = new DataValueString("SCREENED");
 
         assertTrue(body(foreignTable(DataValueType.STRING, null, dv)).contains("SCREENED"),
                 "an IDataValue cell must be written as its wrapped value, not as its toString()");
@@ -82,9 +95,7 @@ class CdtWriterForeignValueTest
     @Test
     void missingDataValueCellIsWrittenAsMissing()
     {
-        IDataValue dv = mock(IDataValue.class);
-        when(dv.getValue()).thenReturn(MissingValue.MIS);
-        when(dv.isMissingOrInvalid()).thenReturn(true);
+        IDataValue dv = new DataValueMissing(MissingValue.MIS);
 
         // single-column all-missing row -> the "." sentinel, never the value's own text
         String body = body(foreignTable(DataValueType.STRING, null, dv));
@@ -143,5 +154,49 @@ class CdtWriterForeignValueTest
     {
         assertTrue(body(foreignTable(DataValueType.DOUBLE, null, "n/a")).contains("n/a"),
                 "a NUM column whose cell is not a Number at all must fall back to its own text");
+    }
+
+    // ---- the column kind: only a temporal column is checked for a value it cannot write -------
+
+
+    @Test
+    void aCharColumnHoldingAFractionalNumberStaysChar()
+    {
+        // the SC11 pre-scan turns a date / time / datetime column with an unwritable value into
+        // Num; a Char column is not a temporal kind and keeps its declared type whatever it holds
+        String text = CdtWriter.toString(foreignTable(DataValueType.STRING, null, 1.5));
+        assertEquals("col V type=Char", text.lines().toList().get(1), text);
+        assertTrue(body(foreignTable(DataValueType.STRING, null, 1.5)).contains("1.5"));
+        String date = CdtWriter.toString(foreignTable(DataValueType.DOUBLE, "DATE9.", 1.5));
+        assertEquals("col V type=Num format=DATE9.", date.lines().toList().get(1),
+                "the sensitivity arm: a date column holding a fraction is written Num");
+    }
+
+
+    @Test
+    void aTemporalColumnHoldingAMissingOrATextCellKeepsItsKind()
+    {
+        // a non-number is not the date renderer's concern (a missing is its sentinel, a text is
+        // written as itself), so it does not demote the column to Num
+        String missing = CdtWriter
+                .toString(foreignTable(DataValueType.DOUBLE, "DATE9.", MissingValue.MIS));
+        assertEquals("col V type=Date format=DATE9.", missing.lines().toList().get(1), missing);
+        String text = CdtWriter.toString(foreignTable(DataValueType.DOUBLE, "TIME8.", "12:30:00"));
+        assertEquals("col V type=Time format=TIME8.", text.lines().toList().get(1), text);
+        String midnight = CdtWriter.toString(foreignTable(DataValueType.DOUBLE, "TIME8.", 0.0));
+        assertEquals("col V type=Time format=TIME8.", midnight.lines().toList().get(1), midnight);
+        assertTrue(body(foreignTable(DataValueType.DOUBLE, "TIME8.", 0.0)).contains("00:00:00"),
+                "midnight is the first representable time");
+    }
+
+
+    @Test
+    void theFakeTableRefusesARowPastItsEnd()
+    {
+        // the fixture's own contract, which keeps a runaway row loop in the writer from hanging
+        IDataTable table = foreignTable(DataValueType.STRING, null, "x");
+        assertEquals("x", table.getValue(0L, 0));
+        assertThrows(IndexOutOfBoundsException.class, () -> table.getValue(1L, 0));
+        assertThrows(IndexOutOfBoundsException.class, () -> table.getValue(-1L, 0));
     }
 }

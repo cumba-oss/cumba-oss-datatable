@@ -381,14 +381,23 @@ public final class CdtParser
                 case "label" -> b.label(value);
                 case "length" ->
                 {
+                    int length;
                     try
                     {
-                        b.length(Integer.parseInt(value));
+                        length = Integer.parseInt(value);
                     }
                     catch (NumberFormatException _)
                     {
                         throw error(aLineIdx, "invalid length value: " + value);
                     }
+                    // owner ruling PS2: a length is a positive integer (0 means "unset" in
+                    // DataTableColumnMeta, and the writer never emits 0 or a negative length)
+                    if (length <= 0)
+                    {
+                        throw error(aLineIdx, "invalid length value: " + value
+                                + " (expected a positive integer)");
+                    }
+                    b.length(length);
                 }
                 case "format" ->
                 {

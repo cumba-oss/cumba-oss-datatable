@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class CdtParserTest
 {
@@ -176,6 +177,27 @@ class CdtParserTest
                 """;
         CdtDataset ds = CdtParser.parseFirst(content, "t");
         assertEquals(20, ds.getColumns().get(0).getLength());
+    }
+
+
+    @ParameterizedTest
+    @ValueSource(strings =
+    {
+            "0", "-1", "-2147483648"
+    })
+    void aLengthThatIsNotPositiveIsRefusedWithTheLineNumber(String aLength)
+    {
+        // owner ruling PS2 (+ PS-D5: 0 too): the README documents length as a positive integer,
+        // 0 means "unset" in DataTableColumnMeta, and the writer never emits either
+        String content = "dataset T\n# a comment line counts\ncol A type=Char length=" + aLength
+                + "\n---\nx\n---\n";
+        CdtParseException e = assertThrows(CdtParseException.class,
+                () -> CdtParser.parseAll(content, "t"));
+        assertEquals("t:3: invalid length value: " + aLength + " (expected a positive integer)",
+                e.getMessage());
+        // the sensitivity arm: the smallest positive length is read
+        assertEquals(1, CdtParser.parseFirst(content.replace("length=" + aLength, "length=1"), "t")
+                .getColumns().getFirst().getLength());
     }
 
 
@@ -525,5 +547,24 @@ class CdtParserTest
                 only-one-field
                 """;
         assertThrows(CdtParseException.class, () -> CdtParser.parseAll(content, "t"));
+    }
+
+
+    @Test
+    void commentsAndBlankLinesAroundTheColumnLinesAreSkipped()
+    {
+        String content = "dataset T\n# right after the header\n\ncol A type=Char\n# between\n"
+                + "col B type=Num\n\n---\nx | 1\n---\n";
+        CdtDataset ds = CdtParser.parseFirst(content, "t");
+        assertEquals(List.of("A", "B"), ds.getColumns().stream().map(CdtColumn::getName).toList());
+        assertEquals(List.of(List.of("x", "1")), ds.getDataRows());
+    }
+
+
+    @Test
+    void anEmptyUnquotedFirstFieldIsAnEmptyCell()
+    {
+        String content = "dataset T\ncol A type=Char\ncol B type=Char\n---\n| x\n---\n";
+        assertEquals(List.of(List.of("", "x")), CdtParser.parseFirst(content, "t").getDataRows());
     }
 }

@@ -321,4 +321,151 @@ class CdtDocumentTest
         assertThrows(CdtParseException.class, () -> CdtDocument.parse("dataset X\ncol C\n"));
         assertThrows(CdtParseException.class, () -> CdtDocument.parse("# only a comment\n"));
     }
+
+    // ---- the col line: every typed attribute, custom ones, the default format (PS2) ----------
+
+
+    @Test
+    void aColumnLineCarriesEveryTypedAttributeAndACustomOneAndReadsBack()
+    {
+        CdtColumn col = CdtColumn.builder().name("AESTDTC").type(CdtType.CHAR).label("Start Date")
+                .length(19).format("$19.").codelist("CL.ISO").attr("origin", "CRF").attr("note", "")
+                .build();
+        String line = CdtDocument.columnLine(col);
+        assertEquals("col AESTDTC type=Char label=\"Start Date\" length=19 format=$19."
+                + " codelist=CL.ISO origin=CRF note=\"\"", line);
+        String doc = "dataset X\ncol AESTDTC\n---\na\n---\n";
+        CdtDataset x = CdtParser.parseFirst(doc, "doc");
+        String text = CdtDocument.parse(doc)
+                .withDataset(x.toBuilder().clearColumns().column(col).build()).text();
+        assertEquals("dataset X\n" + line + "\n---\na\n---\n", text);
+        assertEquals(col, CdtParser.parseFirst(text, "doc").getColumns().getFirst(),
+                "the parser reads every attribute back, the empty custom value included");
+    }
+
+
+    @Test
+    void anUnsetOrZeroAttributeIsNotWritten()
+    {
+        assertEquals("col A type=Num",
+                CdtDocument.columnLine(CdtColumn.builder().name("A").type(CdtType.NUM).build()));
+        assertEquals("col A type=Num",
+                CdtDocument.columnLine(CdtColumn.builder().name("A").type(CdtType.NUM).label(" ")
+                        .length(0).format("").codelist(" ").build()),
+                "a zero length means unset, a blank label / format / codelist is not written");
+        assertEquals("col A type=Num length=1",
+                CdtDocument.columnLine(
+                        CdtColumn.builder().name("A").type(CdtType.NUM).length(1).build()),
+                "the sensitivity arm: the smallest positive length is written");
+    }
+
+
+    @Test
+    void theDefaultTemporalFormatIsDerivedOnReadAndNotWrittenBack()
+    {
+        // owner ruling PS2: Date / Time / DateTime without format= get DATE9. / TIME5. /
+        // DATETIME20. (README "Column types and storage"); a rewrite does not add the token
+        String doc = "dataset X\ncol D type=Date\ncol T type=Time\ncol DT type=DateTime\n"
+                + "col N type=Num\n---\n1 | 2 | 3 | 4\n---\n";
+        CdtDataset x = CdtParser.parseFirst(doc, "doc");
+        List<CdtColumn> cols = x.getColumns();
+        assertEquals("DATE9.", cols.get(0).getFormat());
+        assertEquals("TIME5.", cols.get(1).getFormat());
+        assertEquals("DATETIME20.", cols.get(2).getFormat());
+        assertNull(cols.get(3).getFormat(), "a Num column gets no default");
+        assertEquals("col D type=Date", CdtDocument.columnLine(cols.get(0)));
+        assertEquals("col T type=Time", CdtDocument.columnLine(cols.get(1)));
+        assertEquals("col DT type=DateTime", CdtDocument.columnLine(cols.get(2)));
+        assertEquals(doc, CdtDocument.parse(doc).withDataset(x).text());
+        // the other half: an explicit format that is not the type's default is written, and a
+        // default spelling on another type is not a default there
+        assertEquals("col D type=Date format=E8601DA.",
+                CdtDocument.columnLine(cols.get(0).toBuilder().format("E8601DA.").build()));
+        assertEquals("col T type=Time format=DATE9.",
+                CdtDocument.columnLine(cols.get(1).toBuilder().format("DATE9.").build()));
+        assertEquals("col N type=Num format=DATETIME20.",
+                CdtDocument.columnLine(cols.get(3).toBuilder().format("DATETIME20.").build()));
+        assertEquals("col C format=DATE9.",
+                CdtDocument.columnLine(CdtColumn.builder().name("C").format("DATE9.").build()),
+                "a column without a type has no default format; its format is kept");
+    }
+
+
+    @Test
+    void aColumnLineTheParserCannotReadBackIsRefused()
+    {
+        IllegalArgumentException key = assertThrows(IllegalArgumentException.class,
+                () -> CdtDocument.columnLine(
+                        CdtColumn.builder().name("A").type(CdtType.CHAR).attr("a b", "x").build()));
+        assertEquals("column A: attribute key [a b] is not a bare word the parser can read",
+                key.getMessage());
+        assertThrows(IllegalArgumentException.class,
+                () -> CdtDocument.columnLine(
+                        CdtColumn.builder().name("A").type(CdtType.CHAR).attr("", "x").build()),
+                "an empty key");
+        assertThrows(IllegalArgumentException.class,
+                () -> CdtDocument.columnLine(
+                        CdtColumn.builder().name("A").type(CdtType.CHAR).attr("k=v", "x").build()),
+                "a key holding '='");
+        IllegalArgumentException eq = assertThrows(IllegalArgumentException.class, () -> CdtDocument
+                .columnLine(CdtColumn.builder().name("=x").type(CdtType.CHAR).build()));
+        assertTrue(eq.getMessage().startsWith("column name =x holds '='"), eq.getMessage());
+        IllegalArgumentException br = assertThrows(IllegalArgumentException.class, () -> CdtDocument
+                .columnLine(CdtColumn.builder().name("a\n=b").type(CdtType.CHAR).build()));
+        assertTrue(br.getMessage().startsWith("column name holds a line break (U+000A)"),
+                br.getMessage());
+    }
+
+
+    @Test
+    void theErrorNamesTheRowWithTheWrongFieldCount()
+    {
+        String doc = "dataset X\ncol C\ncol D\n---\na | b\n---\n";
+        CdtDataset x = CdtParser.parseFirst(doc, "doc");
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> CdtDocument.parse(doc)
+                        .withDataset(x.toBuilder().clearDataRows().dataRow(List.of("a", "b"))
+                                .dataRow(List.of("c", "d")).dataRow(List.of("e")).build()));
+        assertEquals("row 3 has 1 field(s) but 2 column(s) declared", e.getMessage());
+    }
+
+    // ---- splitting and locating ------------------------------------------------------------
+
+
+    @Test
+    void splitKeepsEveryTerminatorAndNoPhantomLine()
+    {
+        assertEquals(List.of("a\n"), CdtDocument.splitKeepingTerminators("a\n"),
+                "a final terminator opens no empty line");
+        assertEquals(List.of("a\r"), CdtDocument.splitKeepingTerminators("a\r"),
+                "a lone trailing CR is one terminator");
+        assertEquals(List.of("\r\n", "x\n"), CdtDocument.splitKeepingTerminators("\r\nx\n"));
+        assertEquals(List.of("\n", "\r", "x"), CdtDocument.splitKeepingTerminators("\n\rx"));
+        assertEquals(List.of("\r", "\r\n"), CdtDocument.splitKeepingTerminators("\r\r\n"));
+        assertEquals(List.of(), CdtDocument.splitKeepingTerminators(""));
+    }
+
+
+    @Test
+    void locateRecordsTheBlocksAndRefusesWhatTheParserDidNotRead()
+    {
+        assertEquals(
+                List.of(new CdtDocument.DatasetBlock("A", 1, 2, 3, 4, 5, 6),
+                        new CdtDocument.DatasetBlock("B", 6, 7, 8, 9, -1, 10)),
+                CdtDocument.locate(List.of("# c\n", "dataset A\n", "col c\n", "---\n", "x\n",
+                        "---\n", "dataset B\n", "col c\n", "---\n", "y"), List.of("A", "B")));
+        CdtParseException notDataset = assertThrows(CdtParseException.class,
+                () -> CdtDocument.locate(List.of("\n", "x\n"), List.of()));
+        assertEquals("document:2: expected 'dataset' line, got: x", notDataset.getMessage());
+        IllegalStateException more = assertThrows(IllegalStateException.class, () -> CdtDocument
+                .locate(List.of("# c\n", "dataset A\n", "col c\n", "---\n"), List.of()));
+        assertEquals("document:2: more dataset blocks than the parser read (0)", more.getMessage());
+        CdtParseException noFence = assertThrows(CdtParseException.class,
+                () -> CdtDocument.locate(List.of("dataset A\n", "col c\n"), List.of("A")));
+        assertEquals("document:3: missing fence line between metadata and data",
+                noFence.getMessage());
+        IllegalStateException fewer = assertThrows(IllegalStateException.class,
+                () -> CdtDocument.locate(List.of("# c\n"), List.of("A")));
+        assertEquals("document: 0 dataset block(s) located, the parser read 1", fewer.getMessage());
+    }
 }

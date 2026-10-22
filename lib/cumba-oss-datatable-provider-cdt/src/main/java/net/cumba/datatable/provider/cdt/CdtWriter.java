@@ -153,7 +153,7 @@ public final class CdtWriter
             @Nullable String aDatasetLabel, @Nullable String aDatasetClass, Appendable aOut)
         throws IOException
     {
-        DataTableMeta meta = asDataTableMeta(aTable.getMetaData());
+        DataTableMeta meta = aTable.getMetaData();
         String name = firstNonBlank(aDatasetName, meta.getName(), "DATA");
         String label = firstNonBlank(aDatasetLabel, meta.getLabel());
         String klass = firstNonBlank(aDatasetClass, asString(meta.getMetaData("class")));
@@ -786,16 +786,6 @@ public final class CdtWriter
     // ---- meta helpers -------------------------------------------------------------
 
 
-    private static DataTableMeta asDataTableMeta(net.cumba.datatable.IDataTableMeta aMeta)
-    {
-        if (aMeta instanceof DataTableMeta m)
-        {
-            return m;
-        }
-        return DataTableMeta.cloneFrom(aMeta);
-    }
-
-
     private static @Nullable String asString(@Nullable Object aValue)
     {
         return aValue instanceof String s ? s : null;
@@ -804,10 +794,6 @@ public final class CdtWriter
 
     private static @Nullable String firstNonBlank(@Nullable String... aValues)
     {
-        if (aValues == null)
-        {
-            return null;
-        }
         for (String v : aValues)
         {
             if (v != null && !v.isBlank())

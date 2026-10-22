@@ -87,12 +87,6 @@ public final class CdtDocument
     public record DatasetBlock(String name, int headerLine, int columnsStart, int fenceLine,
             int rowsStart, int closeLine, int end)
     {
-
-        /** The fence text (trimmed) that opens and closes the block. */
-        String fence(List<String> aLines)
-        {
-            return aLines.get(fenceLine).strip();
-        }
     }
 
     /**
@@ -353,10 +347,11 @@ public final class CdtDocument
         {
             i++;
         }
-        if (i > 0 && CdtValues.isMissingSentinel(text.substring(i)))
+        if (CdtValues.isMissingSentinel(text.substring(i)))
         {
             // the parser's escape of a literal that looks like a sentinel: one backslash off, and
-            // quoted so it reads back as the literal
+            // quoted so it reads back as the literal (with no backslash, i == 0 and this is the
+            // sentinel test that already returned above, so it is false)
             text = text.substring(1);
             forceQuote = true;
         }
