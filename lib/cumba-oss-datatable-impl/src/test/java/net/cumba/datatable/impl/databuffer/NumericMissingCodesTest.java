@@ -96,4 +96,18 @@ class NumericMissingCodesTest
         assertEquals(z, codes.get(1));
         assertEquals(NumericMissingCodes.MIS_CODE, codes.get(3));
     }
+
+
+    @Test
+    void testSetAtTheTablesLengthGrowsIt_andGetAtTheLengthIsTheEmptyCode()
+    {
+        NumericMissingCodes codes = new NumericMissingCodes();
+        byte a = NumericMissingCodes.codeFor(MissingValue.MIS_A);
+        codes.set(0, a, 4);
+        assertEquals(NumericMissingCodes.MIS_CODE, codes.get(4), "index 4 is the length: empty");
+        codes.set(4, a, 8);
+        assertEquals(a, codes.get(4), "set at the length grew the table");
+        assertEquals(a, codes.get(0));
+        assertEquals(NumericMissingCodes.MIS_CODE, codes.get(8));
+    }
 }

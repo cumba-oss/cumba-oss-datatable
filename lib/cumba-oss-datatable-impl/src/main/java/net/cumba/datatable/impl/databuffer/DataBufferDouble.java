@@ -216,24 +216,16 @@ public class DataBufferDouble extends AbstractNumericDataBuffer
     @Override
     public double[] getValuesAsDouble(int aStart, int aEnd)
     {
-        if (aStart < 0)
-        {
-            aStart = 0;
-        }
+        int start = Math.max(0, aStart);
         int size = size();
-        if (aEnd < 0 || aEnd > size)
-        {
-            aEnd = size;
-        }
-
-        int count = aEnd - aStart;
+        int end = aEnd < 0 ? size : Math.min(aEnd, size);
+        int count = end - start;
         if (count < 1)
         {
             return new double[0];
         }
-
         double[] res = new double[count];
-        System.arraycopy(values, aStart, res, 0, count);
+        System.arraycopy(values, start, res, 0, count);
         return res;
     }
 

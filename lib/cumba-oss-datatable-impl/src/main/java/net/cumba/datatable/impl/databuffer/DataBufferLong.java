@@ -221,22 +221,16 @@ public class DataBufferLong extends AbstractNumericDataBuffer
     @Override
     public long[] getValuesAsLong(int aStart, int aEnd)
     {
-        if (aStart < 0)
-        {
-            aStart = 0;
-        }
-        int sz = size();
-        if (aEnd < 0 || aEnd > sz)
-        {
-            aEnd = sz;
-        }
-        int count = aEnd - aStart;
+        int start = Math.max(0, aStart);
+        int size = size();
+        int end = aEnd < 0 ? size : Math.min(aEnd, size);
+        int count = end - start;
         if (count < 1)
         {
             return new long[0];
         }
         long[] res = new long[count];
-        System.arraycopy(values, aStart, res, 0, count);
+        System.arraycopy(values, start, res, 0, count);
         return res;
     }
 

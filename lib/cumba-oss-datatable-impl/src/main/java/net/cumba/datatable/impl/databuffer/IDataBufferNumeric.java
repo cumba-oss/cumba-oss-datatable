@@ -125,17 +125,10 @@ public interface IDataBufferNumeric extends IDataBuffer
      */
     default int[] getValuesAsInt(int aStart, int aEnd)
     {
-        if (aStart < 0)
-        {
-            aStart = 0;
-        }
+        int start = Math.max(0, aStart);
         int size = size();
-        if (aEnd < 0 || aEnd > size)
-        {
-            aEnd = size;
-        }
-
-        int count = aEnd - aStart;
+        int end = aEnd < 0 ? size : Math.min(aEnd, size);
+        int count = end - start;
         if (count < 1)
         {
             return new int[0];
@@ -144,7 +137,7 @@ public interface IDataBufferNumeric extends IDataBuffer
         int[] res = new int[count];
         for (int i = 0; i < count; i++)
         {
-            res[i] = getValueAsInt(i + aStart);
+            res[i] = getValueAsInt(i + start);
         }
         return res;
     }
@@ -161,17 +154,10 @@ public interface IDataBufferNumeric extends IDataBuffer
      */
     default long[] getValuesAsLong(int aStart, int aEnd)
     {
-        if (aStart < 0)
-        {
-            aStart = 0;
-        }
+        int start = Math.max(0, aStart);
         int size = size();
-        if (aEnd < 0 || aEnd > size)
-        {
-            aEnd = size;
-        }
-
-        int count = aEnd - aStart;
+        int end = aEnd < 0 ? size : Math.min(aEnd, size);
+        int count = end - start;
         if (count < 1)
         {
             return new long[0];
@@ -179,7 +165,7 @@ public interface IDataBufferNumeric extends IDataBuffer
         long[] res = new long[count];
         for (int i = 0; i < count; i++)
         {
-            res[i] = getValueAsLong(i + aStart);
+            res[i] = getValueAsLong(i + start);
         }
         return res;
     }
@@ -196,17 +182,10 @@ public interface IDataBufferNumeric extends IDataBuffer
      */
     default double[] getValuesAsDouble(int aStart, int aEnd)
     {
-        if (aStart < 0)
-        {
-            aStart = 0;
-        }
+        int start = Math.max(0, aStart);
         int size = size();
-        if (aEnd < 0 || aEnd > size)
-        {
-            aEnd = size;
-        }
-
-        int count = aEnd - aStart;
+        int end = aEnd < 0 ? size : Math.min(aEnd, size);
+        int count = end - start;
         if (count < 1)
         {
             return new double[0];
@@ -214,7 +193,7 @@ public interface IDataBufferNumeric extends IDataBuffer
         double[] res = new double[count];
         for (int i = 0; i < count; i++)
         {
-            res[i] = getValueAsDouble(i + aStart);
+            res[i] = getValueAsDouble(i + start);
         }
         return res;
     }
