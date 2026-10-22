@@ -548,10 +548,11 @@ public class ExcelTableProvider extends AbstractDataTableProvider
     {
         int firstIdx = aRow.getFirstCellNum();
         int lastIdx = aRow.getLastCellNum();
-        if (firstIdx < 0 || lastIdx <= firstIdx)
+        if (firstIdx < 0)
         {
             return new int[0];
         }
+        // lastIdx <= firstIdx needs no guard of its own: the loop below then runs zero times.
 
         List<Integer> headerIndices = new ArrayList<>();
         for (int idx = firstIdx; idx < lastIdx; idx++)
