@@ -110,4 +110,26 @@ class CsvUnreadableNumericCellTest
         assertEquals("", table.getValue(2, 1));
         assertEquals("Infinity", table.getValue(3, 1));
     }
+
+
+    /**
+     * A quoted number is parsed past the sample even in a record whose quote flags are exact -- one
+     * re-read because it also holds a quoted empty value or a quoted sentinel: only a quoted BLANK
+     * or SENTINEL cell is {@code MIS_ERROR}.
+     */
+    @Test
+    void aQuotedNumberInAReReadRecordIsParsed() throws Exception
+    {
+        provider.setGuessingRowCount(1);
+        IDataTable table = load("S,N\n" //
+                + "a,1\n" //
+                + "\"\",\"7\"\n" // re-read: a quoted empty value
+                + "\".\",\"8\"\n"); // re-read: a quoted sentinel
+
+        assertSame(DataValueType.DOUBLE, table.getMetaData().getColumn(1).getType());
+        assertAll(() -> assertEquals(7.0, (double) table.getValue(1, 1), 0.0),
+                () -> assertEquals(8.0, (double) table.getValue(2, 1), 0.0),
+                () -> assertEquals("", table.getValue(1, 0)),
+                () -> assertEquals(".", table.getValue(2, 0)));
+    }
 }

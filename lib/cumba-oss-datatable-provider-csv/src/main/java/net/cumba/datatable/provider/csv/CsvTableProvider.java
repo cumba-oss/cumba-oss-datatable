@@ -281,9 +281,10 @@ public class CsvTableProvider extends AbstractDataTableProvider
 
     /**
      * Best-effort read of the first line of the given URI, using the currently configured
-     * {@link #getCharset() charset}. Returns {@code null} on an I/O failure reading a local source
-     * so the caller can fall back to static defaults; a remote ({@code http} / {@code https})
-     * source that cannot be read aborts the open instead ({@link ProbeFailures}).
+     * {@link #getCharset() charset}: {@code null} for an empty source, and an empty string on an
+     * I/O failure reading a local source -- the caller treats both alike and falls back to static
+     * defaults; a remote ({@code http} / {@code https}) source that cannot be read aborts the open
+     * instead ({@link ProbeFailures}).
      *
      * @throws java.io.UncheckedIOException
      *             if a remote source cannot be read.
@@ -300,7 +301,7 @@ public class CsvTableProvider extends AbstractDataTableProvider
             ProbeFailures.rethrowIfRemote(aUri, ex);
             LOGGER.log(System.Logger.Level.DEBUG,
                     "Unable to peek first line of " + aUri + ": " + ex.getMessage());
-            return null;
+            return "";
         }
     }
 
@@ -617,79 +618,71 @@ public class CsvTableProvider extends AbstractDataTableProvider
         for (int i = 0; i < aColumnCount; i++)
         {
             DataValueType dt = DataValueType.STRING;
-            try
+            boolean possiblyDouble = true;
+            boolean sawNumericEvidence = false;
+            for (CsvRecord row : aRowBlock)
             {
-                boolean possiblyDouble = true;
-                boolean sawNumericEvidence = false;
-                for (CsvRecord row : aRowBlock)
+                if (i >= row.getColumnCount())
                 {
-                    if (i >= row.getColumnCount())
-                    {
-                        // ⚠ Ragged row: this record does not reach column i at all. An ABSENT cell
-                        // is evidence of nothing and must not veto a numeric column — exactly as
-                        // isDoubleOrMissing already treats a blank field and a "." as compatible
-                        // with DOUBLE, because a CSV cannot distinguish absent from blank.
-                        //
-                        // Skipping matters because isDoubleOrMissing THROWS
-                        // IndexOutOfBoundsException here (its documented contract), which the
-                        // catch below swallowed at DEBUG while leaving the column at its STRING
-                        // default. One short row inside the sampled block therefore retyped every
-                        // column beyond its width to character — however numeric the other
-                        // thousands of rows were.
-                        continue;
-                    }
-                    if (row.isQuoted(i))
-                    {
-                        // ⚠ K7c (owner, 2026-09-30): "yes any quoted value is always a string." A
-                        // quoted cell -- a quoted number or a quoted empty value included -- is
-                        // evidence of TEXT, so the column is character and every cell keeps its
-                        // text. Unquoted cells keep the inference below.
-                        possiblyDouble = false;
-                        break;
-                    }
-                    String cell = row.getValue(i);
-                    // ⚠⚠ A blank cell or a "." is evidence of NOTHING, exactly like an absent
-                    // (ragged-row) cell above — isDoubleOrMissing answers true for all three, so
-                    // relying on mere PRESENCE (the former `sawCell`) let a column that is
-                    // present-but-empty in every sampled row be typed DOUBLE on zero real
-                    // evidence. Only a cell that is neither absent, blank nor "." counts as real
-                    // numeric evidence; such a column stays at the STRING default, exactly like a
-                    // column no sampled row reaches at all.
+                    // ⚠ Ragged row: this record does not reach column i at all. An ABSENT cell
+                    // is evidence of nothing and must not veto a numeric column — exactly as
+                    // isDoubleOrMissing already treats a blank field and a "." as compatible
+                    // with DOUBLE, because a CSV cannot distinguish absent from blank.
                     //
-                    // ⚠ K7 / K7b (owner, 2026-09-30): only an UNQUOTED missing sentinel -- ".",
-                    // "._" or ".A".."Z" -- is that missing (a quoted one never gets here: K7c
-                    // above).
-                    boolean blankOrDot = CDT.isBlankOrNull(cell)
-                            || row.getUnquotedMissing(i) != null;
-                    if (!blankOrDot)
+                    // Skipping matters because isDoubleOrMissing THROWS
+                    // IndexOutOfBoundsException here (its documented contract), which a catch
+                    // around this loop once swallowed at DEBUG, leaving the column at its STRING
+                    // default (with the skip nothing in the loop can throw, so the catch is gone).
+                    // One short row inside the sampled block therefore retyped every
+                    // column beyond its width to character — however numeric the other
+                    // thousands of rows were.
+                    continue;
+                }
+                if (row.isQuoted(i))
+                {
+                    // ⚠ K7c (owner, 2026-09-30): "yes any quoted value is always a string." A
+                    // quoted cell -- a quoted number or a quoted empty value included -- is
+                    // evidence of TEXT, so the column is character and every cell keeps its
+                    // text. Unquoted cells keep the inference below.
+                    possiblyDouble = false;
+                    break;
+                }
+                String cell = row.getValue(i);
+                // ⚠⚠ A blank cell or a "." is evidence of NOTHING, exactly like an absent
+                // (ragged-row) cell above — isDoubleOrMissing answers true for all three, so
+                // relying on mere PRESENCE (the former `sawCell`) let a column that is
+                // present-but-empty in every sampled row be typed DOUBLE on zero real
+                // evidence. Only a cell that is neither absent, blank nor "." counts as real
+                // numeric evidence; such a column stays at the STRING default, exactly like a
+                // column no sampled row reaches at all.
+                //
+                // ⚠ K7 / K7b (owner, 2026-09-30): only an UNQUOTED missing sentinel -- ".",
+                // "._" or ".A".."Z" -- is that missing (a quoted one never gets here: K7c
+                // above).
+                boolean blankOrDot = CDT.isBlankOrNull(cell) || row.getUnquotedMissing(i) != null;
+                if (!blankOrDot)
+                {
+                    sawNumericEvidence = true;
+                    if (possiblyDouble && !row.isDoubleOrMissing(i))
                     {
-                        sawNumericEvidence = true;
-                        if (possiblyDouble && !row.isDoubleOrMissing(i))
-                        {
-                            possiblyDouble = false;
-                        }
-                    }
-                    if (!possiblyDouble)
-                    {
-                        break;
+                        possiblyDouble = false;
                     }
                 }
-
-                // ⚠ Concretely: a header declaring STUDYID,USUBJID,COMMENT whose first
-                // `guessingRowCount` rows omit the trailing field entirely OR carry it
-                // present-but-empty, with a comment appearing only later. Typing such a column
-                // DOUBLE destroys that text with no warning: addData2Column parses it as a
-                // double, gets NaN, and stores MissingValue.MIS. Types are fixed before the parser
-                // runs and never revised. With no evidence either way, keep the STRING default.
-                if (possiblyDouble && sawNumericEvidence)
+                if (!possiblyDouble)
                 {
-                    dt = DataValueType.DOUBLE;
+                    break;
                 }
             }
-            catch (Exception ex)
+
+            // ⚠ Concretely: a header declaring STUDYID,USUBJID,COMMENT whose first
+            // `guessingRowCount` rows omit the trailing field entirely OR carry it
+            // present-but-empty, with a comment appearing only later. Typing such a column
+            // DOUBLE destroys that text with no warning: addData2Column parses it as a
+            // double, gets NaN, and stores MissingValue.MIS. Types are fixed before the parser
+            // runs and never revised. With no evidence either way, keep the STRING default.
+            if (possiblyDouble && sawNumericEvidence)
             {
-                LOGGER.log(System.Logger.Level.DEBUG, "Error during type detection for column " + i,
-                        ex);
+                dt = DataValueType.DOUBLE;
             }
             res[i] = dt;
         }

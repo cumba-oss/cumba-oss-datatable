@@ -323,4 +323,33 @@ class CsvRecordReaderTest
             r.stopParsing();
         }
     }
+
+
+    /**
+     * Each kind of cell is gated by ITS OWN trace in the raw text: an empty cell beside a quote
+     * that touches a dot (a quoted {@code ".5"}, not a sentinel) and a sentinel beside a doubled
+     * quote (an escaped quote inside text) both need no second parse.
+     */
+    @Test
+    void eachKindIsGatedByItsOwnTrace()
+    {
+        CsvRecordReader r = reader("\".5\",\n\"a\"\"b\",.\n");
+        try
+        {
+            CsvRecord emptyBesideQuoteDot = Objects.requireNonNull(r.next());
+            assertEquals(0, r.reReadCount(), "an empty cell is gated by a doubled quote only");
+            assertEquals(".5", emptyBesideQuoteDot.getValue(0));
+            assertFalse(emptyBesideQuoteDot.isQuoted(1));
+
+            CsvRecord sentinelBesideDoubledQuote = Objects.requireNonNull(r.next());
+            assertEquals(0, r.reReadCount(), "a sentinel is gated by a quote touching a dot only");
+            assertEquals("a\"b", sentinelBesideDoubledQuote.getValue(0));
+            assertTrue(isMis(sentinelBesideDoubledQuote, 1));
+            assertNull(r.next());
+        }
+        finally
+        {
+            r.stopParsing();
+        }
+    }
 }
