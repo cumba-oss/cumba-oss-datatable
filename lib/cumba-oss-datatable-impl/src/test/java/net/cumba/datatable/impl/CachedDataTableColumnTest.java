@@ -635,4 +635,18 @@ class CachedDataTableColumnTest
         stringColumn.addElement("a");
         assertThrows(IndexOutOfBoundsException.class, () -> stringColumn.isEmptyOrMissing(9));
     }
+
+
+    @Test
+    void testGetDataValueShortDoubleBufferReturnsMisErrorAtTheBufferSize()
+    {
+        CachedDataTableColumn col = new CachedDataTableColumn(0, DataValueType.DOUBLE);
+        col.addElement(1.5);
+        col.addElement(2.5);
+        col.setTableRowCount(3);
+        assertEquals(2.5, col.getDataValue(1).getValue());
+        assertEquals(MissingValue.MIS_ERROR, col.getDataValue(2).getValue(),
+                "row 2 is the buffer's size: past its end, never its spare slot");
+        assertEquals(MissingValue.MIS_ERROR, col.getValue(2));
+    }
 }

@@ -3,6 +3,7 @@ package net.cumba.datatable.impl;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.concurrent.CountDownLatch;
@@ -168,5 +169,31 @@ class ColumnContentCacheTest
                 "the in-flight scan's stale FILLED answer must not have been stored");
         assertEquals(2, t.computes.get(), "the read after the change scanned again");
         assertSame(t.getColumnContent(0), t.getColumnContent(0), "and that one is cached");
+    }
+
+
+    @Test
+    void everyColumnIsCachedUnderOneGeneration()
+    {
+        CachedDataTableColumn a = new CachedDataTableColumn(0, DataValueType.STRING);
+        CachedDataTableColumn b = new CachedDataTableColumn(1, DataValueType.STRING);
+        a.addElement("x");
+        a.addElement("y");
+        b.addElement("");
+        b.addElement("");
+        DataTableColumnMeta ca = DataTableColumnMeta.builder().index(0).name("A")
+                .type(DataValueType.STRING).build();
+        DataTableColumnMeta cb = DataTableColumnMeta.builder().index(1).name("B")
+                .type(DataValueType.STRING).build();
+        ColumnCachedDataTable t = new ColumnCachedDataTable(DataTableMeta.builder().name("T")
+                .setColumns(ca, cb).rowCount(2).totalRowCount(2).build(), a, b);
+        ColumnContent first = t.getColumnContent(0);
+        ColumnContent second = t.getColumnContent(1);
+        assertEquals(of(Fill.FILLED, Uniformity.MULTI_VALUES), first);
+        assertEquals(of(Fill.EMPTY, Uniformity.SINGLE_VALUE), second);
+        assertSame(first, t.getColumnContent(0), "column 0 stays cached after column 1's read");
+        assertSame(second, t.getColumnContent(1), "the second column is cached too");
+        assertThrows(IndexOutOfBoundsException.class, () -> t.getColumnContent(2));
+        assertThrows(IndexOutOfBoundsException.class, () -> t.getColumnContent(-1));
     }
 }
