@@ -5,7 +5,6 @@ package net.cumba.datatable.impl.merge;
 
 import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
-import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.List;
 import java.util.Objects;
@@ -73,8 +72,6 @@ public final class KeyedMatcher
 
     private final IDataTable partner;
 
-    private final String dataset;
-
     private final List<KeyColumn> keys;
 
     private final int[] recordColIds;
@@ -102,7 +99,6 @@ public final class KeyedMatcher
     {
         primary = aPrimary;
         partner = aPartner;
-        dataset = aSpec.datasetName();
         keys = aSpec.getKeys();
         recordColIds = aRecordColIds;
         active = aActive;
@@ -533,35 +529,5 @@ public final class KeyedMatcher
         // not present() is "" (EMPTY) or a MissingValue (Missing), and no other identity is.
         Object identity = GroupKeyPolicy.KEEP_MISSING_KEYS.keyIdentity(dv);
         return "".equals(identity) || identity instanceof MissingValue;
-    }
-
-
-    /**
-     * The datasets whose names this matcher reports — for messages.
-     *
-     * @return the partner's dataset name as the spec names it.
-     */
-    String dataset()
-    {
-        return dataset;
-    }
-
-
-    /**
-     * The active key components, for messages.
-     *
-     * @return the components, left names.
-     */
-    List<String> activeKeyNames()
-    {
-        List<String> out = new ArrayList<>();
-        for (int i = 0; i < keys.size(); i++)
-        {
-            if (active[i])
-            {
-                out.add(keys.get(i).left());
-            }
-        }
-        return out;
     }
 }

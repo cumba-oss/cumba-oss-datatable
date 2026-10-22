@@ -602,19 +602,14 @@ public class OverlayDataTable extends AbstractDataTable
             return override;
         }
 
-        // Get from delegate
+        // Get from delegate. A column without an override is a delegate column: an added column
+        // (mapping -1) registers its override in addColumn, and removeColumn re-keys the
+        // overrides of the columns behind the removed one, so the override moves with it.
         int delegateIdx = columnMapping.get(aOverlayIndex);
-        if (delegateIdx >= 0)
-        {
-            DataTableColumnMeta delegateMeta = delegate.getMetaData().getColumn(delegateIdx);
-            // Return a copy with the overlay index and possibly renamed name
-            return delegateMeta.toBuilder().index(aOverlayIndex)
-                    .name(columnNames.get(aOverlayIndex)).build();
-        }
-
-        // Fallback for added columns
-        return DataTableColumnMeta.builder().index(aOverlayIndex)
-                .name(columnNames.get(aOverlayIndex)).type(DataValueType.STRING).build();
+        DataTableColumnMeta delegateMeta = delegate.getMetaData().getColumn(delegateIdx);
+        // Return a copy with the overlay index and possibly renamed name
+        return delegateMeta.toBuilder().index(aOverlayIndex).name(columnNames.get(aOverlayIndex))
+                .build();
     }
 
 

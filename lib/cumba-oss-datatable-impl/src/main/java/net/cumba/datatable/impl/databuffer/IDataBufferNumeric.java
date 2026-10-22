@@ -72,10 +72,7 @@ public interface IDataBufferNumeric extends IDataBuffer
      *            the index to retrieve the value from.
      * @return the value currently stored at the given position as a primitive long.
      */
-    default long getValueAsLong(int aIndex)
-    {
-        return (long) getValueAsDouble(aIndex);
-    }
+    long getValueAsLong(int aIndex);
 
 
     /**

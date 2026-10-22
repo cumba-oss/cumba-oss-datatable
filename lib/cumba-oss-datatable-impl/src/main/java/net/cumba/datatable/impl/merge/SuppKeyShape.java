@@ -191,20 +191,6 @@ final class SuppKeyShape
     }
 
 
-    /** The active plain components. */
-    List<Component> components()
-    {
-        return components;
-    }
-
-
-    /** Whether the {@code IDVAR} / {@code IDVARVAL} pair takes part. */
-    boolean pairActive()
-    {
-        return suppIdvarColumn >= 0;
-    }
-
-
     /** The supplemental {@code IDVAR} column, {@code -1} when the pair is inactive. */
     int suppIdvarColumn()
     {
@@ -345,29 +331,5 @@ final class SuppKeyShape
         Object[] out = new Object[plainCount()];
         System.arraycopy(aKey, 0, out, 0, out.length);
         return out;
-    }
-
-
-    /**
-     * A description of the active components for messages.
-     *
-     * @return e.g. {@code STUDYID, DOMAIN/RDOMAIN, USUBJID, IDVAR/IDVARVAL}.
-     */
-    String describe()
-    {
-        StringBuilder sb = new StringBuilder();
-        for (Component c : components)
-        {
-            if (sb.length() > 0)
-            {
-                sb.append(", ");
-            }
-            sb.append(c.left());
-        }
-        if (pairActive())
-        {
-            sb.append(sb.length() > 0 ? ", " : "").append("IDVAR/IDVARVAL");
-        }
-        return sb.toString();
     }
 }

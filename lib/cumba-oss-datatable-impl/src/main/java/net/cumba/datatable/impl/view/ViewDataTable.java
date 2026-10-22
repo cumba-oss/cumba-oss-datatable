@@ -322,9 +322,10 @@ public class ViewDataTable extends AbstractDataTable
      * {@inheritDoc}
      *
      * <p>
-     * A cell whose mapped base row is {@code -1} (no backing row) or whose column maps to no base
-     * column is <b>not supplied</b>; every other cell delegates to the backend table, so a marker
-     * of a view underneath this one survives.
+     * A cell whose mapped base row is {@code -1} (no backing row) is <b>not supplied</b>; every
+     * other cell delegates to the backend table, so a marker of a view underneath this one
+     * survives. (A view column always maps to a base column: the column map is built from
+     * {@code DataTableColumnMeta.getIndex()}, which is never negative.)
      * </p>
      */
     @Override
@@ -332,8 +333,7 @@ public class ViewDataTable extends AbstractDataTable
     {
         ensureValidColumn(aColumn);
         long realRowId = getBaseRowIndex(aRow);
-        int realColId = getBaseColumnIndex(aColumn);
-        return realRowId >= 0 && realColId >= 0 && table.isSupplied(realRowId, realColId);
+        return realRowId >= 0 && table.isSupplied(realRowId, getBaseColumnIndex(aColumn));
     }
 
 
@@ -346,12 +346,7 @@ public class ViewDataTable extends AbstractDataTable
         {
             return columnUnavailable[aColumn].getValue();
         }
-        int realColId = getBaseColumnIndex(aColumn);
-        if (realColId < 0)
-        {
-            return columnUnavailable[aColumn].getValue();
-        }
-        return table.getValue(realRowId, realColId);
+        return table.getValue(realRowId, getBaseColumnIndex(aColumn));
     }
 
 
@@ -364,11 +359,6 @@ public class ViewDataTable extends AbstractDataTable
         {
             return columnUnavailable[aColumn];
         }
-        int realColId = getBaseColumnIndex(aColumn);
-        if (realColId < 0)
-        {
-            return columnUnavailable[aColumn];
-        }
-        return table.getDataValue(realRowId, realColId);
+        return table.getDataValue(realRowId, getBaseColumnIndex(aColumn));
     }
 }

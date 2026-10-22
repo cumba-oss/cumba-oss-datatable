@@ -29,30 +29,6 @@ final class ObjKey
     }
 
 
-    /**
-     * The component at the given position.
-     *
-     * @param aIndex
-     *            the position.
-     * @return the identity object.
-     */
-    Object part(int aIndex)
-    {
-        return parts[aIndex];
-    }
-
-
-    /**
-     * The number of components.
-     *
-     * @return the size.
-     */
-    int size()
-    {
-        return parts.length;
-    }
-
-
     @Override
     public boolean equals(@Nullable Object aOther)
     {
