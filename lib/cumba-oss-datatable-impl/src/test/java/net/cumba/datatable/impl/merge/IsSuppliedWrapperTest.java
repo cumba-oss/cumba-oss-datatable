@@ -23,6 +23,7 @@ import net.cumba.datatable.impl.view.ViewDataTable;
 import net.cumba.datatable.merge.JoinType;
 import net.cumba.datatable.merge.KeyColumn;
 import net.cumba.datatable.merge.KeyedMergeSpec;
+import net.cumba.datatable.merge.MergeKind;
 import net.cumba.datatable.merge.MergedTable;
 import net.cumba.datatable.merge.MergedTables;
 import org.junit.jupiter.api.Test;
@@ -159,5 +160,67 @@ class IsSuppliedWrapperTest
         int added = o.addColumn("EXTRA");
         assertTrue(o.isSupplied(1, added), "an added column has no partner to lack");
         assertThrows(IndexOutOfBoundsException.class, () -> o.isSupplied(2, 0));
+    }
+
+
+    /** A view over the merged table with the not-supplied column first. */
+    private static ViewDataTable sexFirst(MergedTable aTable)
+    {
+        return new ViewDataTable(aTable, null, Stream.of(
+                aTable.getMetaData().getColumn(sex(aTable)), aTable.getMetaData().getColumn(0)));
+    }
+
+
+    @Test
+    void overlayDataTable_theMarkerInColumnZero_andTheColumnItRefuses()
+    {
+        OverlayDataTable o = new OverlayDataTable(sexFirst(view()));
+        assertFalse(o.isSupplied(1, 0), "delegate column 0 is not supplied");
+        assertTrue(o.isSupplied(0, 0));
+        IndexOutOfBoundsException ex = assertThrows(IndexOutOfBoundsException.class,
+                () -> o.isSupplied(0, 2));
+        assertTrue(ex.getMessage().contains("olumn"), ex.getMessage());
+    }
+
+
+    @Test
+    void unionDataTable_theMarkerInColumnZero()
+    {
+        UnionDataTable u = new UnionDataTable("ALL", sexFirst(view()));
+        assertFalse(u.isSupplied(1, 0), "member column 0 is not supplied");
+        assertTrue(u.isSupplied(0, 0));
+    }
+
+
+    @Test
+    void mergeDataTable_namesTheColumnItRefuses()
+    {
+        MergeDataTable m = new MergeDataTable(table("X", "XVAL", "a", "b"), view());
+        IndexOutOfBoundsException supplied = assertThrows(IndexOutOfBoundsException.class,
+                () -> m.isSupplied(0, 99));
+        assertTrue(supplied.getMessage().contains("olumn"), supplied.getMessage());
+        IndexOutOfBoundsException part = assertThrows(IndexOutOfBoundsException.class,
+                () -> m.partOfColumn(99));
+        assertTrue(part.getMessage().contains("olumn"), part.getMessage());
+    }
+
+
+    @Test
+    void matchedFlagTable_readsItsMap_andRefusesEveryOtherCell()
+    {
+        IDataBufferNumeric map = DataBufferFactory.get().createForRange(-1, 0);
+        map.addValue(0);
+        map.addValue(-1);
+        MatchedFlagTable f = new MatchedFlagTable("DM", "DM._matched_", "DM", MergeKind.KEYED, 2,
+                map);
+        assertTrue(f.isSupplied(0, 0));
+        assertTrue(f.isSupplied(1, 0));
+        assertEquals(true, f.getDataValue(0, 0).getValue());
+        assertEquals(false, f.getDataValue(1, 0).getValue());
+        assertThrows(IndexOutOfBoundsException.class, () -> f.isSupplied(2, 0));
+        assertThrows(IndexOutOfBoundsException.class, () -> f.isSupplied(0, 1));
+        assertThrows(IndexOutOfBoundsException.class, () -> f.getDataValue(2, 0));
+        assertThrows(IndexOutOfBoundsException.class, () -> f.getDataValue(0, 1));
+        assertThrows(IndexOutOfBoundsException.class, () -> f.getValue(0, -1));
     }
 }
