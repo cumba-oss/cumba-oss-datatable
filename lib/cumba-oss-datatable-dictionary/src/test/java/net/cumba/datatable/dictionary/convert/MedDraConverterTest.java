@@ -343,6 +343,42 @@ class MedDraConverterTest
     }
 
 
+    /**
+     * A blank line before the release line is skipped, and a field without a trailing delimiter is
+     * read whole — only delimiters are stripped from the end of a line, never data.
+     */
+    @Test
+    void aBlankLineAndAMissingTrailingDelimiterDoNotHideTheVersion() throws IOException
+    {
+        write("meddra_release.asc", "", "27.0");
+
+        assertEquals("27.0", converter.versionOf(raw));
+    }
+
+
+    /** A hierarchy row too short to carry the primary flag is skipped, never read past its end. */
+    @Test
+    void aHierarchyRowWithoutThePrimaryFlagIsSkipped() throws IOException
+    {
+        writeDistribution();
+        ObjectNode expected = converter.convert(raw);
+        String mdhier = Files.readString(raw.resolve("mdhier.asc"), StandardCharsets.UTF_8);
+        Files.writeString(raw.resolve("mdhier.asc"),
+                mdhier + "10019211$10019231$10019233$10029205$Headache$HEADACHES NEC$HEADACHES"
+                        + "$NERVOUS SYSTEM DISORDERS$Nerv$$10029205\n",
+                StandardCharsets.UTF_8);
+
+        assertEquals(expected, converter.convert(raw));
+    }
+
+
+    @Test
+    void theTypeIsMeddra()
+    {
+        assertEquals("meddra", converter.type());
+    }
+
+
     @Test
     void reportsNoVersionWhenTheReleaseFileIsAbsent() throws IOException
     {

@@ -225,9 +225,10 @@ final class RawDictionaryFiles
      * overridden; that is sufficient because {@link #reader} always wraps this in a
      * {@link BufferedReader}, whose every read — single-char, {@code readLine}, {@code skip},
      * {@code lines} — fills its buffer through {@code read(char[], int, int)} and never calls the
-     * single-char {@code read()} on the underlying reader.
+     * single-char {@code read()} on the underlying reader. Package-private so its read contract is
+     * tested directly: a {@code BufferedReader} spins forever on a reader that answers 0.
      */
-    private static final class ReplacementCountingReader extends FilterReader
+    static final class ReplacementCountingReader extends FilterReader
     {
 
         private final AtomicLong tally;

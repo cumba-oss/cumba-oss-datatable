@@ -119,7 +119,87 @@ class LoincConverterTest
     {
         Files.writeString(raw.resolve("Loinc.csv"), "", StandardCharsets.UTF_8);
 
-        assertThrows(IOException.class, () -> converter.convert(raw));
+        IOException thrown = assertThrows(IOException.class, () -> converter.convert(raw));
+        assertTrue(thrown.getMessage().contains("is empty"),
+                "an empty file is refused as empty, not blamed on a missing column: "
+                        + thrown.getMessage());
+    }
+
+
+    /** A row too short to reach the name column is skipped, never read past its end. */
+    @Test
+    void aRowTooShortForTheNameColumnIsSkipped() throws IOException
+    {
+        Files.writeString(raw.resolve("Loinc.csv"),
+                "LOINC_NUM,LONG_COMMON_NAME\n1-8\n2-9,Glucose\n", StandardCharsets.UTF_8);
+
+        ObjectNode doc = converter.convert(raw);
+
+        assertEquals("{\"2-9\":\"2-9\"}", doc.path("levels").path("LOINC").toString());
+        assertEquals("Glucose", doc.path("pairs").path("loinc").path("2-9").asText());
+    }
+
+
+    /** The version column may be the first one, and a row too short to reach it is skipped. */
+    @Test
+    void theVersionColumnMayComeFirst_andAShortRowIsSkipped() throws IOException
+    {
+        Files.writeString(raw.resolve("Loinc.csv"),
+                "VersionLastChanged,LOINC_NUM,LONG_COMMON_NAME\n2.80,1-8,Glucose\n",
+                StandardCharsets.UTF_8);
+        assertEquals("2.80", converter.versionOf(raw));
+
+        Files.writeString(raw.resolve("Loinc.csv"),
+                "LOINC_NUM,LONG_COMMON_NAME,VersionLastChanged\n1-8,Glucose\n2-9,Hb,2.79\n",
+                StandardCharsets.UTF_8);
+        assertEquals("2.79", converter.versionOf(raw));
+    }
+
+
+    /**
+     * Unquoted fields with a lone {@code \r} as the line ending (a classic Mac export): every
+     * record ends at the {@code \r}, and the character after it starts the next record.
+     */
+    @Test
+    void parsesUnquotedFieldsWithLoneCarriageReturnLineEndings() throws IOException
+    {
+        Files.writeString(raw.resolve("Loinc.csv"),
+                "LOINC_NUM,LONG_COMMON_NAME,VersionLastChanged\r1-8,Glucose,2.80\r"
+                        + "2-9,Hemoglobin,2.79\r",
+                StandardCharsets.UTF_8);
+
+        ObjectNode doc = converter.convert(raw);
+
+        assertEquals("{\"1-8\":\"1-8\",\"2-9\":\"2-9\"}",
+                doc.path("levels").path("LOINC").toString());
+        assertEquals("{\"1-8\":\"Glucose\",\"2-9\":\"Hemoglobin\"}",
+                doc.path("pairs").path("loinc").toString());
+        assertEquals("2.80", converter.versionOf(raw));
+    }
+
+
+    /**
+     * A NUL character is data like any other — at the start of a record, inside a field, right
+     * after a closing quote and right after a lone {@code \r} — never an end of input or of a
+     * record. (A quote that does not open its field is a literal character, so the NUL in front of
+     * {@code "3-1"} keeps that field unquoted.)
+     */
+    @Test
+    void aNulCharacterIsData_neverAnEndOfInputOrRecord() throws IOException
+    {
+        Files.writeString(raw.resolve("Loinc.csv"),
+                "LOINC_NUM,LONG_COMMON_NAME\n" + "\u0000junk,x\n" + "1-8,Glu\u0000cose\n"
+                        + "2-9,\"Hemo\"\u0000globin\r" + "\u0000\"3-1\",Albumin\n",
+                StandardCharsets.UTF_8);
+
+        ObjectNode doc = converter.convert(raw);
+
+        assertEquals(
+                "{\"JUNK\":\"junk\",\"1-8\":\"1-8\",\"2-9\":\"2-9\","
+                        + "\"\\\"3-1\\\"\":\"\\\"3-1\\\"\"}",
+                doc.path("levels").path("LOINC").toString());
+        assertEquals("Glu\u0000cose", doc.path("pairs").path("loinc").path("1-8").asText());
+        assertEquals("Hemo\u0000globin", doc.path("pairs").path("loinc").path("2-9").asText());
     }
 
 

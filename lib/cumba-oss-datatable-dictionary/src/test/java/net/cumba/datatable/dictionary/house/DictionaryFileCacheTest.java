@@ -6,6 +6,7 @@ package net.cumba.datatable.dictionary.house;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -27,6 +28,12 @@ import org.junit.jupiter.api.io.TempDir;
  */
 class DictionaryFileCacheTest
 {
+
+    /**
+     * How long seventeen tiny loads may take — generous for a slow machine, and well inside the
+     * mutation-test timeout, so an eviction that never ends fails instead of hanging.
+     */
+    private static final java.time.Duration EVICTION_BOUND = java.time.Duration.ofSeconds(3);
 
     private static final String UNII_A = "{\"type\":\"unii\",\"levels\":{\"UNII\":{\"AAAA\":\"AAAA\"}}}";
 
@@ -136,8 +143,16 @@ class DictionaryFileCacheTest
             files[i] = dir.resolve("unii-" + i + ".json");
             Files.writeString(files[i],
                     "{\"type\":\"unii\",\"levels\":{\"UNII\":{\"T" + i + "\":\"T" + i + "\"}}}");
-            first[i] = DictionaryFileCache.load(files[i]);
         }
+        // bounded: an eviction that removed nothing would loop forever on the load beyond the
+        // bound; the bound turns that into a failure instead of a hang
+        assertTimeoutPreemptively(EVICTION_BOUND, () ->
+        {
+            for (int i = 0; i < n; i++)
+            {
+                first[i] = DictionaryFileCache.load(files[i]);
+            }
+        });
         // files[0] is now the globally least-recently-used entry and must have been evicted;
         // the most recent one is still served from the cache.
         assertSame(first[n - 1], DictionaryFileCache.load(files[n - 1]),
@@ -155,13 +170,16 @@ class DictionaryFileCacheTest
         Files.writeString(victim, UNII_A);
         DictionaryFileCache.load(victim);
         Files.writeString(victim, UNII_B); // same length — only mtime/eviction can catch this
-        for (int i = 0; i < DictionaryFileCache.MAX_ENTRIES + 1; i++)
+        assertTimeoutPreemptively(EVICTION_BOUND, () ->
         {
-            Path filler = dir.resolve("filler-" + i + ".json");
-            Files.writeString(filler,
-                    "{\"type\":\"unii\",\"levels\":{\"UNII\":{\"F" + i + "\":\"F" + i + "\"}}}");
-            DictionaryFileCache.load(filler);
-        }
+            for (int i = 0; i < DictionaryFileCache.MAX_ENTRIES + 1; i++)
+            {
+                Path filler = dir.resolve("filler-" + i + ".json");
+                Files.writeString(filler, "{\"type\":\"unii\",\"levels\":{\"UNII\":{\"F" + i
+                        + "\":\"F" + i + "\"}}}");
+                DictionaryFileCache.load(filler);
+            }
+        });
         assertTrue(DictionaryFileCache.load(victim).isValidTerm("UNII", "BBBB"),
                 "after eviction the reload must serve the rewritten content");
     }

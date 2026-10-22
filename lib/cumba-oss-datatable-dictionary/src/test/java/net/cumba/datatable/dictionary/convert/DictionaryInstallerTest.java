@@ -505,7 +505,9 @@ class DictionaryInstallerTest
     {
         Path raw = Files.createDirectories(dir.resolve("raw"));
         Path data = raw.resolve("data.txt");
-        Files.writeString(data, "first line\nsecond line\n");
+        // over 64 KiB, so most of the file is still unread when the reader closes and the drain
+        // into the digest really runs (several of its 64 KiB reads)
+        Files.writeString(data, "first line\n" + "second line\n".repeat(12 * 1024));
         byte[] original = Files.readAllBytes(data);
         String json = medrtJson("A", "N1");
         DictionaryConverter converter = new DictionaryConverter()
@@ -549,6 +551,66 @@ class DictionaryInstallerTest
             assertEquals(java.util.List.of(), probe.artefacts(),
                     "the read record is cleared when the install ends");
         }
+    }
+
+
+    /**
+     * Owner ruling OQ4 (b): the record of read files starts with the install — a file read on the
+     * same thread BEFORE it (here: under the very directory the install reads) is not one of this
+     * install's artefacts.
+     */
+    @Test
+    void aFileReadBeforeTheInstallIsNotItsArtefact(@TempDir Path dir) throws IOException
+    {
+        Path raw = Files.createDirectories(dir.resolve("raw"));
+        Path data = Files.writeString(raw.resolve("data.txt"), "2026.07.06\n");
+        Path earlier = Files.writeString(raw.resolve("earlier.txt"), "read before the install\n");
+        try (var in = RawDictionaryFiles.reader(earlier))
+        {
+            assertEquals("read before the install", in.readLine());
+        }
+        String json = medrtJson("A", "N1");
+        DictionaryConverter converter = new DictionaryConverter()
+        {
+
+            @Override
+            public String type()
+            {
+                return "medrt";
+            }
+
+
+            @Override
+            public ObjectNode convert(Path aRawDir) throws IOException
+            {
+                return (ObjectNode) MAPPER.readTree(json);
+            }
+
+
+            @Override
+            public String versionOf(Path aRawDir) throws IOException
+            {
+                try (var in = RawDictionaryFiles.reader(data))
+                {
+                    return in.readLine();
+                }
+            }
+        };
+        Path store = dir.resolve("store");
+
+        assertEquals("2026.07.06", new DictionaryInstaller(store)
+                .install(new LocalDictionarySource(raw), converter, "licence", false));
+
+        java.util.List<String> artefacts = Files
+                .readAllLines(store.resolve(DictionaryInstaller.SOURCES_FILE)).stream()
+                .filter(l -> l.startsWith("- Artefact: ")).toList();
+        assertEquals(1, artefacts.size(), artefacts.toString());
+        assertTrue(artefacts.get(0).startsWith("- Artefact: data.txt — SHA-256 " + sha256(data)),
+                artefacts.toString());
+        assertTrue(
+                Files.readString(store.resolve(DictionaryInstaller.SOURCES_FILE))
+                        .contains("- Source: " + raw.toAbsolutePath() + "\n"),
+                "a local source's provenance is its absolute directory");
     }
 
 
@@ -635,6 +697,32 @@ class DictionaryInstallerTest
 
 
     /**
+     * When the failed temporary file cannot be removed either (here: its name is taken by a
+     * directory that is not empty), the write failure stays the news and the cleanup failure
+     * travels with it as a suppressed exception.
+     */
+    @Test
+    void aFailedCleanupTravelsAsASuppressedException(@TempDir Path dir) throws IOException
+    {
+        install(dir, "medrt", "2026.07.06", false);
+        Path versionDir = dir.resolve("medrt").resolve("2026.07.06");
+        Path blocker = Files.createDirectory(versionDir.resolve("medrt.json.tmp"));
+        Files.writeString(blocker.resolve("keep.txt"), "makes the directory undeletable");
+
+        DictionaryInstaller again = new DictionaryInstaller(dir);
+        IOException thrown = org.junit.jupiter.api.Assertions.assertThrows(IOException.class,
+                () -> again.install(source(dir),
+                        converter("medrt", "2026.07.06", medrtJson("Changed", "N1")), "licence",
+                        false));
+
+        assertEquals(1, thrown.getSuppressed().length,
+                java.util.Arrays.toString(thrown.getSuppressed()));
+        assertTrue(thrown.getSuppressed()[0] instanceof java.nio.file.DirectoryNotEmptyException,
+                thrown.getSuppressed()[0].toString());
+    }
+
+
+    /**
      * Confirmation look LOW-1: an expected version is checked against the installer's own version
      * read — a mismatch (or no version at all) is refused before conversion and writes nothing; the
      * declared expected version installs as usual.
@@ -668,6 +756,57 @@ class DictionaryInstallerTest
                         "licence", Map.of(), DictionaryInstaller.Selection.NEW_VERSION,
                         "2026.07.06"));
         assertEquals(java.util.List.of(), same.getReport().getSkipped());
+    }
+
+
+    /**
+     * A document of up to 1 000 000 bytes (the gzip threshold) is written plain; one byte more and
+     * it is written gzipped — replacing the plain file of a smaller earlier install of the same
+     * version — and the store binds the gzipped file. The size is steered through the provenance
+     * header, measured once, so the boundary is hit exactly.
+     */
+    @Test
+    void aDocumentOverTheThresholdIsWrittenGzipped_oneAtTheThresholdPlain(@TempDir Path dir)
+        throws IOException
+    {
+        int probe = 500_000;
+        long probeSize = Files.size(installPadded(dir.resolve("probe"), probe).resolve("medrt")
+                .resolve("2026.07.06").resolve("medrt.json"));
+        int atThreshold = probe + (int) (1_000_000L - probeSize);
+
+        Path exact = installPadded(dir.resolve("exact"), atThreshold).resolve("medrt")
+                .resolve("2026.07.06");
+        assertEquals(1_000_000L, Files.size(exact.resolve("medrt.json")),
+                "the boundary is hit exactly");
+        assertFalse(Files.exists(exact.resolve("medrt.json.gz")), "at the threshold: plain");
+
+        Path store = dir.resolve("over");
+        installPadded(store, probe);
+        Path over = installPadded(store, atThreshold + 1).resolve("medrt").resolve("2026.07.06");
+        assertTrue(Files.isRegularFile(over.resolve("medrt.json.gz")), "one byte over: gzipped");
+        assertFalse(Files.exists(over.resolve("medrt.json")),
+                "the earlier plain file is gone, so the store cannot bind a stale one");
+        byte[] unzipped;
+        try (var in = new java.util.zip.GZIPInputStream(
+                Files.newInputStream(over.resolve("medrt.json.gz"))))
+        {
+            unzipped = in.readAllBytes();
+        }
+        assertEquals(1_000_001, unzipped.length);
+        var provider = DictionaryStore.load(store, Map.of());
+        assertEquals("2026.07.06", provider.versionOf("medrt"));
+        assertTrue(provider.isValidTerm("medrt", "MEDRT", "A"), "and it reads back");
+    }
+
+
+    /** Installs the stub medrt document with an {@code aPadding}-character provenance. */
+    private static Path installPadded(Path aStore, int aPadding) throws IOException
+    {
+        DictionaryInstaller installer = new DictionaryInstaller(aStore);
+        assertEquals("2026.07.06",
+                installer.install(sourceWithArtefacts(aStore, "p".repeat(aPadding)),
+                        converter("medrt", "2026.07.06", medrtJson("A", "N1")), "licence", false));
+        return aStore;
     }
 
 
@@ -825,6 +964,14 @@ class DictionaryInstallerTest
         assertTrue(sources.contains("- Entries: "), "A5b: the written entry counts are recorded");
         assertTrue(sources.contains("levels.MEDRTCD: 1101"),
                 "per-section counts, so a truncation is visible at a glance: " + sources);
+        assertTrue(
+                sources.contains(
+                        "- Entries: levels.MEDRT: 1101; levels.MEDRTCD: 1101; pairs.medrt: 1101\n"),
+                "every section the document carries, and none it does not: " + sources);
+        assertTrue(
+                installer.getReport().getWarnings().stream()
+                        .anyMatch(w -> w.startsWith("medrt: the authority publishes no licence")),
+                "an install without a licence says so: " + installer.getReport().getWarnings());
 
         // Reinstalling one type rewrites only its own section.
         installer.install(
@@ -840,6 +987,27 @@ class DictionaryInstallerTest
                 "the sibling type's section survives untouched: " + updated);
         assertEquals(1, updated.split("## medrt", -1).length - 1,
                 "exactly one section per type: " + updated);
+    }
+
+
+    /**
+     * A hand-edited {@code SOURCES.md} whose very first line opens this type's section still has
+     * that section replaced in place — never a second one appended.
+     */
+    @Test
+    void aSectionOnTheFirstLineIsReplacedNotDuplicated(@TempDir Path dir) throws IOException
+    {
+        Files.writeString(dir.resolve(DictionaryInstaller.SOURCES_FILE),
+                "## medrt\n\n- Source: hand-written\n\n## whodrug\n\n- Source: kept\n");
+
+        new DictionaryInstaller(dir).install(sourceWithArtefacts(dir, "https://example.test/m"),
+                converter("medrt", "2026.07.06", medrtJson("A", "N1")), "licence", false);
+
+        String sources = Files.readString(dir.resolve(DictionaryInstaller.SOURCES_FILE));
+        assertEquals(1, sources.split("## medrt", -1).length - 1, sources);
+        assertTrue(sources.startsWith("## medrt\n\n- Source: https://example.test/m\n"), sources);
+        assertFalse(sources.contains("hand-written"), sources);
+        assertTrue(sources.contains("## whodrug\n\n- Source: kept"), sources);
     }
 
 
@@ -908,6 +1076,12 @@ class DictionaryInstallerTest
         assertTrue(warning.contains("medrt 2026.07.06"), warning);
         assertTrue(warning.contains("2 undecodable byte sequence(s)"), warning);
         assertTrue(warning.contains("U+FFFD"), warning);
+
+        // the tally is per install: the next, clean install on this thread warns of nothing
+        DictionaryInstaller clean = new DictionaryInstaller(dir);
+        assertEquals("2026.07.06", clean.install(source(dir),
+                converter("medrt", "2026.07.06", json), "licence", false));
+        assertEquals(java.util.List.of(), clean.getReport().getWarnings());
     }
 
 

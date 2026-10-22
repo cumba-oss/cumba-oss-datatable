@@ -421,6 +421,8 @@ class DictionaryStoreTest
                 .orElseThrow());
         assertEquals(c,
                 DictionaryDirectoryResolver.resolve(null, null, c.toString()).orElseThrow());
+        assertEquals(a, DictionaryDirectoryResolver.resolve(a.toString()).orElseThrow(),
+                "the ambient form: an explicit option outranks the environment and -D");
     }
 
 

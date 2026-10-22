@@ -165,6 +165,24 @@ class NeoplasmConverterTest
     }
 
 
+    /**
+     * A neoplasm-codelist row that stops before the submission value column is skipped, never read
+     * past its end.
+     */
+    @Test
+    void aRowEndingBeforeTheSubmissionValueIsSkipped() throws IOException
+    {
+        Files.writeString(raw.resolve("SEND Terminology.txt"),
+                "Code\tCodelist Code\tCodelist Extensible (Yes/No)\tCodelist Name\t"
+                        + "CDISC Submission Value\n" + "C2853\tC88025\tYes\tNeoplasm Type\n"
+                        + "C3768\tC88025\tYes\tNeoplasm Type\tADENOMA, MALIGNANT\n",
+                StandardCharsets.UTF_8);
+
+        assertEquals("{\"ADENOMA, MALIGNANT\":\"MALIGNANT\"}",
+                converter.convert(raw).path("attributes").path("neoplasm").toString());
+    }
+
+
     @Test
     void reportsNoVersionWhenTheStampIsAbsent() throws IOException
     {

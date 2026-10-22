@@ -303,4 +303,67 @@ class EngineDictionaryWarningsTest
         assertFalse(p.onHierarchyPath("meddra", "PT", "Child", "SOC", "Parent", true));
         assertTrue(p.dictionaryOf("meddra").hasContent(), "its bare map still counts as content");
     }
+
+
+    /**
+     * The reason a loaded dictionary cannot answer a hierarchy lookup at a level — the one the
+     * runner's SKIP and the loud arm share: a file without the level-scoped section must be
+     * re-installed; a section without the child's level names the levels a conversion writes.
+     */
+    @Test
+    void theHierarchyGapNamesWhyTheLevelCannotBeAnswered() throws IOException
+    {
+        write("stale/meddra.json", MEDDRA_WITHOUT_HBL);
+        write("current/meddra.json", MEDDRA_WITH_HBL);
+
+        assertEquals(
+                "its house file has no level-scoped hierarchy (hierarchy_by_level) \u2014 it was"
+                        + " converted before this release; re-install meddra to re-convert it",
+                RuntimeDictionaryProvider.loadDirectory(dir.resolve("stale"))
+                        .hierarchyGapDetail("meddra", "PT"));
+        assertEquals(
+                "its house file carries no LLT level in hierarchy_by_level \u2014 the"
+                        + " converter writes PT, HLT and HLGT and their codes",
+                RuntimeDictionaryProvider.loadDirectory(dir.resolve("current"))
+                        .hierarchyGapDetail("meddra", "LLT"));
+    }
+
+
+    /**
+     * A version directory that exists but cannot be listed (POSIX: no read permission) degrades
+     * only its own type — warned about and recorded as unreadable, never thrown.
+     */
+    @Test
+    void anUnlistableVersionDirectoryIsWarnedAboutAndRecorded() throws IOException
+    {
+        Path versionDir = write("meddra/27.1/meddra.json", MEDDRA_WITH_HBL).getParent();
+        write(DictionaryStore.MANIFEST, "{\"meddra\":\"27.1\"}");
+        org.junit.jupiter.api.Assumptions.assumeTrue(
+                Files.getFileAttributeView(versionDir,
+                        java.nio.file.attribute.PosixFileAttributeView.class) != null,
+                "POSIX permissions only");
+        Files.setPosixFilePermissions(versionDir,
+                java.nio.file.attribute.PosixFilePermissions.fromString("-wx------"));
+        try
+        {
+            org.junit.jupiter.api.Assumptions.assumeFalse(Files.isReadable(versionDir),
+                    "a superuser reads it anyway");
+
+            RuntimeDictionaryProvider p = DictionaryStore.load(dir, Map.of());
+
+            assertFalse(p.isAvailable("meddra"));
+            RuntimeDictionaryProvider.Unavailability why = p.unavailabilityOf("meddra");
+            assertNotNull(why);
+            assertTrue(why.detail().contains("version 27.1 could not be read"), why.detail());
+            List<String> unreadable = warnings().stream()
+                    .filter(w -> w.contains("version 27.1 could not be read")).toList();
+            assertEquals(1, unreadable.size(), warnings().toString());
+            assertTrue(unreadable.get(0).contains("NOT loaded"), unreadable.toString());
+        }
+        finally
+        {
+            Files.setPosixFilePermissions(versionDir,
+                    java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+        }
+    }
 }

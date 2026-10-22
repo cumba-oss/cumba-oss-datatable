@@ -170,6 +170,86 @@ class ValueMapDictionaryTest
     }
 
 
+    /**
+     * The registry named first is only a preference: a pair or a decode found in ANOTHER registry
+     * or in an attributes map answers too; the verbatim and the folded lookups each read their own
+     * maps; a {@code null} code has no decode.
+     */
+    @Test
+    void pairsAndDecodesAreFoundInAnyRegistryOrAttributesMap_eachCaseModeReadingItsOwnMaps()
+        throws Exception
+    {
+        ValueMapDictionary d = ValueMapDictionary
+                .parse(MAPPER.readTree("{\"type\":\"x\",\"pairs\":{\"unii\":{\"abc\":\"Aspirin\"}},"
+                        + "\"attributes\":{\"neoplasm\":{\"adenoma\":\"BENIGN\"}}}"));
+        assertTrue(d.codeDecodePair(null, "abc", "Aspirin", true), "no registry named: scanned");
+        assertTrue(d.codeDecodePair("other", "abc", "Aspirin", true),
+                "a registry the file lacks: scanned");
+        assertFalse(d.hasDecode("unii", null, true), "a null code has no decode");
+        assertTrue(d.hasDecode(null, "abc", true), "verbatim: the pairs registry as authored");
+        assertFalse(d.hasDecode(null, "ABC", true));
+        assertTrue(d.hasDecode(null, "ABC", false), "folded: the folded pairs registry");
+        assertTrue(d.hasDecode(null, "adenoma", true), "verbatim: the attributes map as authored");
+        assertFalse(d.hasDecode(null, "ADENOMA", true));
+        assertTrue(d.hasDecode("unii", "Adenoma", false), "folded: the folded attributes map");
+        assertFalse(d.hasDecode("unii", "nothing", false));
+    }
+
+
+    /**
+     * A non-MedDRA lookup ({@link ValueMapDictionary#onHierarchyPathAsBefore}) reads the
+     * level-scoped section only when both levels are named AND the section carries the child's
+     * level; otherwise the bare-name map answers — so the two sources, deliberately different here,
+     * tell which one answered.
+     */
+    @Test
+    void theAsBeforeLookupReadsTheLevelSectionOnlyForANamedPairWithTheChildLevel() throws Exception
+    {
+        ValueMapDictionary d = ValueMapDictionary
+                .parse(MAPPER.readTree("{\"type\":\"snomed\"," + "\"hierarchy\":{\"X\":[\"Bare\"]},"
+                        + "\"hierarchy_by_level\":{\"PT\":{\"X\":{\"SOC\":[\"Scoped\"]}}}}"));
+        assertTrue(d.onHierarchyPathAsBefore("PT", "X", "SOC", "Scoped", true), "the section");
+        assertFalse(d.onHierarchyPathAsBefore("PT", "X", "SOC", "Bare", true),
+                "the section alone answers where it carries the child level");
+        assertFalse(d.onHierarchyPathAsBefore("PT", "X", "SOC", "Other", true));
+        assertTrue(d.onHierarchyPathAsBefore("PT", "X", null, "Bare", true),
+                "no parent level: the bare map");
+        assertTrue(d.onHierarchyPathAsBefore(null, "X", "SOC", "Bare", true),
+                "no child level: the bare map");
+        assertTrue(d.onHierarchyPathAsBefore("HLT", "X", "SOC", "Bare", true),
+                "a child level the section lacks: the bare map");
+        assertFalse(d.onHierarchyPathAsBefore("HLT", "X", "SOC", "Scoped", true));
+    }
+
+
+    /**
+     * The chain bound of the level-scoped lookup: a chain of eight steps (nine levels) still
+     * answers, one of nine steps does not — so a malformed file cannot walk without end, and a real
+     * one (LLT → PT → HLT → HLGT → SOC, four steps) is far inside the bound.
+     */
+    @Test
+    void aLevelChainOfEightStepsAnswers_nineStepsDoNot() throws Exception
+    {
+        assertTrue(chain(9).onHierarchyPath("L0", "k", "SOC", "S", true), "eight steps");
+        assertFalse(chain(10).onHierarchyPath("L0", "k", "SOC", "S", true), "nine steps");
+    }
+
+
+    /** {@code aLevels} levels L0 → L1 → … each naming the next; the last names the SOC. */
+    private static ValueMapDictionary chain(int aLevels) throws Exception
+    {
+        StringBuilder json = new StringBuilder("{\"type\":\"meddra\",\"hierarchy_by_level\":{");
+        for (int level = 0; level < aLevels; level++)
+        {
+            String parent = level == aLevels - 1 ? "\"SOC\":[\"S\"]"
+                    : "\"L" + (level + 1) + "\":[\"k\"]";
+            json.append(level == 0 ? "" : ",").append("\"L").append(level).append("\":{\"k\":{")
+                    .append(parent).append("}}");
+        }
+        return ValueMapDictionary.parse(MAPPER.readTree(json.append("}}").toString()));
+    }
+
+
     @Test
     void parsesInlineDocumentAndEmptyProvider() throws Exception
     {

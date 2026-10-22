@@ -192,6 +192,35 @@ class WhoDrugConverterTest
         assertTrue(thrown.getMessage().contains("drug names"), thrown.getMessage());
     }
 
+
+    /** Likewise two drug codes within DD.txt — the DRUGCD level has its own preferred forms. */
+    @Test
+    void aWithinLevelCaseConflictAmongDrugCodesAbortsTheConversion() throws IOException
+    {
+        writeDistribution();
+        Files.writeString(raw.resolve("DD.txt"), ddRow("00000a", "01", "001", "ASPIRIN") + "\n"
+                + ddRow("00000A", "01", "001", "IBUPROFEN") + "\n", StandardCharsets.UTF_8);
+
+        IOException thrown = assertThrows(IOException.class, () -> converter.convert(raw));
+
+        assertTrue(thrown.getMessage().contains("'00000a01001'"), thrown.getMessage());
+        assertTrue(thrown.getMessage().contains("drug codes"), thrown.getMessage());
+    }
+
+
+    /** Likewise two ATC codes within INA.txt. */
+    @Test
+    void aWithinLevelCaseConflictAmongAtcCodesAbortsTheConversion() throws IOException
+    {
+        writeDistribution();
+        Files.writeString(raw.resolve("INA.txt"), inaRow("n02", "1", "Analgesics") + "\n"
+                + inaRow("N02", "1", "Other analgesics") + "\n", StandardCharsets.UTF_8);
+
+        IOException thrown = assertThrows(IOException.class, () -> converter.convert(raw));
+
+        assertTrue(thrown.getMessage().contains("ATC codes"), thrown.getMessage());
+    }
+
     // ------------------------------------------------------------------
     // The document the installer will actually write
     // ------------------------------------------------------------------
@@ -229,6 +258,23 @@ class WhoDrugConverterTest
         writeDistribution();
 
         assertEquals("SEP_2020", converter.versionOf(raw));
+    }
+
+
+    /** The shortest decodable line — month and two-digit year, five characters — decodes. */
+    @Test
+    void aFiveCharacterVersionLineIsDecoded() throws IOException
+    {
+        Files.writeString(raw.resolve("version.txt"), "Mar21\n", StandardCharsets.UTF_8);
+
+        assertEquals("MAR_2021", converter.versionOf(raw));
+    }
+
+
+    @Test
+    void theTypeIsWhodrug()
+    {
+        assertEquals("whodrug", converter.type());
     }
 
 

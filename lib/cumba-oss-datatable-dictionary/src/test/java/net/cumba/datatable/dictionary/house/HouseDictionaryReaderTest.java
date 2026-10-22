@@ -93,6 +93,28 @@ class HouseDictionaryReaderTest
     }
 
 
+    /**
+     * Only {@code levels} keys are folded (the engine's membership index): a lower-case level key
+     * answers for its upper-cased fold, while a {@code decodes} key is held verbatim — a decode is
+     * looked up by the code exactly as stored.
+     */
+    @Test
+    void levelKeysAreFolded_decodeKeysAreVerbatim() throws IOException
+    {
+        Path file = Files.createDirectories(dir.resolve("fold")).resolve("meddra.json");
+        Files.writeString(file, "{\"type\":\"meddra\",\"house_format\":2,"
+                + "\"levels\":{\"PT\":{\"headache\":\"Headache\"},\"PTCD\":{\"x1\":\"x1\"}},"
+                + "\"decodes\":{\"PTCD\":{\"x1\":\"Headache\"}}}");
+
+        ValueMapDictionary d = HouseDictionaryReader.read(file);
+
+        assertTrue(d.isMember("PT", "Headache"), "the key is folded on load");
+        assertTrue(d.isMember("PTCD", "x1"));
+        assertEquals("Headache", d.decode("PTCD", "x1"), "the decode key is held verbatim");
+        assertNull(d.decode("PTCD", "X1"));
+    }
+
+
     @Test
     void loincDecodesFromItsPairsRegistry_exactlyAsStored_andACodeWithoutANameHasNone()
         throws IOException

@@ -210,6 +210,50 @@ class RawDictionaryFilesTest
     }
 
 
+    /**
+     * A file longer than any read buffer counts each replacement exactly once — the tally reads
+     * only the characters a read delivered, never the rest of the buffer.
+     */
+    @Test
+    void aLongFileCountsEachReplacementExactlyOnce(@TempDir Path dir) throws IOException
+    {
+        byte[] bytes = new byte[40_002];
+        java.util.Arrays.fill(bytes, (byte) 'a');
+        bytes[20_000] = (byte) 0xFF;
+        bytes[40_001] = '\n';
+        Path file = Files.write(dir.resolve("long.txt"), bytes);
+        RawDictionaryFiles.resetReplacementCount();
+        try (BufferedReader in = RawDictionaryFiles.reader(file))
+        {
+            assertEquals(40_001, in.readLine().length());
+            assertNull(in.readLine());
+        }
+        assertEquals(1, RawDictionaryFiles.replacementCount());
+    }
+
+
+    /**
+     * The counting reader answers how many characters it delivered (end of input as -1), and counts
+     * the replacements among exactly those — not a stale one left in the buffer before the offset.
+     */
+    @Test
+    void theCountingReaderAnswersWhatItDeliveredAndCountsOnlyThat() throws IOException
+    {
+        java.util.concurrent.atomic.AtomicLong tally = new java.util.concurrent.atomic.AtomicLong();
+        char[] buffer = new char[8];
+        buffer[0] = '\uFFFD';
+        try (RawDictionaryFiles.ReplacementCountingReader in = new RawDictionaryFiles.ReplacementCountingReader(
+                new java.io.StringReader("a\uFFFDb"), tally))
+        {
+            assertEquals(3, in.read(buffer, 2, 6));
+            assertEquals("a\uFFFDb", new String(buffer, 2, 3));
+            assertEquals(1, tally.get());
+            assertEquals(-1, in.read(buffer, 0, 8));
+            assertEquals(1, tally.get());
+        }
+    }
+
+
     private static Path write(Path aDir, int[] aBytes) throws IOException
     {
         byte[] bytes = new byte[aBytes.length];

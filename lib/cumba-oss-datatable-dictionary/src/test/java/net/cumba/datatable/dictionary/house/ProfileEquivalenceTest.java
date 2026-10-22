@@ -347,6 +347,81 @@ class ProfileEquivalenceTest
                         + "\"pairs\":{\"unii\":{\"A\":null},\"other\":{\"B\":{}}}}"
         }, new String[]
         {
+                // a malformed section (a container where another shape belongs) FOLLOWED by
+                // content: a reader that forgot to skip the container would lose what comes after
+                "meddra",
+                "{\"type\":\"meddra\",\"decodes\":[{\"PTCD\":{\"1\":\"x\"}}],\"levels\":{\"PT\":{\"A\":\"A\"}}}"
+        }, new String[]
+        {
+                "meddra",
+                "{\"type\":\"meddra\",\"levels\":{\"PT\":[{\"x\":\"y\"}],\"PTCD\":{\"1\":\"1\"}}}"
+        }, new String[]
+        {
+                "loinc",
+                "{\"type\":\"loinc\",\"pairs\":[{\"loinc\":{\"1-1\":\"x\"}}],\"levels\":{\"LOINC\":{\"1-1\":\"1-1\"}}}"
+        }, new String[]
+        {
+                "loinc",
+                "{\"type\":\"loinc\",\"pairs\":{\"loinc\":[{\"x\":\"y\"}]},\"levels\":{\"LOINC\":{\"1-1\":\"1-1\"}}}"
+        }, new String[]
+        {
+                "loinc",
+                "{\"type\":\"loinc\",\"pairs\":{\"other\":[{\"x\":\"y\"}]},\"levels\":{\"LOINC\":{\"1-1\":\"1-1\"}}}"
+        }, new String[]
+        {
+                "neoplasm",
+                "{\"type\":\"neoplasm\",\"attributes\":[{\"a\":{\"b\":\"c\"}}],\"levels\":{\"PT\":{\"A\":\"A\"}}}"
+        }, new String[]
+        {
+                "neoplasm", "{\"type\":\"neoplasm\",\"attributes\":5}"
+        }, new String[]
+        {
+                "neoplasm",
+                "{\"type\":\"neoplasm\",\"attributes\":{\"neoplasm\":[{\"a\":\"b\"}]},\"levels\":{\"PT\":{\"A\":\"A\"}}}"
+        }, new String[]
+        {
+                "snomed",
+                "{\"type\":\"snomed\",\"hierarchy\":[{\"A\":[\"B\"]}],\"levels\":{\"PT\":{\"A\":\"A\"}}}"
+        }, new String[]
+        {
+                "snomed", "{\"type\":\"snomed\",\"hierarchy\":5}"
+        }, new String[]
+        {
+                "snomed", "{\"type\":\"snomed\",\"hierarchy\":{\"A\":{\"x\":[\"B\"]}}}"
+        }, new String[]
+        {
+                "meddra",
+                "{\"type\":\"meddra\",\"hierarchy_by_level\":[{\"PT\":{}}],\"levels\":{\"PT\":{\"A\":\"A\"}}}"
+        }, new String[]
+        {
+                "meddra",
+                "{\"type\":\"meddra\",\"hierarchy_by_level\":{\"PT\":[{\"X\":{\"SOC\":[\"S\"]}}]},\"levels\":{\"PT\":{\"A\":\"A\"}}}"
+        }, new String[]
+        {
+                "meddra",
+                "{\"type\":\"meddra\",\"hierarchy_by_level\":{\"PT\":{\"X\":[{\"SOC\":[\"S\"]}]}},\"levels\":{\"PT\":{\"A\":\"A\"}}}"
+        }, new String[]
+        {
+                "meddra",
+                "{\"type\":\"meddra\",\"hierarchy_by_level\":{\"PT\":{\"X\":{\"SOC\":{\"a\":[\"S\"]}}}}}"
+        }, new String[]
+        {
+                "meddra",
+                "{\"type\":\"meddra\",\"hierarchy_by_level\":{\"PT\":{\"X\":{\"SOC\":5}}}}"
+        }, new String[]
+        {
+                "meddra",
+                "{\"type\":\"meddra\",\"house_format\":{\"a\":\"b\"},\"levels\":{\"PT\":{\"A\":\"A\"}}}"
+        }, new String[]
+        {
+                "meddra",
+                "{\"type\":\"meddra\",\"house_format\":\"abc\",\"levels\":{\"PT\":{\"A\":\"A\"}}}"
+        }, new String[]
+        {
+                "meddra",
+                "{\"type\":\"meddra\",\"house_format\":\"2\",\"levels\":{\"PT\":{\"A\":\"A\"}}}"
+        }, new String[]
+        {
                 // PS-D4-U: an ancestor counts only as a JSON string, in both profiles
                 "snomed", "{\"type\":\"snomed\",\"hierarchy\":{\"A\":[null,5,true]}}"
         }, new String[]
@@ -367,6 +442,7 @@ class ProfileEquivalenceTest
             assertEquals(full.hasContent(), format.hasContent(), what);
             assertEquals(full.toString().replace("FULL", "?"),
                     format.toString().replace("FORMAT", "?"), what);
+            assertEquals(full.houseFormat(), format.houseFormat(), what);
             JsonNode levels = MAPPER.readTree(c[1]).path("levels");
             for (String level : List.of("PT", "PTCD", "LOINC", "UNII", "NOPE"))
             {

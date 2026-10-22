@@ -340,8 +340,13 @@ public final class HttpDictionarySource implements DictionarySource
     }
 
 
-    /** Counts the bytes pulled from a stream, so the zip expansion ratio can be measured. */
-    private static final class CountingInputStream extends FilterInputStream
+    /**
+     * Counts the bytes pulled from a stream, so the zip expansion ratio can be measured — through
+     * every read path, though {@code ZipInputStream} uses only the bulk read today: a JDK that
+     * pulled single bytes or skipped would otherwise slip bytes past the zip-bomb guard.
+     * Package-private so that contract is tested directly.
+     */
+    static final class CountingInputStream extends FilterInputStream
     {
 
         private long count;

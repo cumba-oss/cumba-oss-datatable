@@ -307,6 +307,36 @@ class HouseFormatValidatorTest
     }
 
 
+    /** A bare-name hierarchy KEY must resolve to a level term too, not only its ancestors. */
+    @Test
+    void anUnresolvableHierarchyKeyIsRejected() throws IOException
+    {
+        List<String> v = HouseFormatValidator.caseContractViolations("meddra",
+                json("{\"type\":\"meddra\",\"levels\":{\"SOC\":{\"NERVOUS SYSTEM DISORDERS\":"
+                        + "\"Nervous system disorders\"}},"
+                        + "\"hierarchy\":{\"Headaches NEC\":[\"Nervous system disorders\"]}}"));
+
+        assertEquals(List.of("meddra: hierarchy key 'Headaches NEC' is not a term in any level"),
+                v);
+    }
+
+
+    /**
+     * A pairs KEY that is a level term must be written as the level publishes it; the message names
+     * the one preferred form (a value that is no term of the dictionary is unconstrained).
+     */
+    @Test
+    void aPairsKeyInAnotherCaseIsRejected_namingTheOnePreferredForm() throws IOException
+    {
+        List<String> v = HouseFormatValidator.caseContractViolations("whodrug",
+                json("{\"type\":\"whodrug\",\"levels\":{\"PT\":{\"ASPIRIN\":\"Aspirin\"}},"
+                        + "\"pairs\":{\"whodrug\":{\"ASPIRIN\":\"not a term\"}}}"));
+
+        assertEquals(List.of("whodrug: pairs[whodrug] key 'ASPIRIN' is not written in the levels'"
+                + " preferred form 'Aspirin'"), v);
+    }
+
+
     @Test
     void anUnresolvableHierarchyAncestorIsRejected() throws IOException
     {

@@ -231,6 +231,159 @@ class DictionaryStoreReaderTest
     }
 
 
+    /**
+     * A flat file answers {@code isInstalled} for its declared version; an unreadable one never.
+     */
+    @Test
+    void flatStore_isInstalledReadsTheDeclaredVersion_anUnreadableFileIsNotInstalled()
+        throws IOException
+    {
+        TestStore.flat(store, "unii", TestStore.unii("4Aug2026"));
+        TestStore.text(store.resolve("loinc.json"), "{ corrupt");
+        DictionaryStoreReader reader = new DictionaryStoreReader(store);
+        assertEquals(store, reader.getStore());
+        assertTrue(reader.isInstalled("unii", "4Aug2026"));
+        assertFalse(reader.isInstalled("unii", "1Jan2020"));
+        assertFalse(reader.isInstalled("loinc", "2.80"), "an unreadable header declares nothing");
+    }
+
+
+    /** A store that does not exist, or is a file, has no versioned layout. */
+    @Test
+    void aMissingStoreIsNotVersioned() throws IOException
+    {
+        assertFalse(new DictionaryStoreReader(store.resolve("missing")).isVersioned());
+        assertFalse(new DictionaryStoreReader(TestStore.text(store.resolve("file"), "x"))
+                .isVersioned());
+        Files.createDirectories(store.resolve("meddra"));
+        assertTrue(new DictionaryStoreReader(store).isVersioned());
+    }
+
+
+    /** Only the directories of a type are its versions; a stray file beside them is none. */
+    @Test
+    void aStrayFileInTheTypeDirectoryIsNoVersion() throws IOException
+    {
+        TestStore.versioned(store, "meddra", "26.0", TestStore.meddra("26.0", true));
+        TestStore.text(store.resolve("meddra").resolve("notes.txt"), "not a version");
+
+        assertEquals(List.of("26.0"), new DictionaryStoreReader(store).installedVersions("meddra"));
+    }
+
+
+    /**
+     * A version directory without a house file (or with an unusable {@code retrieved} date) is
+     * ordered by the directory's modification time — the newer directory first, whatever the token
+     * text says — and the unusable date is reported at DEBUG.
+     */
+    @Test
+    void withoutAUsableRetrievedDateTheDirectoryTimeOrders() throws IOException
+    {
+        Path older = Files.createDirectories(store.resolve("meddra").resolve("custom-a"));
+        TestStore.versioned(store, "meddra", "custom-b",
+                TestStore.meddra("custom-b", true).retrieved("not-a-date"));
+        Path newer = store.resolve("meddra").resolve("custom-b");
+        Files.setLastModifiedTime(older, java.nio.file.attribute.FileTime
+                .from(java.time.Instant.parse("2020-01-01T00:00:00Z")));
+        Files.setLastModifiedTime(newer, java.nio.file.attribute.FileTime
+                .from(java.time.Instant.parse("2025-01-01T00:00:00Z")));
+
+        List<String> logged = new java.util.ArrayList<>();
+        List<String> order = withDebugLog(logged,
+                () -> new DictionaryStoreReader(store).installedVersions("meddra"));
+
+        assertEquals(List.of("custom-b", "custom-a"), order);
+        assertTrue(
+                logged.stream().anyMatch(
+                        m -> m.contains("no usable retrieved date") && m.contains("custom-b")),
+                logged.toString());
+
+        Files.setLastModifiedTime(older, java.nio.file.attribute.FileTime
+                .from(java.time.Instant.parse("2026-01-01T00:00:00Z")));
+        assertEquals(List.of("custom-a", "custom-b"),
+                new DictionaryStoreReader(store).installedVersions("meddra"),
+                "the time decides, not the token");
+    }
+
+
+    /**
+     * A type directory that exists but cannot be listed (POSIX: no read permission) has no
+     * installed versions, and the failure is reported at DEBUG — never thrown.
+     */
+    @Test
+    void anUnlistableTypeDirectoryHasNoVersions_andSaysWhyAtDebug() throws IOException
+    {
+        Path typeDir = TestStore.versioned(store, "meddra", "26.0", TestStore.meddra("26.0", true))
+                .getParent().getParent();
+        org.junit.jupiter.api.Assumptions.assumeTrue(
+                Files.getFileAttributeView(typeDir,
+                        java.nio.file.attribute.PosixFileAttributeView.class) != null,
+                "POSIX permissions only");
+        Files.setPosixFilePermissions(typeDir,
+                java.nio.file.attribute.PosixFilePermissions.fromString("-wx------"));
+        try
+        {
+            org.junit.jupiter.api.Assumptions.assumeFalse(Files.isReadable(typeDir),
+                    "a superuser reads it anyway");
+            List<String> logged = new java.util.ArrayList<>();
+            List<String> order = withDebugLog(logged,
+                    () -> new DictionaryStoreReader(store).installedVersions("meddra"));
+            assertEquals(List.of(), order);
+            assertTrue(logged.stream().anyMatch(m -> m.contains("could not be listed")),
+                    logged.toString());
+        }
+        finally
+        {
+            Files.setPosixFilePermissions(typeDir,
+                    java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+        }
+    }
+
+
+    /** Runs {@code aAction} with the reader's logger open at DEBUG, collecting the messages. */
+    private static <T> T withDebugLog(List<String> aOut, java.util.function.Supplier<T> aAction)
+    {
+        java.util.logging.Logger logger = java.util.logging.Logger
+                .getLogger(DictionaryStoreReader.class.getName());
+        java.util.logging.Level before = logger.getLevel();
+        java.util.logging.Handler capture = new java.util.logging.Handler()
+        {
+
+            @Override
+            public void publish(java.util.logging.LogRecord aRecord)
+            {
+                aOut.add(java.text.MessageFormat.format(aRecord.getMessage(),
+                        aRecord.getParameters() == null ? new Object[0] : aRecord.getParameters()));
+            }
+
+
+            @Override
+            public void flush()
+            {
+                // nothing buffered
+            }
+
+
+            @Override
+            public void close()
+            {
+                // nothing held
+            }
+        };
+        logger.setLevel(java.util.logging.Level.ALL);
+        logger.addHandler(capture);
+        try
+        {
+            return aAction.get();
+        }
+        finally
+        {
+            logger.removeHandler(capture);
+            logger.setLevel(before);
+        }
+    }
+
+
     @Test
     void mixedStore_theVersionedTreeWins_strayFlatFilesAreIgnored() throws IOException
     {

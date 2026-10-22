@@ -154,4 +154,45 @@ class UniiConverterTest
                 StandardCharsets.UTF_8);
     }
 
+    // ------------------------------------------------------------------
+    // The header: named columns anywhere, fixed positions as the fallback
+    // ------------------------------------------------------------------
+
+
+    @Test
+    void theTypeIsUnii()
+    {
+        assertEquals("unii", converter.type());
+    }
+
+
+    /** The two columns are found by name wherever the header puts them. */
+    @Test
+    void theNamedColumnsAreFoundWhereverTheHeaderPutsThem() throws IOException
+    {
+        Files.writeString(raw.resolve("UNII_Records_4Aug2026.txt"),
+                "MF\tUNII\tDISPLAY_NAME\nC9H8O4\tR16CO5Y76E\tASPIRIN\n", StandardCharsets.UTF_8);
+
+        ObjectNode doc = converter.convert(raw);
+
+        assertEquals("{\"R16CO5Y76E\":\"ASPIRIN\"}", doc.path("pairs").path("unii").toString());
+    }
+
+
+    /**
+     * A header that does not name a column falls back to the fixed position FDA has always used:
+     * {@code UNII} first, {@code DISPLAY_NAME} second.
+     */
+    @Test
+    void anUnnamedColumnFallsBackToItsFixedPosition() throws IOException
+    {
+        Files.writeString(raw.resolve("UNII_Records_4Aug2026.txt"),
+                "UNII\tPreferred Term\tMF\nR16CO5Y76E\tASPIRIN\tC9H8O4\n", StandardCharsets.UTF_8);
+
+        ObjectNode doc = converter.convert(raw);
+
+        assertEquals("{\"R16CO5Y76E\":\"ASPIRIN\"}", doc.path("pairs").path("unii").toString());
+        assertEquals("{\"ASPIRIN\":\"ASPIRIN\"}", doc.path("levels").path("SRS").toString());
+    }
+
 }

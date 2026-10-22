@@ -249,4 +249,55 @@ class MedRtConverterTest
                 StandardCharsets.UTF_8);
     }
 
+    // ------------------------------------------------------------------
+    // Edge cases: case conflicts, the minimal row
+    // ------------------------------------------------------------------
+
+
+    @Test
+    void theTypeIsMedrt()
+    {
+        assertEquals("medrt", converter.type());
+    }
+
+
+    /**
+     * A name whose spelling differs only in case from one already published is refused — never
+     * rewritten — and the refusal is tallied for the installer's warning; the identical spelling on
+     * a third concept is no conflict and keeps its pair.
+     */
+    @Test
+    void aCaseConflictingNameIsRefusedAndTallied_theSameSpellingIsNot() throws IOException
+    {
+        Files.writeString(raw.resolve("MEDRT.txt"),
+                "Aspirin [EPC]\tN1\tMED-RT\nASPIRIN [EPC]\tN2\tMED-RT\n"
+                        + "Aspirin [EPC]\tN3\tMED-RT\n",
+                StandardCharsets.UTF_8);
+        RawDictionaryFiles.resetDroppedTermCount();
+
+        ObjectNode doc = converter.convert(raw);
+
+        assertEquals(1, RawDictionaryFiles.droppedTermCount(), "exactly the one refusal");
+        assertEquals("{\"ASPIRIN [EPC]\":\"Aspirin [EPC]\"}",
+                doc.path("levels").path("MEDRT").toString());
+        assertEquals("{\"N1\":\"Aspirin [EPC]\",\"N3\":\"Aspirin [EPC]\"}",
+                doc.path("pairs").path("medrt").toString(),
+                "the refused spelling is absent; the identical one is published");
+        assertEquals("{\"N1\":\"N1\",\"N2\":\"N2\",\"N3\":\"N3\"}",
+                doc.path("levels").path("MEDRTCD").toString(),
+                "the refused concept's code still answers");
+        RawDictionaryFiles.resetDroppedTermCount();
+    }
+
+
+    /** A row of just the name and the NUI — the two columns the converter reads — converts. */
+    @Test
+    void aTwoColumnRowIsEnough() throws IOException
+    {
+        Files.writeString(raw.resolve("MEDRT.txt"), "Aspirin [EPC]\tN1\n", StandardCharsets.UTF_8);
+
+        assertEquals("{\"N1\":\"Aspirin [EPC]\"}",
+                converter.convert(raw).path("pairs").path("medrt").toString());
+    }
+
 }

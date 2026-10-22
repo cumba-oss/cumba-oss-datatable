@@ -103,6 +103,32 @@ class DictionaryVersionsTest
     }
 
 
+    /**
+     * Between two unparseable tokens a dated install outranks an undated one, whichever order they
+     * arrive in (the comparison must answer the same from both sides).
+     */
+    @Test
+    void aDatedInstallOutranksAnUndatedOne_inEitherInputOrder()
+    {
+        Installed dated = new Installed("aa", _ -> LocalDate.parse("2026-01-01"));
+        Installed undated = new Installed("zz", _ -> null);
+        assertEquals(List.of("aa", "zz"),
+                DictionaryVersions.order("meddra", List.of(dated, undated)));
+        assertEquals(List.of("aa", "zz"),
+                DictionaryVersions.order("meddra", List.of(undated, dated)));
+    }
+
+
+    /** A UNII token that is not a {@code dMMMyyyy} date is unparseable, ranked below the dates. */
+    @Test
+    void anUnparseableUniiTokenRanksBelowTheDates()
+    {
+        assertEquals(0, DictionaryVersions.parse("unii", "latest").length);
+        assertEquals(List.of("4Aug2026", "latest"),
+                DictionaryVersions.order("unii", tokens("latest", "4Aug2026")));
+    }
+
+
     @Test
     void tiesOfParsableTokensBreakByInstallDate()
     {

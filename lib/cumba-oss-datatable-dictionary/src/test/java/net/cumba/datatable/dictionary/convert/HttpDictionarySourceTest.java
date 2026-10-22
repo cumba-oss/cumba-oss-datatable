@@ -164,6 +164,34 @@ class HttpDictionarySourceTest
     }
 
 
+    /**
+     * A zip of STORED entries: unlike a DEFLATED one, whose local header says {@code -1}, each
+     * entry declares its size up front — the shape the size checks read before copying.
+     */
+    private static byte[] storedZip(Map<String, String> aEntries) throws IOException
+    {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (ZipOutputStream out = new ZipOutputStream(bytes))
+        {
+            for (Map.Entry<String, String> e : aEntries.entrySet())
+            {
+                byte[] data = e.getValue().getBytes(StandardCharsets.UTF_8);
+                java.util.zip.CRC32 crc = new java.util.zip.CRC32();
+                crc.update(data);
+                ZipEntry entry = new ZipEntry(e.getKey());
+                entry.setMethod(ZipEntry.STORED);
+                entry.setSize(data.length);
+                entry.setCompressedSize(data.length);
+                entry.setCrc(crc.getValue());
+                out.putNextEntry(entry);
+                out.write(data);
+                out.closeEntry();
+            }
+        }
+        return bytes.toByteArray();
+    }
+
+
     private static String sha256(byte[] aBytes)
     {
         try
@@ -558,6 +586,203 @@ class HttpDictionarySourceTest
         {
             assertEquals(1024, Files.size(source.resolve().resolve("UNII_Records_z.txt")),
                     "1 KB of zeroes expands far beyond 2:1, but stays within the 1 KB grace");
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Declared sizes (STORED entries), interruption, and the byte count
+    // ------------------------------------------------------------------
+
+
+    /**
+     * A STORED entry declares its size: one of exactly the entry cap, and a second of exactly the
+     * total that remains, are accepted on their declared sizes; one byte more is refused before a
+     * byte is written.
+     */
+    @Test
+    void declaredSizesAreCheckedInclusively() throws IOException
+    {
+        Map<String, String> two = new LinkedHashMap<>();
+        two.put("UNII_Records_a.txt", "0123456789abcdef0123456789abcdef"); // 32 bytes
+        two.put("UNII_Records_b.txt", "0123456789abcdef"); // 16 bytes
+        serve("/gateway/UNII_Data.zip", "application/zip", storedZip(two));
+        try (HttpDictionarySource source = zipSource(
+                new DownloadLimits(1024 * 1024, 32, 48, 100, 1024 * 1024)))
+        {
+            Path dir = source.resolve();
+            assertEquals(32, Files.size(dir.resolve("UNII_Records_a.txt")));
+            assertEquals(16, Files.size(dir.resolve("UNII_Records_b.txt")));
+        }
+        try (HttpDictionarySource source = zipSource(
+                new DownloadLimits(1024 * 1024, 31, 1024, 100, 1024 * 1024)))
+        {
+            assertTrue(assertThrows(IOException.class, source::resolve).getMessage()
+                    .contains("zip entry UNII_Records_a.txt exceeds 31 bytes"));
+        }
+        try (HttpDictionarySource source = zipSource(
+                new DownloadLimits(1024 * 1024, 32, 47, 100, 1024 * 1024)))
+        {
+            assertTrue(assertThrows(IOException.class, source::resolve).getMessage()
+                    .contains("would exceed 47 bytes"));
+        }
+    }
+
+
+    /**
+     * A fetch on an interrupted thread fails as an {@code IOException} naming the URL — and the
+     * thread's interrupt status is restored for its caller, not swallowed.
+     */
+    @Test
+    void anInterruptedFetchFailsAndKeepsTheInterruptStatus() throws IOException
+    {
+        try (HttpDictionarySource source = HttpDictionarySource.medRt(baseUri + "/ftp1/"))
+        {
+            IOException thrown;
+            boolean stillInterrupted;
+            Thread.currentThread().interrupt();
+            try
+            {
+                thrown = assertThrows(IOException.class, source::resolve);
+            }
+            finally
+            {
+                stillInterrupted = Thread.interrupted();
+            }
+            assertTrue(stillInterrupted, "the interrupt status is restored");
+            assertTrue(thrown.getMessage().contains("interrupted while fetching"),
+                    thrown.getMessage());
+            assertTrue(thrown.getMessage().contains("/ftp1/MED-RT/MEDRT.txt"), thrown.getMessage());
+        }
+    }
+
+
+    /**
+     * The zip-bomb guard's byte count sees every byte pulled through the stream, by every read path
+     * — single bytes (a zero byte included), bulk reads and skips — and nothing at end of input.
+     */
+    @Test
+    void theCountingStreamCountsEveryPulledByteByEveryPath() throws IOException
+    {
+        try (HttpDictionarySource.CountingInputStream in = new HttpDictionarySource.CountingInputStream(
+                new java.io.ByteArrayInputStream(new byte[]
+                {
+                        0, 7, 1, 2, 3, 4, 5, 6, 8, 9
+                })))
+        {
+            assertEquals(0, in.read(), "a zero byte is a byte");
+            assertEquals(1, in.count());
+            assertEquals(7, in.read());
+            assertEquals(2, in.count());
+            byte[] buffer = new byte[16];
+            assertEquals(3, in.read(buffer, 0, 3));
+            assertEquals(5, in.count());
+            assertEquals(2, in.skip(2));
+            assertEquals(7, in.count());
+            assertEquals(3, in.read(buffer, 0, 16));
+            assertEquals(10, in.count());
+            assertEquals(-1, in.read());
+            assertEquals(-1, in.read(buffer, 0, 16));
+            assertEquals(0, in.skip(5));
+            assertEquals(10, in.count(), "end of input adds nothing");
+        }
+    }
+
+
+    /**
+     * A temporary directory whose files cannot be removed (POSIX: the directory is made read-only,
+     * so its files cannot be unlinked) fails {@code close()} with the checked cause — the unchecked
+     * wrapper's trace kept as a suppressed exception.
+     */
+    @Test
+    void aCloseThatCannotDeleteRethrowsTheCheckedCause() throws IOException
+    {
+        try (HttpDictionarySource source = HttpDictionarySource.neoplasm(baseUri + "/ftp1/"))
+        {
+            Path dir = source.resolve();
+            org.junit.jupiter.api.Assumptions.assumeTrue(
+                    Files.getFileAttributeView(dir,
+                            java.nio.file.attribute.PosixFileAttributeView.class) != null,
+                    "POSIX permissions only");
+            Files.setPosixFilePermissions(dir,
+                    java.nio.file.attribute.PosixFilePermissions.fromString("r-x------"));
+            try
+            {
+                org.junit.jupiter.api.Assumptions.assumeFalse(Files.isWritable(dir),
+                        "a superuser deletes anyway");
+                IOException thrown = assertThrows(IOException.class, source::close);
+                assertTrue(thrown instanceof java.nio.file.AccessDeniedException,
+                        thrown.toString());
+                assertEquals(1, thrown.getSuppressed().length);
+                assertTrue(thrown.getSuppressed()[0] instanceof java.io.UncheckedIOException,
+                        thrown.getSuppressed()[0].toString());
+            }
+            finally
+            {
+                // the failed close forgot the directory, so the test removes what is left
+                Files.setPosixFilePermissions(dir,
+                        java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+                try (var walk = Files.walk(dir))
+                {
+                    for (Path p : walk.sorted(java.util.Comparator.reverseOrder()).toList())
+                    {
+                        Files.deleteIfExists(p);
+                    }
+                }
+            }
+        }
+    }
+
+
+    /**
+     * The compression-ratio limit is inclusive: an entry that expands to EXACTLY the allowed ratio
+     * of the compressed bytes read so far passes. The exact point is found by replaying the
+     * extraction's own byte count over candidate sizes, so the boundary is hit whatever the
+     * platform's deflater produces.
+     */
+    @Test
+    void anEntryAtExactlyTheRatioLimitPasses() throws IOException
+    {
+        int length = 4095;
+        long ratio = 0;
+        byte[] zip = new byte[0];
+        while (ratio == 0 && ++length < 60_000)
+        {
+            zip = zip(Map.of("UNII_Records_z.txt", "0".repeat(length)));
+            ratio = exactRatioInOneRead(zip, length);
+        }
+        assertTrue(ratio > 1, "some entry size hits the ratio exactly in one read");
+        serve("/gateway/UNII_Data.zip", "application/zip", zip);
+        try (HttpDictionarySource source = zipSource(
+                new DownloadLimits(1024 * 1024, 1024 * 1024, 1024 * 1024, ratio, 1)))
+        {
+            assertEquals(length, Files.size(source.resolve().resolve("UNII_Records_z.txt")),
+                    "exactly " + ratio + ":1 is within the limit");
+        }
+        try (HttpDictionarySource source = zipSource(
+                new DownloadLimits(1024 * 1024, 1024 * 1024, 1024 * 1024, ratio - 1, 1)))
+        {
+            assertTrue(assertThrows(IOException.class, source::resolve).getMessage()
+                    .contains("expands more than " + (ratio - 1) + ":1"));
+        }
+    }
+
+
+    /**
+     * Replays the extraction's byte count: the ratio of {@code aLength} written bytes to the
+     * compressed bytes read when the whole entry arrives in ONE read, or 0 when it does not arrive
+     * in one read or the ratio is not a whole number.
+     */
+    private static long exactRatioInOneRead(byte[] aZip, int aLength) throws IOException
+    {
+        try (HttpDictionarySource.CountingInputStream counted = new HttpDictionarySource.CountingInputStream(
+                new java.io.ByteArrayInputStream(aZip));
+                java.util.zip.ZipInputStream in = new java.util.zip.ZipInputStream(counted))
+        {
+            in.getNextEntry();
+            int firstRead = in.read(new byte[64 * 1024]);
+            long compressed = counted.count();
+            boolean whole = firstRead == aLength && in.read(new byte[1]) == -1;
+            return whole && aLength % compressed == 0 ? aLength / compressed : 0;
         }
     }
 }

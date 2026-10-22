@@ -256,4 +256,88 @@ class SnomedConverterTest
                 aCaseId);
     }
 
+    // ------------------------------------------------------------------
+    // Edge cases: case conflicts, short rows, stray files, missing columns
+    // ------------------------------------------------------------------
+
+
+    @Test
+    void theTypeIsSnomed()
+    {
+        assertEquals("snomed", converter.type());
+    }
+
+
+    /**
+     * A synonym whose spelling differs only in case from one already published is refused — never
+     * rewritten — and the refusal is tallied for the installer's warning; the same spelling for a
+     * second concept is no conflict and keeps its pair.
+     */
+    @Test
+    void aCaseConflictingSynonymIsRefusedAndTallied_theSameSpellingIsNot() throws IOException
+    {
+        String synonym = "900000000000013009";
+        write(raw, FILE_NAME, row("1", "1", "100", synonym, "Headache"),
+                row("2", "1", "200", synonym, "HEADACHE"),
+                row("3", "1", "300", synonym, "Headache"));
+        RawDictionaryFiles.resetDroppedTermCount();
+
+        ObjectNode doc = converter.convert(raw);
+
+        assertEquals(1, RawDictionaryFiles.droppedTermCount(), "exactly the one refusal");
+        assertEquals("{\"HEADACHE\":\"Headache\"}", doc.path("levels").path("SNOMED").toString());
+        assertEquals("{\"100\":\"Headache\",\"300\":\"Headache\"}",
+                doc.path("pairs").path("snomed").toString(),
+                "the refused spelling is absent; the identical one is published");
+        assertEquals("{\"100\":\"100\",\"200\":\"200\",\"300\":\"300\"}",
+                doc.path("levels").path("SNOMEDCD").toString(),
+                "the refused concept's code still answers");
+        RawDictionaryFiles.resetDroppedTermCount();
+    }
+
+
+    /** A row that stops before the term column is skipped, never read past its end. */
+    @Test
+    void aRowEndingBeforeTheTermColumnIsSkipped() throws IOException
+    {
+        String synonym = "900000000000013009";
+        write(raw, FILE_NAME, String.join("\t", "1", "20240901", "1", "m", "100", "en", synonym),
+                row("2", "1", "200", synonym, "Nausea"));
+
+        ObjectNode doc = converter.convert(raw);
+
+        assertEquals("{\"200\":\"Nausea\"}", doc.path("pairs").path("snomed").toString());
+        assertEquals("{\"200\":\"200\"}", doc.path("levels").path("SNOMEDCD").toString());
+    }
+
+
+    /**
+     * Only regular files named like a description file are read: a directory carrying such a name
+     * and an unrelated file of the same view are not description files (else the view would hold
+     * three and the conversion would refuse).
+     */
+    @Test
+    void onlyRegularDescriptionFilesAreRead() throws IOException
+    {
+        writeDistribution(raw);
+        Files.createDirectories(raw.resolve("sct2_Description_Snapshot-xx_INT_20240901.txt"));
+        Files.writeString(raw.resolve("Readme_Snapshot_20240901.txt"), "not a description file");
+
+        assertEquals(2, converter.convert(raw).path("pairs").path("snomed").size());
+        assertEquals("20240901", converter.versionOf(raw));
+    }
+
+
+    /** A header without a required column is refused with a message naming it. */
+    @Test
+    void aHeaderWithoutTheTermColumnIsRefused() throws IOException
+    {
+        Files.writeString(raw.resolve(FILE_NAME),
+                "id\teffectiveTime\tactive\tmoduleId\tconceptId\tlanguageCode\ttypeId\n",
+                StandardCharsets.UTF_8);
+
+        IOException thrown = assertThrows(IOException.class, () -> converter.convert(raw));
+        assertTrue(thrown.getMessage().contains("has no term column"), thrown.getMessage());
+    }
+
 }
