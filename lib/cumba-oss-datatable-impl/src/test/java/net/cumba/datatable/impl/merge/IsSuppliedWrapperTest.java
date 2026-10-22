@@ -223,4 +223,15 @@ class IsSuppliedWrapperTest
         assertThrows(IndexOutOfBoundsException.class, () -> f.getDataValue(0, 1));
         assertThrows(IndexOutOfBoundsException.class, () -> f.getValue(0, -1));
     }
+
+
+    @Test
+    void mergeDataTable_namesThePartItRefuses()
+    {
+        MergeDataTable m = new MergeDataTable(table("X", "XVAL", "a", "b"), view());
+        IndexOutOfBoundsException ex = assertThrows(IndexOutOfBoundsException.class,
+                () -> m.part(2));
+        assertTrue(ex.getMessage().contains("part"), ex.getMessage());
+        assertThrows(IndexOutOfBoundsException.class, () -> m.part(-1));
+    }
 }

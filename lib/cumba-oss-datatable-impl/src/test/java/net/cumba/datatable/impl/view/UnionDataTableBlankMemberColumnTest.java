@@ -436,4 +436,62 @@ class UnionDataTableBlankMemberColumnTest
                 blankDouble, blankBoolean
         }, "LBORNRLO"));
     }
+
+
+    /**
+     * The agreed column at column 0 of a member: a valued member's column 0 decides the type, a
+     * blank member's column 0 of another type is deferred, an all-blank column 0 unions as text.
+     */
+    @Test
+    void theColumnAtAMembersColumnZero_isResolvedLikeAnyOther()
+    {
+        CountingTable numbers = table("qs1", new DataTableColumnMeta[]
+        {
+                col("QSSTRESN", DataValueType.DOUBLE), col("USUBJID", DataValueType.STRING)
+        }, new Object[][]
+        {
+                {
+                        1.5, "qs1-0"
+                }
+        });
+        CountingTable empty = table("qs2", new DataTableColumnMeta[]
+        {
+                col("QSSTRESN", DataValueType.STRING), col("USUBJID", DataValueType.STRING)
+        }, new Object[][]
+        {
+                {
+                        "", "qs2-0"
+                }
+        });
+        UnionDataTable union = new UnionDataTable("QS", numbers, empty);
+        int c = columnOf(union, "QSSTRESN");
+        assertEquals(DataValueType.DOUBLE, union.getMetaData().getColumn(c).getType());
+        assertEquals(1.5, union.getValue(0, c));
+        assertSame(MissingValue.MIS, union.getValue(1, c), "the blank text member defers: MIS");
+        assertEquals(-1, union.memberColumnOf(1, c));
+        assertEquals(DataValueType.DOUBLE, UnionDataTable.resolvedColumnType(new IDataTable[]
+        {
+                numbers, empty
+        }, "QSSTRESN"));
+        UnionDataTable reversed = new UnionDataTable("QS", empty, numbers);
+        assertEquals(DataValueType.DOUBLE,
+                reversed.getMetaData().getColumn(columnOf(reversed, "QSSTRESN")).getType());
+        // all blank at column 0 on both sides: text
+        CountingTable blankNum = table("qs3", new DataTableColumnMeta[]
+        {
+                col("QSSTRESN", DataValueType.DOUBLE), col("USUBJID", DataValueType.STRING)
+        }, new Object[][]
+        {
+                {
+                        MissingValue.MIS, "qs3-0"
+                }
+        });
+        UnionDataTable allBlank = new UnionDataTable("QS", blankNum, empty);
+        assertEquals(DataValueType.STRING,
+                allBlank.getMetaData().getColumn(columnOf(allBlank, "QSSTRESN")).getType());
+        assertEquals(DataValueType.STRING, UnionDataTable.resolvedColumnType(new IDataTable[]
+        {
+                blankNum, empty
+        }, "QSSTRESN"));
+    }
 }
