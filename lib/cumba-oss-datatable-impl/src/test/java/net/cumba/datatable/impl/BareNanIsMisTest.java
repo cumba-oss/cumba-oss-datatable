@@ -234,6 +234,14 @@ class BareNanIsMisTest
         {
             return Double.NaN;
         }
+
+
+        /** What the interface default gave before it became abstract: the double, truncated. */
+        @Override
+        public long getValueAsLong(int aIndex)
+        {
+            return (long) getValueAsDouble(aIndex);
+        }
     }
 
     /**
