@@ -526,12 +526,12 @@ class DataBufferLongTest
         assertTrue(buf.canStore(2.0));
         assertTrue(buf.canStore(2.0f));
         assertTrue(buf.canStore(7L));
-        assertTrue(buf.canStore(Integer.valueOf(7)));
+        assertTrue(buf.canStore(7));
         assertFalse(buf.canStore(1.5), "a fraction has no long");
         assertFalse(buf.canStore(1.5f));
         assertFalse(buf.canStore(Double.NaN));
         assertFalse(buf.canStore(new BigDecimal("1.5")));
-        assertTrue(buf.canStore(new BigDecimal("2")));
+        assertTrue(buf.canStore(BigDecimal.valueOf(2)));
         assertFalse(buf.canStore("2"));
     }
 }
