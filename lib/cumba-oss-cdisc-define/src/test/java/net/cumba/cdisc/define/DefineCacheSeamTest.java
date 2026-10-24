@@ -38,12 +38,12 @@ class DefineCacheSeamTest
 
         private final Map<URI, Long> lastModified = new HashMap<>();
 
-        private final long nowMs = 5_000_000L;
+        private static final long NOW_MS = 5_000_000L;
 
         @Override
         protected long clock()
         {
-            return nowMs;
+            return NOW_MS;
         }
 
 

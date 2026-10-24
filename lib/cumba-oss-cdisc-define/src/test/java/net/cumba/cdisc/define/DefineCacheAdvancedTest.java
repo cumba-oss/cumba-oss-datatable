@@ -35,7 +35,7 @@ class DefineCacheAdvancedTest
      * and flaky under JIT / mocking-agent load.</li>
      * </ul>
      */
-    private static class StubbedLastModifiedCache extends DefineCache
+    private static final class StubbedLastModifiedCache extends DefineCache
     {
 
         private final Map<URI, Long> lastModifiedByUri = new HashMap<>();

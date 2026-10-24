@@ -35,7 +35,7 @@ import org.w3c.dom.NodeList;
  *         .writeTo(outputPath);
  * }</pre>
  */
-public class DefineXmlPruner
+public final class DefineXmlPruner
 {
 
     private static final String ODM_NS = "http://www.cdisc.org/ns/odm/v1.3";
