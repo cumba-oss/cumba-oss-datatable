@@ -120,8 +120,14 @@ public class FolderLibrary extends AbstractDataTableLibrary
 
     private boolean acceptFile(Path aPath)
     {
-        // Accept every entry that is not a directory and matches the file pattern; an entry whose
-        // type cannot be checked is refused
+        // Accept every entry that is not a directory and whose name matches the file pattern.
+        // Files.isDirectory follows links and answers false when the type cannot be read (a
+        // dangling or looping link, an entry removed since the listing, a folder without search
+        // permission), so such an entry is accepted by its name. The default provider throws
+        // nothing here; the catch only guards a provider that throws an unchecked exception.
+        // Not refused via readAttributes: that would turn every unreadable entry into a hidden
+        // member and a second system call per entry on the listing's hot path, for a case the
+        // provider's own open then reports anyway.
         try
         {
             if (Files.isDirectory(aPath))
