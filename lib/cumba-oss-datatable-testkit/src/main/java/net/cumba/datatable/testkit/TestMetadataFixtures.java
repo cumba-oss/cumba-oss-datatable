@@ -300,7 +300,7 @@ public final class TestMetadataFixtures
 
         private final String name;
 
-        private final DataValueType type = DataValueType.STRING;
+        private static final DataValueType TYPE = DataValueType.STRING;
 
         private @Nullable Boolean extensible;
 
@@ -352,7 +352,7 @@ public final class TestMetadataFixtures
 
         public ICodeList build()
         {
-            return new FixtureCodelist(name, type, extensible, List.copyOf(entries),
+            return new FixtureCodelist(name, TYPE, extensible, List.copyOf(entries),
                     Map.copyOf(meta));
         }
     }

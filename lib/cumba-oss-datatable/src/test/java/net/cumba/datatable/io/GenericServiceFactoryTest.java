@@ -64,7 +64,8 @@ class GenericServiceFactoryTest
     /**
      * A test subclass that exposes protected methods for testing.
      */
-    private static class TestableServiceFactory extends GenericServiceFactory<TestSupplier, Object>
+    private static final class TestableServiceFactory
+            extends GenericServiceFactory<TestSupplier, Object>
     {
 
         private int loadCount = 0;

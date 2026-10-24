@@ -3,8 +3,14 @@ package support;
 import net.cumba.datatable.IDataTableRow;
 import net.cumba.datatable.values.IDataValue;
 
-public class S
+public final class S
 {
+
+    private S()
+    {
+        // static helpers only
+    }
+
 
     @SuppressWarnings("unchecked")
     public static <T> T[] ar(T... aValues)

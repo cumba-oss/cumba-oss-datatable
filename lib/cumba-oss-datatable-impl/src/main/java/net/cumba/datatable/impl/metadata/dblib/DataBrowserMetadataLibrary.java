@@ -35,7 +35,7 @@ import org.jspecify.annotations.Nullable;
  * adapter exposes the metadata defined in a {@code .dblib} JSON file through the generic metadata
  * API.
  */
-public class DataBrowserMetadataLibrary implements IMetadataLibrary
+public final class DataBrowserMetadataLibrary implements IMetadataLibrary
 {
 
     private final DataBrowserLibraryBean bean;

@@ -45,11 +45,11 @@ public abstract class AbstractGenericProvider<V> implements IGenericProvider<V>
     private final @Nullable IGenericSupplier<? extends IGenericProvider<? extends V>> supplier;
 
     @Getter
-    @Setter(value = AccessLevel.PROTECTED)
+    @Setter(AccessLevel.PROTECTED)
     private String name;
 
     @Getter
-    @Setter(value = AccessLevel.PROTECTED)
+    @Setter(AccessLevel.PROTECTED)
     private String description;
 
     protected AbstractGenericProvider()

@@ -8,7 +8,7 @@ import net.cumba.datatable.help.CDT;
 /**
  * A helper class that can be used to provide useful exception messages.
  */
-public class ExMsgs
+public final class ExMsgs
 {
 
     private ExMsgs()

@@ -23,7 +23,7 @@ import org.jspecify.annotations.Nullable;
 public class FormatSpec
 {
 
-    private static final Pattern formatNamePattern = Pattern.compile(
+    private static final Pattern FORMAT_NAME_PATTERN = Pattern.compile(
             "(\\$?(([a-z_][a-z_0-9]*)?[a-z_])?)(\\d*)\\.(\\d*)",
             Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
 
@@ -41,7 +41,7 @@ public class FormatSpec
             aFullName = aFullName + ".";
         }
 
-        Matcher m = formatNamePattern.matcher(aFullName);
+        Matcher m = FORMAT_NAME_PATTERN.matcher(aFullName);
         if (!m.matches())
         {
             return null;

@@ -11,7 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.Modifier;
-import java.util.HashSet;
+import java.util.EnumSet;
 import java.util.Set;
 import net.cumba.datatable.values.MissingValue;
 import org.junit.jupiter.api.Test;
@@ -264,7 +264,7 @@ class CsvRecordTest
             sentinels[2 + c - 'A'] = "." + c;
         }
         CsvRecord rec = new CsvRecord(sentinels);
-        Set<MissingValue> seen = new HashSet<>();
+        Set<MissingValue> seen = EnumSet.noneOf(MissingValue.class);
         for (int i = 0; i < sentinels.length; i++)
         {
             assertTrue(CsvRecord.isMissingSentinel(sentinels[i]), sentinels[i]);

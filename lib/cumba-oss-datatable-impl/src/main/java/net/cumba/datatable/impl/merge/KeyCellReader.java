@@ -215,7 +215,7 @@ public interface KeyCellReader
     final class Union implements KeyCellReader
     {
 
-        private final UnionDataTable union;
+        private final UnionDataTable table;
 
         private final int column;
 
@@ -225,7 +225,7 @@ public interface KeyCellReader
 
         Union(UnionDataTable aUnion, int aColumn)
         {
-            union = aUnion;
+            table = aUnion;
             column = aColumn;
             perMember = new KeyCellReader[aUnion.memberCount()];
             viaUnion = slow(aUnion, aColumn);
@@ -235,8 +235,8 @@ public interface KeyCellReader
         @Override
         public Object read(long aRow)
         {
-            int m = union.memberOf(aRow); // throws exactly as getDataValue does for a bad row
-            int memberColumn = union.memberColumnOf(m, column);
+            int m = table.memberOf(aRow); // throws exactly as getDataValue does for a bad row
+            int memberColumn = table.memberColumnOf(m, column);
             if (memberColumn < 0)
             {
                 return viaUnion.read(aRow);
@@ -244,10 +244,10 @@ public interface KeyCellReader
             KeyCellReader r = perMember[m];
             if (r == null)
             {
-                r = of(union.member(m), memberColumn);
+                r = of(table.member(m), memberColumn);
                 perMember[m] = r;
             }
-            return r.read(aRow - union.memberRowStart(m));
+            return r.read(aRow - table.memberRowStart(m));
         }
 
 

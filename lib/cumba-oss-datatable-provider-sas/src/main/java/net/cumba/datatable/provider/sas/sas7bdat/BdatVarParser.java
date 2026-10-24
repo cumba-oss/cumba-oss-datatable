@@ -79,7 +79,6 @@ public class BdatVarParser
         {
         case NUMERIC -> parseDouble(aBuffer);
         case CHARACTER -> parseString(aBuffer);
-        default -> throw new IllegalStateException("Invalid type: " + type);
         };
     }
 

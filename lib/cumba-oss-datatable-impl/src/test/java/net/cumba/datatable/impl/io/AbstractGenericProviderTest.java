@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test;
 class AbstractGenericProviderTest
 {
 
-    private static class TestProvider extends AbstractGenericProvider<String>
+    private static final class TestProvider extends AbstractGenericProvider<String>
     {
 
         @Override

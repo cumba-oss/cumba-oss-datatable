@@ -17,7 +17,7 @@ class GenericProviderFactoryTest
 
     // ==================== Test Stubs ====================
 
-    static class TestProvider implements IGenericProvider<String>
+    static final class TestProvider implements IGenericProvider<String>
     {
 
         private final List<FileInfo> fileInfos;
@@ -102,7 +102,7 @@ class GenericProviderFactoryTest
     /**
      * Testable subclass that allows injecting suppliers directly instead of loading via SPI.
      */
-    private static class TestableProviderFactory
+    private static final class TestableProviderFactory
             extends GenericProviderFactory<TestSupplier, TestProvider, String>
     {
 

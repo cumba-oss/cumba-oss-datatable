@@ -20,7 +20,7 @@ class AbstractProviderSupplierTest
 
     // ==================== Test implementation ====================
 
-    private static class TestProviderSupplier extends AbstractProviderSupplier
+    private static final class TestProviderSupplier extends AbstractProviderSupplier
     {
 
         private TestProviderSupplier(List<FileInfo> aSupportedFiles)

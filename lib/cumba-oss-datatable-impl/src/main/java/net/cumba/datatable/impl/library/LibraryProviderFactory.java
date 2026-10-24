@@ -17,7 +17,7 @@ import net.cumba.datatable.library.ILibrarySupplier;
 import org.jspecify.annotations.Nullable;
 
 @CustomLog
-public class LibraryProviderFactory
+public final class LibraryProviderFactory
         extends GenericProviderFactory<ILibrarySupplier, ILibraryProvider, IDataTableLibrary>
 {
 
