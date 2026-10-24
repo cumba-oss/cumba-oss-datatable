@@ -118,7 +118,12 @@ public abstract class AbstractTableDataParser<T>
      */
     private long rowCount = 0;
 
-    @SuppressWarnings("this-escape")
+    // createCachedColumns stays overridable like the cumba-datatable twin, where it is a test seam;
+    // an override must not read subclass state.
+    @SuppressWarnings(
+    {
+            "this-escape", "PMD.ConstructorCallsOverridableMethod"
+    })
     protected AbstractTableDataParser(@NonNull IDataTableProvider aProvider,
             @NonNull DataTableMeta aMeta)
     {

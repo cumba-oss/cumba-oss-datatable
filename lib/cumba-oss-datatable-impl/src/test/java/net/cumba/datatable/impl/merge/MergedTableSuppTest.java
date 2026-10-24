@@ -680,6 +680,8 @@ class MergedTableSuppTest
 
 
     @Test
+    // GC is the subject: the test proves the parse index becomes weakly unreachable.
+    @SuppressWarnings("PMD.DoNotCallGarbageCollectionExplicitly")
     void theParseStructureIsReleasedOnceTheRowMapsAreBuilt()
     {
         IDataTable ae = ae();

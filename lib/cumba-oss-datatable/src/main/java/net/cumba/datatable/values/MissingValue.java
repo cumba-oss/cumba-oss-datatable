@@ -25,6 +25,9 @@ public enum MissingValue
     /**
      * The Python None value for objects.
      */
+    // Named after the Python value it mirrors, and referenced by that name outside this repo
+    // (cumba-datatable-exporters).
+    @SuppressWarnings("PMD.FieldNamingConventions")
     None(20, "None", "Python None"),
 
     /**

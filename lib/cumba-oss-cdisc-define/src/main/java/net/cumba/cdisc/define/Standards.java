@@ -19,6 +19,9 @@ import lombok.extern.jackson.Jacksonized;
 public class Standards
 {
 
+    // The field name is the Lombok API (Standards.builder().standards(...), getStandards()) used
+    // across the stack.
+    @SuppressWarnings("PMD.AvoidFieldNameMatchingTypeName")
     @JacksonXmlProperty(localName = "Standard")
     @JacksonXmlElementWrapper(useWrapping = false)
     List<Standard> standards;
