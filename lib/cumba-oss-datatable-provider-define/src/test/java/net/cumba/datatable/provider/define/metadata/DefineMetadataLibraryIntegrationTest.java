@@ -288,6 +288,24 @@ class DefineMetadataLibraryIntegrationTest
     }
 
 
+    /**
+     * The base IG is the one whose name carries no hyphen at all: a name that starts with one is
+     * hyphenated too, so an unhyphenated IG listed after it still wins.
+     */
+    @Test
+    void standard_aLeadingHyphenStillMarksASupplement()
+    {
+        Standards stds = Standards.builder()
+                .standards(List.of(ig("STD.1", "-DART", "1.1"), ig("STD.2", "SENDIG", "3.1")))
+                .build();
+        MetaDataVersion mdv = MetaDataVersion.builder().oid("M.1").name("V1").defineVersion("2.1.0")
+                .standards(stds).build();
+
+        assertEquals(Optional.of("SENDIG"),
+                buildLibrary(mdv, null).getMetaValue(IMetadataLibrary.META_KEY_STANDARD_NAME));
+    }
+
+
     /** Only hyphenated IGs listed: the first in document order is reported. */
     @Test
     void standard_onlyHyphenatedIgs_theFirstIsReported()
