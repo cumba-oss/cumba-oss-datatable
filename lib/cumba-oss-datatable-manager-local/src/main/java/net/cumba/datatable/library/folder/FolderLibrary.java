@@ -120,7 +120,8 @@ public class FolderLibrary extends AbstractDataTableLibrary
 
     private boolean acceptFile(Path aPath)
     {
-        // Only accept regular files (not directories), matching the file pattern
+        // Accept every entry that is not a directory and matches the file pattern; an entry whose
+        // type cannot be checked is refused
         try
         {
             if (Files.isDirectory(aPath))
