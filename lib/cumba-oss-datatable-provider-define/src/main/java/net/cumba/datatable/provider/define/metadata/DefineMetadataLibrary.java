@@ -50,7 +50,7 @@ import org.jspecify.annotations.Nullable;
  * An {@link IMetadataLibrary} implementation that wraps a {@link DefineSupport} instance. This
  * adapter translates Define-XML metadata (ODM model) into the generic metadata API.
  */
-public class DefineMetadataLibrary implements IMetadataLibrary
+public final class DefineMetadataLibrary implements IMetadataLibrary
 {
 
     private final DefineSupport define;

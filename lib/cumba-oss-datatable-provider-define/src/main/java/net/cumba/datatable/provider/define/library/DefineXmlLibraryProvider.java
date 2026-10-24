@@ -175,15 +175,15 @@ public class DefineXmlLibraryProvider extends AbstractLibraryProvider
                 .map(Object::toString).orElse(null);
         String stdVersion = aMetadata.getMetaValue("StandardVersion")//
                 .map(Object::toString).orElse(null);
-        if (!CDT.isBlankOrNull(stdName))
+        if (CDT.isBlankOrNull(stdName))
         {
-            libraryName = libraryName + " - " + stdName;
-            if (!CDT.isBlankOrNull(stdVersion))
-            {
-                libraryName = libraryName + " " + stdVersion;
-            }
+            return libraryName;
         }
-        return libraryName;
+        if (CDT.isBlankOrNull(stdVersion))
+        {
+            return libraryName + " - " + stdName;
+        }
+        return libraryName + " - " + stdName + " " + stdVersion;
     }
 
 
