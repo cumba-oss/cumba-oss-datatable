@@ -697,7 +697,7 @@ class LocalCacheSupport
 
     @Getter
     @Builder
-    private static class DataTableCacheEntry
+    private static final class DataTableCacheEntry
     {
 
         private final URI uri;
@@ -725,7 +725,7 @@ class LocalCacheSupport
 
     @Getter
     @Builder
-    private static class DataTableCacheEntryWeak
+    private static final class DataTableCacheEntryWeak
     {
 
         private final URI uri;
@@ -765,7 +765,7 @@ class LocalCacheSupport
 
     @Getter
     @Builder(toBuilder = true)
-    private static class LibraryCacheEntry
+    private static final class LibraryCacheEntry
     {
 
         private final URI uri;
@@ -791,7 +791,7 @@ class LocalCacheSupport
 
     @Getter
     @Builder
-    private static class LibraryCacheEntryWeak
+    private static final class LibraryCacheEntryWeak
     {
 
         private final URI uri;
