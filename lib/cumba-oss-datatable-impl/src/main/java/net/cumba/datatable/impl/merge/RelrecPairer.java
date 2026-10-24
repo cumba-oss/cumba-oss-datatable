@@ -62,7 +62,14 @@ import org.jspecify.annotations.Nullable;
  * empties the record: under {@code inner} it keeps one row with that domain not supplied (T2 review
  * L3).</li>
  * <li><b>Dataset-level link</b>: equi-join on {@code (STUDYID, USUBJID, IDVAR-cell)} (a link whose
- * row names a subject takes the full scan, filtered to it).</li>
+ * row names a subject takes the full scan, filtered to it). <b>A blank link value never pairs</b>
+ * ({@code PLAN-corej-engine-followups-0e} EF2 (a), owner 2026-10-23; the register row <i>"A RELREC
+ * dataset-level link never pairs a blank link value"</i>): SDTMIG 3.4 §8.3 relates the records that
+ * have the same value of {@code IDVAR} within {@code USUBJID}, so a record whose link variable is
+ * {@code ""} (or missing) takes part in no relationship — on the indexed path, the scan path and
+ * the addressing pass alike ({@link #linksNothing}). It stays in the merged view, unmatched and not
+ * {@link Pairing#addressed()} ({@code JKM R4}: no row is removed). Record-level links are
+ * untouched: their value is the RELREC row's {@code IDVARVAL}, never blank by construction.</li>
  * <li><b>{@code STUDYID} is part of the link identity</b> ({@code PLAN-relrec-studyid-link}):
  * {@code keyCell(primary.STUDYID) == keyCell(related.STUDYID)} on every path, and when the RELREC
  * row names a study both rows are in <i>that</i> study. A blank RELREC {@code STUDYID} names no
@@ -230,8 +237,9 @@ final class RelrecPairer
      * Marks the primary rows one link addresses — on the primary side alone, so the answer does not
      * depend on the related domain being supplied or its record existing: a record-level link
      * addresses the records with {@code IDVAR == IDVARVAL} in the link's subject (and study, when
-     * named); a dataset-level link every record carrying a value in its {@code IDVAR} column (in
-     * the study, when named). The same filters as the join's own primary side.
+     * named); a dataset-level link every record carrying a <b>non-blank</b> value in its
+     * {@code IDVAR} column (in the study, when named; EF2 — a blank link value addresses nothing).
+     * The same filters as the join's own primary side.
      */
     private static void addressPrimary(Link aLink, IDataTable aPrimary, TableIndex aPrimaryIndex,
             BitSet aAddressed)
@@ -294,14 +302,36 @@ final class RelrecPairer
             int end = pIndex.studyKeyEnd(study);
             for (int pos = pIndex.studyKeyStart(study); pos < end; pos++)
             {
-                markRows(pIndex, pIndex.studyKeyId(pos), aAddressed);
+                int id = pIndex.studyKeyId(pos);
+                if (!linksNothing(pIndex.key(id)))
+                {
+                    markRows(pIndex, id, aAddressed);
+                }
             }
             return;
         }
         for (int id = 0; id < pIndex.keyCount(); id++)
         {
-            markRows(pIndex, id, aAddressed);
+            if (!linksNothing(pIndex.key(id)))
+            {
+                markRows(pIndex, id, aAddressed);
+            }
         }
+    }
+
+
+    /**
+     * EF2: whether a dataset-level key carries a blank link value — such a key takes part in no
+     * relationship, so it is neither probed on the other side nor addressed. The index keeps the
+     * blank-valued rows (one index serves both link shapes), the dataset-level readers skip them.
+     *
+     * @param aKey
+     *            an index key of a dataset-level link
+     * @return {@code true} when its link value is blank
+     */
+    private static boolean linksNothing(RelrecKey aKey)
+    {
+        return aKey.value().isEmpty();
     }
 
 
@@ -542,8 +572,9 @@ final class RelrecPairer
     /**
      * Dataset-level link (either IDVARVAL blank): equi-join on
      * {@code (STUDYID, USUBJID, normKey(IDVAR-cell))} — every primary key in the RELREC row's study
-     * when a study is named, every primary key otherwise. A (rare) subject-scoped dataset-level
-     * link takes the full scan.
+     * when a study is named, every primary key otherwise, a key with a blank link value excepted
+     * (EF2, {@link #linksNothing}: it is never probed, so two blank-linked records never meet). A
+     * (rare) subject-scoped dataset-level link takes the full scan.
      */
     @SuppressWarnings("checkstyle:ParameterNumber")
     private static void joinDatasetLevel(Link aLink, int aOrdinal, IDataTable aPrimary,
@@ -569,15 +600,21 @@ final class RelrecPairer
             for (int pos = pIndex.studyKeyStart(study); pos < end; pos++)
             {
                 int id = pIndex.studyKeyId(pos);
-                emitCross(pIndex, id, tIndex, tIndex.find(pIndex.key(id)), aOrdinal, aLink, aOut,
-                        aSeen);
+                if (!linksNothing(pIndex.key(id)))
+                {
+                    emitCross(pIndex, id, tIndex, tIndex.find(pIndex.key(id)), aOrdinal, aLink,
+                            aOut, aSeen);
+                }
             }
             return;
         }
         for (int id = 0; id < pIndex.keyCount(); id++)
         {
-            emitCross(pIndex, id, tIndex, tIndex.find(pIndex.key(id)), aOrdinal, aLink, aOut,
-                    aSeen);
+            if (!linksNothing(pIndex.key(id)))
+            {
+                emitCross(pIndex, id, tIndex, tIndex.find(pIndex.key(id)), aOrdinal, aLink, aOut,
+                        aSeen);
+            }
         }
     }
 
@@ -673,11 +710,12 @@ final class RelrecPairer
      * One scanned row's key, or {@code null} when the row does not take part: classified on the RAW
      * RELREC values, then filtered on the key identities. A record-level link keys on
      * {@code (STUDYID, subject)} alone — its value is the {@code IDVAR == IDVARVAL} filter — and a
-     * dataset-level link on {@code (STUDYID, subject, normalize(IDVAR-cell))}. ⚠ The identity is
-     * the link's SIDE for this table: in SDTM both sides share the relationship's subject but may
-     * name more identifiers (a device record of a subject), under SEND the sides may name different
-     * subjects or pools (OD-3). {@code aSubjIdx} holds the identity's columns, or {@code USUBJID}
-     * alone when the identity is empty.
+     * dataset-level link on {@code (STUDYID, subject, normalize(IDVAR-cell))}, where a blank cell
+     * forms no key (EF2: the record takes part in no relationship). ⚠ The identity is the link's
+     * SIDE for this table: in SDTM both sides share the relationship's subject but may name more
+     * identifiers (a device record of a subject), under SEND the sides may name different subjects
+     * or pools (OD-3). {@code aSubjIdx} holds the identity's columns, or {@code USUBJID} alone when
+     * the identity is empty.
      */
     @SuppressWarnings("checkstyle:ParameterNumber")
     private static @Nullable RelrecKey scanKey(Link aLink, IDataTable aTable, int aStudyIdx,
@@ -690,7 +728,7 @@ final class RelrecPairer
             return null;
         }
         String idvNorm = Objects.requireNonNull(JoinToken.normalize(idv, aNumeric));
-        if (aLink.recordLevel() && !idvNorm.equals(aIdvarFilter))
+        if (aLink.recordLevel() ? !idvNorm.equals(aIdvarFilter) : idvNorm.isEmpty())
         {
             return null;
         }

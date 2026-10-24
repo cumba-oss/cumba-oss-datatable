@@ -403,7 +403,10 @@ final class MergeBuilder
      * issue — and the {@code RELREC._matched_} flag: "the record has a relationship" (P-14), i.e.
      * some RELREC row addresses it, whether or not the partner is supplied (T2 review L3). An issue
      * whose domain has no part is still published (M2: the browser's setting used to drop it with
-     * the part).
+     * the part). The flag is published whenever the request wants flags — also with no related part
+     * at all (no related domain resolved, or nothing paired): "not addressed" is a value, never an
+     * absent column (DL9 / DL-Q3 (a), {@code PLAN-corej-engine-followups-0e}; the never-null
+     * doctrine), and a record a link addresses is matched although its partner is unsupplied.
      */
     @SuppressWarnings("checkstyle:ParameterNumber")
     private void addRelrecParts(List<IDataTable> aTables, List<MergedPart> aParts,
@@ -436,7 +439,7 @@ final class MergeBuilder
             issues.add(new MergeIssue(MergeKind.RELREC, relrecName, di.rdomain(), di.message(),
                     di.relrecRows()));
         }
-        if (request.isMatchedFlags() && nRelrec > 0)
+        if (request.isMatchedFlags())
         {
             IDataBufferNumeric any = DataBufferFactory.get().createForRange(-1, 0);
             any.setExpectedSize(aSize);

@@ -874,4 +874,123 @@ class MergedTableRelrecTest
                 over.issues().get(0).message());
         assertEquals(21, over.issues().get(0).sourceRows().size());
     }
+
+    // ---- EF2: a dataset-level link never pairs a blank link value
+    // (PLAN-corej-engine-followups-0e) ----
+
+
+    /** AE and FA with one populated link value each and two records per table without one. */
+    private static IDataTable aeWithBlankLinks()
+    {
+        return table("AE", "STUDYID,DOMAIN,USUBJID,AESEQ:N,AELNKID,AETERM",
+                "S1,AE,01-001,1,L1,HEADACHE", "S1,AE,01-001,2,,NAUSEA", "S1,AE,01-002,1,,RASH");
+    }
+
+
+    private static IDataTable faWithBlankLinks()
+    {
+        return table("FA", "STUDYID,DOMAIN,USUBJID,FASEQ:N,FALNKGRP,FAOBJ", "S1,FA,01-001,1,L1,SEV",
+                "S1,FA,01-001,2,,REL", "S1,FA,01-002,1,,SEV");
+    }
+
+
+    /**
+     * {@code PLAN-corej-engine-followups-0e} EF2 (a) (owner 2026-10-23; the register row <i>"A
+     * RELREC dataset-level link never pairs a blank link value"</i>): SDTMIG 3.4 §8.3 relates the
+     * records that have the same value of {@code IDVAR} within {@code USUBJID} — a record whose
+     * link variable is blank takes part in no relationship. The <b>indexed</b> path (a blank RELREC
+     * {@code USUBJID}): the AE records without an {@code AELNKID} pair with nothing — not with the
+     * FA records that are blank too — are not addressed ({@code RELREC._matched_} false, P-14), and
+     * stay in the view unmatched: no row is removed ({@code JKM R4} holds).
+     */
+    @Test
+    void ef2_indexedDatasetLevelLink_aBlankLinkValuePairsNothingAndIsNotAddressed()
+    {
+        MergedTable t = leftWithFlags(aeWithBlankLinks(),
+                relrec("S1,AE,,AELNKID,,R1", "S1,FA,,FALNKGRP,,R1"), faWithBlankLinks());
+        assertEquals(List.of("1", "2", "1"), column(t, "AESEQ"), "left: every record stays");
+        assertEquals(List.of("SEV", UNSUPPLIED, UNSUPPLIED), column(t, "FA.FAOBJ"),
+                "L1 pairs L1; a blank link value pairs nothing, not even another blank");
+        assertEquals(List.of("true", "false", "false"), column(t, "RELREC._matched_"),
+                "a record without a link value is not addressed");
+        assertEquals(List.of("true", "false", "false"), column(t, "FA._matched_"));
+        assertTrue(t.issues().isEmpty());
+        // the same link naming no study takes the all-keys arm of the indexed path
+        MergedTable anyStudy = leftWithFlags(aeWithBlankLinks(),
+                relrec(",AE,,AELNKID,,R1", ",FA,,FALNKGRP,,R1"), faWithBlankLinks());
+        assertEquals(List.of("SEV", UNSUPPLIED, UNSUPPLIED), column(anyStudy, "FA.FAOBJ"));
+        assertEquals(List.of("true", "false", "false"), column(anyStudy, "RELREC._matched_"));
+    }
+
+
+    /**
+     * The <b>scan</b> path: a subject-scoped dataset-level link (RELREC {@code USUBJID} populated,
+     * {@code IDVARVAL} blank) takes {@code joinByScan}, and {@code addressPrimary} its scan arm — a
+     * blank link value forms no key there either, on either side.
+     */
+    @Test
+    void ef2_scannedDatasetLevelLink_aBlankLinkValuePairsNothingAndIsNotAddressed()
+    {
+        MergedTable t = leftWithFlags(aeWithBlankLinks(),
+                relrec("S1,AE,01-001,AELNKID,,R1", "S1,FA,01-001,FALNKGRP,,R1"),
+                faWithBlankLinks());
+        assertEquals(List.of("SEV", UNSUPPLIED, UNSUPPLIED), column(t, "FA.FAOBJ"),
+                "L1 pairs L1 within the subject; the blank link value of 01-001 pairs nothing");
+        assertEquals(List.of("true", "false", "false"), column(t, "RELREC._matched_"));
+        assertTrue(t.issues().isEmpty());
+    }
+
+
+    /**
+     * The control: a record-level link (both {@code IDVARVAL}s populated) is untouched — it pairs
+     * the two records its values name whatever their link columns hold ({@code JKM R4} / {@code R5}
+     * stand for record-level RELREC), and a record-level link is what makes the blank-linked AE
+     * record addressed.
+     */
+    @Test
+    void ef2_recordLevelLinksAreUnchanged()
+    {
+        MergedTable t = leftWithFlags(aeWithBlankLinks(),
+                relrec("S1,AE,01-001,AESEQ,2,R1", "S1,FA,01-001,FASEQ,2,R1"), faWithBlankLinks());
+        assertEquals(List.of(UNSUPPLIED, "REL", UNSUPPLIED), column(t, "FA.FAOBJ"),
+                "AE seq 2 (blank AELNKID) is related to FA seq 2 by the record-level link");
+        assertEquals(List.of("false", "true", "false"), column(t, "RELREC._matched_"));
+    }
+
+    // ---- DL9 / DL-Q3: the RELREC flag when no related domain resolves ----
+
+
+    /**
+     * DL9 / DL-Q3 (a) ({@code PLAN-bugfix-datatable-formats-leftovers}, handed to
+     * {@code PLAN-corej-engine-followups-0e}; by the never-null doctrine): the
+     * {@code RELREC._matched_} flag is published whenever flags are requested — "not addressed" is
+     * a value, never an absent column — also when <b>no</b> related domain resolves, where the
+     * builder used to publish nothing. Its per-row value stays P-14's (T2 review L3): a record a
+     * RELREC row addresses is matched although its partner domain is unsupplied; a record no row
+     * addresses is {@code false} — so with no addressed record every row is {@code false}.
+     */
+    @Test
+    void dl9_theRelrecFlagIsPublishedWhenNoRelatedDomainResolves()
+    {
+        IDataTable rr = relrec("S1,AE,01-001,AESEQ,1,R1", "S1,XX,01-001,XXSEQ,1,R1");
+        MergedTable t = MergedTables
+                .build(request(ae(), rr).relrec(left()).matchedFlags(true).build());
+        assertEquals(List.of(new UnresolvedDataset(MergeKind.RELREC, "XX")),
+                t.unresolvedDatasets());
+        assertTrue(t.getMetaData().getColumnIndex("RELREC._matched_") >= 0,
+                "the flag column exists although no related domain resolved: " + columnNames(t));
+        assertEquals(List.of("true", "false"), column(t, "RELREC._matched_"),
+                "AE seq 1 is addressed by the link to the unsupplied XX (P-14), seq 2 by none");
+        assertEquals(MergeKind.RELREC,
+                t.partOf(t.getMetaData().getColumnIndex("RELREC._matched_")).kind());
+        // no record addressed at all (the link names a sequence AE does not carry): every row
+        // FALSE, the column still there
+        IDataTable none = relrec("S1,AE,01-001,AESEQ,9,R1", "S1,XX,01-001,XXSEQ,1,R1");
+        MergedTable n = MergedTables
+                .build(request(ae(), none).relrec(left()).matchedFlags(true).build());
+        assertEquals(List.of("false", "false"), column(n, "RELREC._matched_"));
+        // flags not requested: nothing is published, as before
+        MergedTable plain = MergedTables.build(request(ae(), none).relrec(left()).build());
+        assertTrue(plain.getMetaData().getColumnIndex("RELREC._matched_") < 0);
+    }
 }
