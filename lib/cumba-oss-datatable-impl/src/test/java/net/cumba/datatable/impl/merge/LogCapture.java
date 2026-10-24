@@ -68,6 +68,14 @@ public final class LogCapture implements AutoCloseable
     }
 
 
+    /**
+     * Start capturing the records of the logger named after the given class: its level is set to
+     * {@code ALL} and a capturing handler is added until {@link #close()}.
+     *
+     * @param aClass
+     *            the class whose logger to capture
+     * @return the running capture; the caller closes it
+     */
     public static LogCapture of(Class<?> aClass)
     {
         return new LogCapture(aClass.getName());
@@ -98,6 +106,7 @@ public final class LogCapture implements AutoCloseable
     }
 
 
+    /** Number of captured records whose (parameter-substituted) message contains the given text. */
     public long countMessagesContaining(String aText)
     {
         return records().stream().filter(r -> formatted(r).contains(aText)).count();

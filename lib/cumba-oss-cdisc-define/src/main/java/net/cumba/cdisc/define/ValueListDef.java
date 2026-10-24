@@ -8,7 +8,11 @@ import lombok.Builder;
 import lombok.Value;
 import lombok.extern.jackson.Jacksonized;
 
-// ValueListDef
+/**
+ * The Define-XML {@code def:ValueListDef} element: the value-level metadata of a variable, as
+ * {@link ItemRef}s that each apply under their where clauses, referred to by its {@code OID} from a
+ * {@link ValueListRef}.
+ */
 @Value
 @Builder
 @Jacksonized

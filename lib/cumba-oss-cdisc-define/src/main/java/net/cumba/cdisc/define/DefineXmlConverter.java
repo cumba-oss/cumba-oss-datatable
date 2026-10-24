@@ -169,6 +169,20 @@ public final class DefineXmlConverter
     // ========== Factories ==========
 
 
+    /**
+     * Creates a converter for the Define-XML document in the given file, as {@link #forFile(File)}
+     * does.
+     *
+     * @param path
+     *            the define.xml file to read.
+     * @return a converter holding the parsed document, with no target version set yet.
+     * @throws IOException
+     *             when the input cannot be read.
+     * @throws SAXException
+     *             when the input is not well-formed XML or declares a DOCTYPE.
+     * @throws ParserConfigurationException
+     *             when the secure DOM parser cannot be configured.
+     */
     public static DefineXmlConverter forFile(Path path)
         throws IOException, SAXException, ParserConfigurationException
     {
@@ -176,6 +190,20 @@ public final class DefineXmlConverter
     }
 
 
+    /**
+     * Creates a converter for the Define-XML document in the given file. The file is read
+     * completely into a DOM and closed before this method returns; it is never written to.
+     *
+     * @param file
+     *            the define.xml file to read.
+     * @return a converter holding the parsed document, with no target version set yet.
+     * @throws IOException
+     *             when the input cannot be read.
+     * @throws SAXException
+     *             when the input is not well-formed XML or declares a DOCTYPE.
+     * @throws ParserConfigurationException
+     *             when the secure DOM parser cannot be configured.
+     */
     public static DefineXmlConverter forFile(File file)
         throws IOException, SAXException, ParserConfigurationException
     {
@@ -186,6 +214,21 @@ public final class DefineXmlConverter
     }
 
 
+    /**
+     * Creates a converter for the Define-XML document read from the given stream. The stream is
+     * read into a namespace-aware DOM with DOCTYPE declarations and external entities disabled; the
+     * caller keeps ownership of the stream and closes it.
+     *
+     * @param is
+     *            the stream holding the define.xml content.
+     * @return a converter holding the parsed document, with no target version set yet.
+     * @throws IOException
+     *             when the input cannot be read.
+     * @throws SAXException
+     *             when the input is not well-formed XML or declares a DOCTYPE.
+     * @throws ParserConfigurationException
+     *             when the secure DOM parser cannot be configured.
+     */
     public static DefineXmlConverter forInputStream(InputStream is)
         throws IOException, SAXException, ParserConfigurationException
     {
@@ -414,12 +457,36 @@ public final class DefineXmlConverter
     // ========== Output ==========
 
 
+    /**
+     * Writes the held document to the given file, as {@link #writeTo(File)} does.
+     *
+     * @param path
+     *            the file to write; an existing file is overwritten.
+     * @return this converter.
+     * @throws IOException
+     *             when the file cannot be opened or written.
+     * @throws TransformerException
+     *             when the document cannot be serialised.
+     */
     public DefineXmlConverter writeTo(Path path) throws IOException, TransformerException
     {
         return writeTo(path.toFile());
     }
 
 
+    /**
+     * Writes the held document to the given file as indented UTF-8 XML with an XML declaration. The
+     * document is written as it stands, whether or not {@link #convert()} has run. Writing first
+     * removes whitespace-only text nodes from the held document, so the document is modified.
+     *
+     * @param file
+     *            the file to write; an existing file is overwritten.
+     * @return this converter.
+     * @throws IOException
+     *             when the file cannot be opened or written.
+     * @throws TransformerException
+     *             when the document cannot be serialised.
+     */
     public DefineXmlConverter writeTo(File file) throws IOException, TransformerException
     {
         try (FileOutputStream fos = new FileOutputStream(file))
@@ -429,6 +496,18 @@ public final class DefineXmlConverter
     }
 
 
+    /**
+     * Writes the held document to the given stream as indented UTF-8 XML with an XML declaration.
+     * The document is written as it stands, whether or not {@link #convert()} has run. Writing
+     * first removes whitespace-only text nodes from the held document, so the document is modified.
+     * The stream is not closed.
+     *
+     * @param os
+     *            the stream to write to; the caller keeps ownership of it.
+     * @return this converter.
+     * @throws TransformerException
+     *             when the document cannot be serialised or the stream cannot be written.
+     */
     public DefineXmlConverter writeTo(OutputStream os) throws TransformerException
     {
         DefineDomIo.write(doc, os);
@@ -436,6 +515,14 @@ public final class DefineXmlConverter
     }
 
 
+    /**
+     * Returns the held document serialised as {@link #writeTo(OutputStream)} writes it. Writing
+     * first removes whitespace-only text nodes from the held document, so the document is modified.
+     *
+     * @return the UTF-8 encoded XML of the document.
+     * @throws TransformerException
+     *             when the document cannot be serialised.
+     */
     public byte[] toByteArray() throws TransformerException
     {
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
@@ -446,6 +533,13 @@ public final class DefineXmlConverter
     // ========== Diagnostics ==========
 
 
+    /**
+     * Returns the DOM this converter works on. It is the live document, not a copy:
+     * {@link #convert()} changes it in place, and changes made by the caller are seen by later
+     * conversion and output calls.
+     *
+     * @return the held document, never {@code null}.
+     */
     public Document getDocument()
     {
         return doc;

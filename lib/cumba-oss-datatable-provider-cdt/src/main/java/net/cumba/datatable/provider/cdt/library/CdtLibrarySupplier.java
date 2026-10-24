@@ -21,6 +21,10 @@ public class CdtLibrarySupplier extends AbstractLibrarySupplier
 
     public static final List<FileInfo> FIS = List.of(CdtProviderSupplier.FI_CDT);
 
+    /**
+     * Creates the supplier for {@link #FIS}; instantiated by the {@link java.util.ServiceLoader}
+     * through its {@code META-INF/services} registration.
+     */
     public CdtLibrarySupplier()
     {
         super(FIS);

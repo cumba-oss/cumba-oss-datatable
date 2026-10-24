@@ -10,7 +10,10 @@ import lombok.Builder;
 import lombok.Value;
 import lombok.extern.jackson.Jacksonized;
 
-// CodeListItem
+/**
+ * The ODM {@code CodeListItem} of a CodeList: one coded value with its Decode, rank, order number
+ * and extended-value flag.
+ */
 @Value
 @Builder(toBuilder = true)
 @Jacksonized

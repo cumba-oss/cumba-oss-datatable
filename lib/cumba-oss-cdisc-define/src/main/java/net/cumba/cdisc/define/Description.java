@@ -9,7 +9,12 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
-// Description
+/**
+ * The ODM {@code Description} element shared by the described elements ({@link IDescribedElement}).
+ * Its text is normally carried by {@link TranslatedText} children; text written directly in the
+ * element, and its {@code lang} attribute, are bound as well. Each part is {@code null} when absent
+ * from the source.
+ */
 @Data
 @NoArgsConstructor
 @JsonIgnoreProperties(ignoreUnknown = true)

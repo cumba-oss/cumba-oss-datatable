@@ -73,6 +73,16 @@ public final class RuntimeDictionaryProvider
 
     private final Map<String, Unavailability> unavailable;
 
+    /**
+     * A provider with no per-type diagnoses: every type absent from {@code byType} reads as not
+     * installed ({@link #notInstalledDetail()}).
+     *
+     * @param byType
+     *            the loaded dictionaries, keyed by type (case-insensitive)
+     * @throws IllegalArgumentException
+     *             when a dictionary does not serve the {@link ValueMapDictionary.Profile#ENGINE
+     *             ENGINE} profile
+     */
     public RuntimeDictionaryProvider(Map<String, ValueMapDictionary> byType)
     {
         this(byType, Map.of());

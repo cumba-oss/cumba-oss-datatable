@@ -6,7 +6,12 @@ import lombok.Builder;
 import lombok.Value;
 import lombok.extern.jackson.Jacksonized;
 
-// PDFPageRef
+/**
+ * The Define-XML {@code def:PDFPageRef} element of a {@link DocumentRef}: the pages of the
+ * referenced document, given as a list ({@code PageRefs}) or a range ({@code FirstPage}, {@code
+ * LastPage}), with the reference {@code Type} and an optional {@code Title}. An attribute absent
+ * from the source is {@code null}.
+ */
 @Value
 @Builder
 @Jacksonized

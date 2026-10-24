@@ -4,6 +4,10 @@ import java.util.Comparator;
 
 import net.cumba.datatable.library.ILibraryMember;
 
+/**
+ * Orders library members by name, ignoring case; a {@code null} member or a member without a name
+ * sorts last.
+ */
 public class LibraryMemberComparator implements Comparator<ILibraryMember>
 {
 

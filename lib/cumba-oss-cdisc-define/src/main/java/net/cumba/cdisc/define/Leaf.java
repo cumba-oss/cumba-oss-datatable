@@ -6,7 +6,11 @@ import lombok.Builder;
 import lombok.Value;
 import lombok.extern.jackson.Jacksonized;
 
-// Leaf (for PDF documents)
+/**
+ * The Define-XML {@code def:leaf} element: an external document (typically a PDF) identified by its
+ * {@code ID}, which {@link DocumentRef} refers to, with its location ({@code href}) and
+ * {@link Title}.
+ */
 @Value
 @Builder
 @Jacksonized

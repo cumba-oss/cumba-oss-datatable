@@ -8,7 +8,11 @@ import lombok.Builder;
 import lombok.Value;
 import lombok.extern.jackson.Jacksonized;
 
-// WhereClauseDef
+/**
+ * The Define-XML {@code def:WhereClauseDef} element: the condition under which value-level metadata
+ * applies, given as its {@link RangeCheck}s, referred to by its {@code OID} from a
+ * {@link WhereClauseRef}.
+ */
 @Value
 @Builder
 @Jacksonized

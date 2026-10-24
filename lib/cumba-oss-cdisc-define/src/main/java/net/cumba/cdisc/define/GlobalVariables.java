@@ -6,7 +6,10 @@ import lombok.Builder;
 import lombok.Value;
 import lombok.extern.jackson.Jacksonized;
 
-// GlobalVariables
+/**
+ * The ODM {@code GlobalVariables} element of a {@link Study}: the study name, study description and
+ * protocol name, each {@code null} when absent from the source.
+ */
 @Value
 @Builder
 @Jacksonized

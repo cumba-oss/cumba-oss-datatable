@@ -29,6 +29,10 @@ public class BdatProviderSupplier extends AbstractProviderSupplier
      */
     public static final List<FileInfo> FIS = List.of(FI_BDAT);
 
+    /**
+     * Creates the supplier for {@link #FIS}; instantiated by the {@link java.util.ServiceLoader}
+     * through its {@code META-INF/services} registration.
+     */
     public BdatProviderSupplier()
     {
         super(FIS);

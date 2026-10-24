@@ -299,6 +299,16 @@ public class DefineCache
     public interface IDefineLoader
     {
 
+        /**
+         * Loads the define referenced by the given URI. The cache calls this on a miss or after an
+         * entry expired, while it holds its lock, and stores the result for the URI.
+         *
+         * @param aUri
+         *            the URI of the define.xml to load, as passed to the cache.
+         * @return the loaded define.
+         * @throws IOException
+         *             when the define cannot be read or parsed.
+         */
         DefineSupport load(URI aUri) throws IOException;
     }
 }

@@ -10,7 +10,9 @@ import lombok.Builder;
 import lombok.Value;
 import lombok.extern.jackson.Jacksonized;
 
-// EnumeratedItem
+/**
+ * The ODM {@code EnumeratedItem} of a CodeList: one permitted coded value without a decode.
+ */
 @Value
 @Builder(toBuilder = true)
 @Jacksonized

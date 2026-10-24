@@ -20,6 +20,17 @@ public class CdtLibrary extends AbstractDataTableLibrary
     @Setter
     private @Nullable List<CdtLibraryMember> members;
 
+    /**
+     * Creates a library view of one {@code .cdt} file. The members are empty until set through
+     * {@code setMembers}.
+     *
+     * @param aName
+     *            the library name
+     * @param aLabel
+     *            the library label, may be {@code null}
+     * @param aUri
+     *            the URI of the {@code .cdt} file; the library's identity
+     */
     public CdtLibrary(String aName, @Nullable String aLabel, URI aUri)
     {
         super(aName, aLabel, aUri, CdtProviderSupplier.FI_CDT);

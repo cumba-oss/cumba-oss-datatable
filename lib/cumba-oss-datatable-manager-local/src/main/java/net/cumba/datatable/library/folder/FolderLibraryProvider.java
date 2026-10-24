@@ -17,9 +17,17 @@ import net.cumba.datatable.library.ILibraryMember;
 import net.cumba.datatable.library.ILibraryProvider;
 import org.jspecify.annotations.Nullable;
 
+/**
+ * Library provider that opens a local directory as a {@link FolderLibrary}; the members are the
+ * library's {@link FolderLibrary#getMembers()}.
+ */
 public class FolderLibraryProvider extends AbstractLibraryProvider
 {
 
+    /**
+     * Creates the provider with its display name and description set. Instances are handed out by
+     * {@link FolderLibrarySupplier}.
+     */
     @SuppressWarnings("this-escape")
     public FolderLibraryProvider()
     {

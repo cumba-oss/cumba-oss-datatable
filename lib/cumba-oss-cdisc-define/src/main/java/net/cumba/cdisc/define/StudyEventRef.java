@@ -6,7 +6,11 @@ import lombok.Builder;
 import lombok.Value;
 import lombok.extern.jackson.Jacksonized;
 
-// StudyEventRef
+/**
+ * The ODM {@code StudyEventRef} element of a {@link Protocol}: refers to a {@link StudyEventDef} by
+ * its {@code StudyEventOID}, with its order number and whether it is mandatory. An attribute absent
+ * from the source is {@code null}.
+ */
 @Value
 @Builder
 @Jacksonized

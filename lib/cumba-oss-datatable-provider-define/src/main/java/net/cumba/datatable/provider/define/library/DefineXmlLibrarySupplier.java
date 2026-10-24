@@ -10,6 +10,11 @@ import net.cumba.datatable.library.ILibraryProvider;
 import net.cumba.datatable.library.ILibrarySupplier;
 import org.jspecify.annotations.Nullable;
 
+/**
+ * Library supplier, registered as an {@code ILibrarySupplier} service, for Define-XML documents: it
+ * hands out a {@link DefineXmlLibraryProvider} for a source marked with {@link #FI_DEFINE_XML} or,
+ * without a file info, for a URI whose path ends in {@code /define.xml} (compared ignoring case).
+ */
 public class DefineXmlLibrarySupplier implements ILibrarySupplier
 {
 

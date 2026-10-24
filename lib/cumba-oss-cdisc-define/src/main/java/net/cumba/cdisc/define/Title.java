@@ -6,7 +6,10 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
-// Title
+/**
+ * The Define-XML {@code def:title} element of a {@link Leaf}: the document title, held as the
+ * element's text content ({@code null} when the element has none).
+ */
 @Data
 @NoArgsConstructor
 @JsonIgnoreProperties(ignoreUnknown = true)

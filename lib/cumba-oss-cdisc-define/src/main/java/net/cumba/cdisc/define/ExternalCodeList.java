@@ -6,7 +6,11 @@ import lombok.Builder;
 import lombok.Value;
 import lombok.extern.jackson.Jacksonized;
 
-// ExternalCodeList
+/**
+ * The ODM {@code ExternalCodeList} element of a {@link CodeList}: names an external dictionary (for
+ * example MedDRA) by {@code Dictionary} and {@code Version}, with an optional reference ({@code
+ * ref}) and link ({@code href}). An attribute absent from the source is {@code null}.
+ */
 @Value
 @Builder
 @Jacksonized

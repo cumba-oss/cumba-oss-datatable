@@ -3,6 +3,13 @@ package net.cumba.datatable.io;
 import java.util.Collections;
 import java.util.List;
 
+/**
+ * A base for {@link IGenericSupplier} implementations that holds the fixed list of supported
+ * {@link FileInfo}s given at construction; subclasses implement only the provider creation.
+ *
+ * @param <T>
+ *            the provider type that can be retrieved by this supplier.
+ */
 public abstract class AbstractGenericSupplier<T extends IGenericProvider<?>>
         implements
         IGenericSupplier<T>

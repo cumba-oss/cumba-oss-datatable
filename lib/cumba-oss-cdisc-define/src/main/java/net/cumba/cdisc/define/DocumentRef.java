@@ -8,7 +8,11 @@ import lombok.Builder;
 import lombok.Value;
 import lombok.extern.jackson.Jacksonized;
 
-// DocumentRef
+/**
+ * The Define-XML {@code def:DocumentRef} element: a reference to an external document
+ * ({@link Leaf}) by its {@code leafID}, optionally narrowed to pages by {@link PDFPageRef}
+ * children.
+ */
 @Value
 @Builder
 @Jacksonized

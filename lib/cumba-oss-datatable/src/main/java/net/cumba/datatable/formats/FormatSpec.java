@@ -15,6 +15,12 @@ import lombok.Getter;
 import lombok.ToString;
 import org.jspecify.annotations.Nullable;
 
+/**
+ * A SAS-style format name split into its parts: the base name (upper-cased, with a leading
+ * {@code $} for character formats, possibly empty), the width and the number of decimals; for
+ * example {@code date9.} is {@code DATE} / {@code 9} / {@code 0} and {@code 8.2} is {@code ""} /
+ * {@code 8} / {@code 2}.
+ */
 @CustomLog
 @Getter
 @Builder
@@ -27,6 +33,15 @@ public class FormatSpec
             "(\\$?(([a-z_][a-z_0-9]*)?[a-z_])?)(\\d*)\\.(\\d*)",
             Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
 
+    /**
+     * Parse a format name. A name without a dot is read as if it ended in one, so {@code DATE9}
+     * equals {@code DATE9.}. A missing or unparseable width or decimals part becomes {@code 0}.
+     *
+     * @param aFullName
+     *            the format name, may be {@code null}.
+     * @return the parsed specification, or {@code null} for {@code null} or a text that is not a
+     *         format name (for example one containing blanks or a second dot).
+     */
     public static @Nullable FormatSpec getFormatSpec(@Nullable String aFullName)
     {
         if (aFullName == null)

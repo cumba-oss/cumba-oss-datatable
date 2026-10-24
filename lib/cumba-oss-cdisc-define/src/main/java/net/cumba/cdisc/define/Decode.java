@@ -8,7 +8,10 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
-// Decode
+/**
+ * The ODM {@code Decode} element of a {@link CodeListItem}: the decoded value of a coded term, one
+ * {@link TranslatedText} per language ({@code null} when the element has none).
+ */
 @Data
 @NoArgsConstructor
 @JsonIgnoreProperties(ignoreUnknown = true)

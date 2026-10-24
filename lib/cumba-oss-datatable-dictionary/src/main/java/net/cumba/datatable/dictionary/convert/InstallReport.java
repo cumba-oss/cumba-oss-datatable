@@ -31,6 +31,13 @@ public final class InstallReport
     }
 
 
+    /**
+     * Records a warning the install raised (a decoding repair, a content gap, a kept selection);
+     * the install went ahead regardless.
+     *
+     * @param aMessage
+     *            the operator-readable warning text
+     */
     public void warning(String aMessage)
     {
         warnings.add(aMessage);

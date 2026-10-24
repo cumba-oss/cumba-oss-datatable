@@ -9,6 +9,10 @@ import net.cumba.datatable.DataTableColumnMeta;
 import net.cumba.datatable.library.ILibraryMember;
 import org.jspecify.annotations.Nullable;
 
+/**
+ * One sheet of an {@link ExcelLibrary}, built by {@link ExcelLibraryProvider}. Its name is the
+ * sheet name and its URI the workbook URI with the sheet name as fragment.
+ */
 @Getter
 @Builder
 @AllArgsConstructor

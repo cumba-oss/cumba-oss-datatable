@@ -82,6 +82,12 @@ public final class MockTable
 
     private final Map<String, Object> metaValues = new LinkedHashMap<>();
 
+    /**
+     * Starts an empty builder. At least one column must be added before {@code build()}, which
+     * otherwise throws {@link IllegalStateException}.
+     *
+     * @return a new, empty builder
+     */
     public static MockTable of()
     {
         return new MockTable();
@@ -257,6 +263,13 @@ public final class MockTable
     }
 
 
+    /**
+     * Sets the table name the built table's metadata reports; without it the name is {@code null}.
+     *
+     * @param name
+     *            the table name
+     * @return this builder
+     */
     public MockTable name(String name)
     {
         this.tableName = name;
@@ -277,6 +290,14 @@ public final class MockTable
     }
 
 
+    /**
+     * Sets the table label the built table's metadata reports; without it the label is
+     * {@code null}.
+     *
+     * @param label
+     *            the table label
+     * @return this builder
+     */
     public MockTable label(String label)
     {
         this.tableLabel = label;

@@ -99,6 +99,16 @@ public final class BdatParallelLoader
     public interface ProgressSink
     {
 
+        /**
+         * Reports progress after each page's rows were appended; called on the thread running
+         * {@link BdatParallelLoader#load()}.
+         *
+         * @param aTotalRows
+         *            the number of rows appended to the columns so far, cumulative over the whole
+         *            load
+         * @throws IOException
+         *             to abort the load; it propagates out of {@link BdatParallelLoader#load()}
+         */
         void rowsLoaded(long aTotalRows) throws IOException;
     }
 
@@ -113,6 +123,13 @@ public final class BdatParallelLoader
     public interface PageSupplier
     {
 
+        /**
+         * Returns the decoded page of this slot; called on a worker thread of the pipeline.
+         *
+         * @return the decoded page, or {@code null} for a page of a type the loader skips
+         * @throws IOException
+         *             when the page cannot be read or decoded; it fails the load
+         */
         @Nullable
         Page get() throws IOException;
     }

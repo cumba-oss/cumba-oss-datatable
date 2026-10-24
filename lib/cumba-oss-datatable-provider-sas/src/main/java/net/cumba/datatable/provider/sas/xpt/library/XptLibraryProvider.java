@@ -43,6 +43,9 @@ public class XptLibraryProvider extends AbstractLibraryProvider
 
     private static final Logger LOGGER = System.getLogger(XptLibraryProvider.class.getName());
 
+    /**
+     * Creates the provider; the file to read is passed per call to {@code provide}.
+     */
     @SuppressWarnings("this-escape")
     public XptLibraryProvider()
     {

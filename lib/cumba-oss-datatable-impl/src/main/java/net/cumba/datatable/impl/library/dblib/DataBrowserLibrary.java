@@ -34,6 +34,15 @@ public class DataBrowserLibrary extends AbstractDataTableLibrary
     @Getter
     private final DataBrowserLibraryBean bean;
 
+    /**
+     * Create the library described by a parsed {@code .dblib} definition; its name and label are
+     * the definition's. The sources are not resolved here but on every {@link #getMembers()}.
+     *
+     * @param aUri
+     *            the URI of the {@code .dblib} file, which identifies the library.
+     * @param aBean
+     *            the parsed library definition.
+     */
     public DataBrowserLibrary(@NonNull URI aUri, @NonNull DataBrowserLibraryBean aBean)
     {
         super(aBean.getName(), aBean.getLabel(), aUri, DataBrowserLibrarySupplier.FI_DBLIB);

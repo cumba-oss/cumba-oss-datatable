@@ -61,6 +61,22 @@ public final class RowFindingSlab
 
     private final int variableCount;
 
+    /**
+     * Create a slab from its raw storage; this is also the JSON creator. The arrays are kept as
+     * given, not copied, and the row indices are not sorted or checked here: the caller passes them
+     * sorted ascending (as {@link Builder#build()} does).
+     *
+     * @param aRowIndices
+     *            the row index of each occurrence, sorted ascending; {@code null} for none.
+     * @param aFlatValues
+     *            the values, row-major, {@code aVariableCount} per occurrence; {@code null} for
+     *            none.
+     * @param aVariableCount
+     *            the number of value columns per occurrence.
+     * @throws IllegalArgumentException
+     *             if the value array's length is not the number of occurrences times
+     *             {@code aVariableCount}.
+     */
     @JsonCreator
     public RowFindingSlab(@JsonProperty("rowIndices") int @Nullable [] aRowIndices,
             @JsonProperty("flatValues") @Nullable String @Nullable [] aFlatValues,
@@ -274,6 +290,10 @@ public final class RowFindingSlab
         return new Builder(aVariableCount);
     }
 
+    /**
+     * Collects (row index, values) occurrences in any order and builds a {@link RowFindingSlab}
+     * from them, sorted by row index. Not thread-safe.
+     */
     public static final class Builder
     {
 

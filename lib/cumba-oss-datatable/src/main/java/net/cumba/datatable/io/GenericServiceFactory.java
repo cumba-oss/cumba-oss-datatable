@@ -43,6 +43,14 @@ public class GenericServiceFactory<S, P>
      */
     private @Nullable List<S> suppliers;
 
+    /**
+     * Create a factory for the suppliers registered under the given service interface. Nothing is
+     * loaded here; the suppliers are read from the {@code META-INF/services/<interface name>}
+     * resources on the first call to {@link #getSuppliers()}.
+     *
+     * @param aSupplierClass
+     *            the service interface the suppliers are registered under.
+     */
     public GenericServiceFactory(@NonNull Class<S> aSupplierClass)
     {
         supplierClass = aSupplierClass;

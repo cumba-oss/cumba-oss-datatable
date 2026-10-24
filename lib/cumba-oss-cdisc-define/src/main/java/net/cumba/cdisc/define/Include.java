@@ -6,7 +6,10 @@ import lombok.Builder;
 import lombok.Value;
 import lombok.extern.jackson.Jacksonized;
 
-// Include
+/**
+ * The ODM {@code Include} element of a {@link MetaDataVersion}: refers to the metadata version this
+ * one builds on, by {@code StudyOID} and {@code MetaDataVersionOID}.
+ */
 @Value
 @Builder
 @Jacksonized

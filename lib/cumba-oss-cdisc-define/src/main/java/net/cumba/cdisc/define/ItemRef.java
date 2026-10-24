@@ -10,7 +10,10 @@ import lombok.Builder;
 import lombok.Value;
 import lombok.extern.jackson.Jacksonized;
 
-// ItemRef
+/**
+ * The ODM {@code ItemRef} element: a reference to an ItemDef with order, mandatory, key sequence,
+ * method, role and where clauses.
+ */
 @Value
 @Builder
 @Jacksonized

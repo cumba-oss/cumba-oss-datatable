@@ -6,7 +6,10 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
-// CheckValue
+/**
+ * The ODM {@code CheckValue} element of a {@link RangeCheck}: one comparison value, held as the
+ * element's text content ({@code null} when the element has none).
+ */
 @Data
 @NoArgsConstructor
 @JsonIgnoreProperties(ignoreUnknown = true)

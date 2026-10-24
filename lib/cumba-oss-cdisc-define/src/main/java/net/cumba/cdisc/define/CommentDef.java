@@ -8,7 +8,11 @@ import lombok.Builder;
 import lombok.Value;
 import lombok.extern.jackson.Jacksonized;
 
-// CommentDef
+/**
+ * The Define-XML {@code def:CommentDef} element: a comment that other elements refer to by its
+ * {@code OID} through their {@code def:CommentOID} attribute, with its text ({@link Description})
+ * and optional document references.
+ */
 @Value
 @Builder
 @Jacksonized

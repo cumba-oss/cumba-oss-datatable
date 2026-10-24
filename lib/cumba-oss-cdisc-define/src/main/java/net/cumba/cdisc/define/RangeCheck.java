@@ -8,7 +8,11 @@ import lombok.Builder;
 import lombok.Value;
 import lombok.extern.jackson.Jacksonized;
 
-// RangeCheck
+/**
+ * The ODM {@code RangeCheck} element of a {@link WhereClauseDef}: compares the item named by {@code
+ * ItemOID} against its {@link CheckValue}s using the {@code Comparator}, with the {@code SoftHard}
+ * flag and an optional measurement unit. An attribute absent from the source is {@code null}.
+ */
 @Value
 @Builder
 @Jacksonized

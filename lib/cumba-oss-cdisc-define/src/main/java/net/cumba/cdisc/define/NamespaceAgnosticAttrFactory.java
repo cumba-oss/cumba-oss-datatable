@@ -33,6 +33,14 @@ public class NamespaceAgnosticAttrFactory extends XMLInputFactory
 
     private final XMLInputFactory delegate;
 
+    /**
+     * Creates a factory that delegates to the given factory and wraps the stream readers it
+     * creates.
+     *
+     * @param aDelegate
+     *            the factory that does the actual work; its configuration (properties, resolver,
+     *            reporter, allocator) is used as is.
+     */
     public NamespaceAgnosticAttrFactory(XMLInputFactory aDelegate)
     {
         delegate = aDelegate;

@@ -6,7 +6,11 @@ import lombok.Builder;
 import lombok.Value;
 import lombok.extern.jackson.Jacksonized;
 
-// Alias
+/**
+ * The ODM {@code Alias} element: an alternative name ({@code Name}) of the enclosing element within
+ * a naming context ({@code Context}), for example the NCI code of a codelist or term. An attribute
+ * absent from the source is {@code null}.
+ */
 @Value
 @Builder
 @Jacksonized

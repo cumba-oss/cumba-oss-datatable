@@ -6,7 +6,10 @@ import lombok.Builder;
 import lombok.Value;
 import lombok.extern.jackson.Jacksonized;
 
-// WhereClauseRef
+/**
+ * The Define-XML {@code def:WhereClauseRef} element of a value-level {@link ItemRef}: refers to a
+ * {@link WhereClauseDef} by its {@code WhereClauseOID} ({@code null} when absent).
+ */
 @Value
 @Builder
 @Jacksonized

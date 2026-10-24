@@ -127,6 +127,21 @@ public final class KeyHashSupport
 
         private final int[] colIds2;
 
+        /**
+         * Creates a matcher comparing {@code aColIds1[i]} of {@code aTable1} with
+         * {@code aColIds2[i]} of {@code aTable2} for every {@code i}; the arrays are held, not
+         * copied.
+         *
+         * @param aTable1
+         *            the table of the first row
+         * @param aColIds1
+         *            the key column indices in {@code aTable1}
+         * @param aTable2
+         *            the table of the second row
+         * @param aColIds2
+         *            the key column indices in {@code aTable2}, at least as long as
+         *            {@code aColIds1}
+         */
         public KeyColumnMatcher(IDataTable aTable1, int[] aColIds1, IDataTable aTable2,
                 int[] aColIds2)
         {

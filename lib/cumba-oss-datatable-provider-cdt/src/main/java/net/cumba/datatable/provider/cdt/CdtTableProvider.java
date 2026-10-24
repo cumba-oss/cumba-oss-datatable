@@ -38,6 +38,10 @@ public class CdtTableProvider extends AbstractDataTableProvider
                     + " for future use; currently accepted but not enforced.",
             true);
 
+    /**
+     * Creates the provider; which dataset of a file it reads is decided per call by the URI's
+     * fragment.
+     */
     @SuppressWarnings("this-escape")
     public CdtTableProvider()
     {

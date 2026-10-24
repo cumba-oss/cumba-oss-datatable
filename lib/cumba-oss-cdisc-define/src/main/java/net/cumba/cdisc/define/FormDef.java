@@ -8,7 +8,10 @@ import lombok.Builder;
 import lombok.Value;
 import lombok.extern.jackson.Jacksonized;
 
-// FormDef
+/**
+ * The ODM {@code FormDef} element: a case report form definition, with the item groups it contains
+ * ({@link ItemGroupRef}), its archive layouts and aliases.
+ */
 @Value
 @Builder
 @Jacksonized

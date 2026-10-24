@@ -8,7 +8,11 @@ import lombok.Builder;
 import lombok.Value;
 import lombok.extern.jackson.Jacksonized;
 
-// MethodDef
+/**
+ * The ODM {@code MethodDef} element: a computational method or derivation, referred to by its
+ * {@code OID} from the {@code MethodOID} attribute of an {@link ItemRef}, with its description,
+ * formal expressions and document references.
+ */
 @Value
 @Builder
 @Jacksonized

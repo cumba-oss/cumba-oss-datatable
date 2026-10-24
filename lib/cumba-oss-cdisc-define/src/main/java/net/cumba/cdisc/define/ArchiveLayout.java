@@ -6,7 +6,11 @@ import lombok.Builder;
 import lombok.Value;
 import lombok.extern.jackson.Jacksonized;
 
-// ArchiveLayout
+/**
+ * The ODM {@code ArchiveLayout} element of a {@link FormDef}: the PDF file name ({@code
+ * PdfFileName}) of the form's archived layout and an optional {@code PresentationOID}. An attribute
+ * absent from the source is {@code null}.
+ */
 @Value
 @Builder
 @Jacksonized

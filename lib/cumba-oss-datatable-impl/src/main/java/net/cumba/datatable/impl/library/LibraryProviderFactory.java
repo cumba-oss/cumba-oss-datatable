@@ -16,6 +16,10 @@ import net.cumba.datatable.library.ILibraryProvider;
 import net.cumba.datatable.library.ILibrarySupplier;
 import org.jspecify.annotations.Nullable;
 
+/**
+ * The shared factory that loads libraries through the {@link ILibrarySupplier}s registered as
+ * services ({@code META-INF/services}); obtained via {@link #getInstance()}.
+ */
 @CustomLog
 public final class LibraryProviderFactory
         extends GenericProviderFactory<ILibrarySupplier, ILibraryProvider, IDataTableLibrary>

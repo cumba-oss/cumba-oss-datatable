@@ -8,7 +8,10 @@ import lombok.Builder;
 import lombok.Value;
 import lombok.extern.jackson.Jacksonized;
 
-// StudyEventDef
+/**
+ * The ODM {@code StudyEventDef} element: a study event definition with the forms it contains
+ * ({@link FormRef}), its description and aliases.
+ */
 @Value
 @Builder
 @Jacksonized

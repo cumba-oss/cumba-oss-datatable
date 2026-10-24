@@ -26,6 +26,11 @@ public class DefineXmlParser
 
     private final XmlMapper xmlMapper;
 
+    /**
+     * Creates a parser whose mapper ignores unknown elements and attributes, strips attribute
+     * namespaces ({@link NamespaceAgnosticAttrFactory}) and tells the Define-XML 2.0 attribute
+     * forms of {@code Origin} and {@code def:Class} apart from their Define-XML 2.1 element forms.
+     */
     public DefineXmlParser()
     {
         XmlFactory xmlFactory = XmlFactory.builder()//
@@ -44,6 +49,17 @@ public class DefineXmlParser
     }
 
 
+    /**
+     * Parses the Define-XML document in the given file. The file is opened and closed by this
+     * method.
+     *
+     * @param file
+     *            the define.xml file to read.
+     * @return the root element of the parsed document.
+     * @throws IOException
+     *             when the file cannot be read or its content cannot be bound to the {@link ODM}
+     *             model.
+     */
     public ODM parse(File file) throws IOException
     {
         // Open the stream ourselves so the file handle is released on Windows.
@@ -56,6 +72,17 @@ public class DefineXmlParser
     }
 
 
+    /**
+     * Parses the Define-XML document the given URI refers to. The stream opened for the URI is
+     * closed by this method.
+     *
+     * @param aURI
+     *            the location of the define.xml.
+     * @return the root element of the parsed document.
+     * @throws IOException
+     *             when the URI cannot be opened or read, or its content cannot be bound to the
+     *             {@link ODM} model.
+     */
     public ODM parse(URI aURI) throws IOException
     {
         try (InputStream in = URIHelper.openStream(aURI))
@@ -65,12 +92,32 @@ public class DefineXmlParser
     }
 
 
+    /**
+     * Parses the Define-XML document read from the given stream. The caller keeps ownership of the
+     * stream and closes it.
+     *
+     * @param aStream
+     *            the stream holding the define.xml content.
+     * @return the root element of the parsed document.
+     * @throws IOException
+     *             when the stream cannot be read or its content cannot be bound to the {@link ODM}
+     *             model.
+     */
     public ODM parse(InputStream aStream) throws IOException
     {
         return xmlMapper.readValue(aStream, ODM.class);
     }
 
 
+    /**
+     * Parses the given Define-XML document text.
+     *
+     * @param xml
+     *            the complete define.xml content.
+     * @return the root element of the parsed document.
+     * @throws IOException
+     *             when the content cannot be parsed or bound to the {@link ODM} model.
+     */
     public ODM parse(String xml) throws IOException
     {
         return xmlMapper.readValue(xml, ODM.class);

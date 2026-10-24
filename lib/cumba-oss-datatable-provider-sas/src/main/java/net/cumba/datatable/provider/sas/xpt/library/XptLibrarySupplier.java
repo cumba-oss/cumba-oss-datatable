@@ -18,6 +18,10 @@ public class XptLibrarySupplier extends AbstractLibrarySupplier
 
     public static final List<FileInfo> FIS = List.of(XptProviderSupplier.FI_XPT);
 
+    /**
+     * Creates the supplier for {@link #FIS}; instantiated by the {@link java.util.ServiceLoader}
+     * through its {@code META-INF/services} registration.
+     */
     public XptLibrarySupplier()
     {
         super(FIS);

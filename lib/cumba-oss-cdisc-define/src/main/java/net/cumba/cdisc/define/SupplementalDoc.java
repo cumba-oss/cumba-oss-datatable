@@ -8,7 +8,11 @@ import lombok.Builder;
 import lombok.Value;
 import lombok.extern.jackson.Jacksonized;
 
-// SupplementalDoc
+/**
+ * The Define-XML {@code def:SupplementalDoc} element: the document references ({@code
+ * def:DocumentRef}) to the supplemental documents. The list is {@code null} when the element has no
+ * references.
+ */
 @Value
 @Builder
 @Jacksonized

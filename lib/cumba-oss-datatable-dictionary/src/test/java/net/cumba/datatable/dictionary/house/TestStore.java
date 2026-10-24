@@ -48,12 +48,14 @@ public final class TestStore
         }
 
 
+        /** Starts a document whose {@code type} field is {@code aType}; every section is empty. */
         public static House of(String aType)
         {
             return new House(aType);
         }
 
 
+        /** Sets the {@code version} field. */
         public House version(String aVersion)
         {
             root.put("version", aVersion);
@@ -61,6 +63,7 @@ public final class TestStore
         }
 
 
+        /** Sets the {@code retrieved} field (an ISO date string, written as given). */
         public House retrieved(String aDate)
         {
             root.put("retrieved", aDate);
@@ -68,6 +71,7 @@ public final class TestStore
         }
 
 
+        /** Sets the {@code house_format} field: the house-format version of the document. */
         public House houseFormat(int aFormat)
         {
             root.put("house_format", aFormat);
@@ -108,6 +112,7 @@ public final class TestStore
         }
 
 
+        /** A pair registry: key &rarr; value entries, replacing any registry of that name. */
         public House pairs(String aRegistry, Map<String, String> aEntries)
         {
             ObjectNode r = pairs.putObject(aRegistry);
@@ -116,6 +121,7 @@ public final class TestStore
         }
 
 
+        /** An attribute map under {@code attributes}, replacing any map of that name. */
         public House attributes(String aName, Map<String, String> aEntries)
         {
             ObjectNode a = attributes.putObject(aName);
@@ -124,6 +130,7 @@ public final class TestStore
         }
 
 
+        /** A decode map for one level under {@code decodes} (created on first use). */
         public House decodes(String aLevel, Map<String, String> aEntries)
         {
             ObjectNode d = root.has("decodes") ? (ObjectNode) root.get("decodes")
@@ -134,6 +141,7 @@ public final class TestStore
         }
 
 
+        /** A term's ancestor list under {@code hierarchy}, in the order given. */
         public House hierarchy(String aTerm, List<String> aAncestors)
         {
             var arr = hierarchy.putArray(aTerm);
@@ -142,6 +150,9 @@ public final class TestStore
         }
 
 
+        /**
+         * A term's ancestors per ancestor level under {@code hierarchy_by_level.<level>.<term>}.
+         */
         public House hierarchyByLevel(String aLevel, String aTerm,
                 Map<String, List<String>> aAncestors)
         {
@@ -168,6 +179,7 @@ public final class TestStore
         }
 
 
+        /** The document as pretty-printed JSON text. */
         public String json()
         {
             try
@@ -211,6 +223,7 @@ public final class TestStore
     }
 
 
+    /** The dummy WHODrug shape: PT and ATC names, ATC codes and a {@code whodrug} pair registry. */
     public static House whodrug(String aVersion)
     {
         return House.of("whodrug").version(aVersion).retrieved("2026-10-02")
@@ -230,6 +243,7 @@ public final class TestStore
     }
 
 
+    /** UNII: codes, their SRS preferred names and the code &rarr; name pair registry. */
     public static House unii(String aVersion)
     {
         return House.of("unii").version(aVersion).retrieved("2026-10-04")
@@ -239,6 +253,7 @@ public final class TestStore
     }
 
 
+    /** SNOMED: names, concept ids and the id &rarr; name pair registry. */
     public static House snomed(String aVersion)
     {
         return House.of("snomed").version(aVersion).retrieved("2026-10-05")

@@ -113,6 +113,17 @@ public record Property(String name, String description, PropertyType type, Strin
      */
     public static final String SECTION_ADVANCED = "Advanced";
 
+    /**
+     * Create a free-text {@link PropertyType#STRING} property without further restrictions.
+     *
+     * @param aName
+     *            the property name.
+     * @param aDescription
+     *            the property description, shown as a tool tip.
+     * @param aDefaultValue
+     *            the initial value.
+     * @return the property.
+     */
     public static Property forString(String aName, String aDescription, String aDefaultValue)
     {
         return new Property(aName, aDescription, PropertyType.STRING, aDefaultValue, null, false,
@@ -120,6 +131,18 @@ public record Property(String name, String description, PropertyType type, Strin
     }
 
 
+    /**
+     * Create a {@link PropertyType#BOOLEAN} property. Its value is {@code "true"} or
+     * {@code "false"}.
+     *
+     * @param aName
+     *            the property name.
+     * @param aDescription
+     *            the property description, shown as a tool tip.
+     * @param aDefaultValue
+     *            the initial value.
+     * @return the property.
+     */
     public static Property forBoolean(String aName, String aDescription, boolean aDefaultValue)
     {
         return new Property(aName, aDescription, PropertyType.BOOLEAN,
@@ -128,6 +151,18 @@ public record Property(String name, String description, PropertyType type, Strin
     }
 
 
+    /**
+     * Create an unbounded {@link PropertyType#INTEGER} property; see
+     * {@link #forInteger(String, String, long, long, long)} for a bounded one.
+     *
+     * @param aName
+     *            the property name.
+     * @param aDescription
+     *            the property description, shown as a tool tip.
+     * @param aDefaultValue
+     *            the initial value.
+     * @return the property.
+     */
     public static Property forInteger(String aName, String aDescription, long aDefaultValue)
     {
         return new Property(aName, aDescription, PropertyType.INTEGER, Long.toString(aDefaultValue),
@@ -160,6 +195,18 @@ public record Property(String name, String description, PropertyType type, Strin
     }
 
 
+    /**
+     * Create a {@link PropertyType#NUMBER} property. The default value is stored as
+     * {@link Double#toString(double)} renders it.
+     *
+     * @param aName
+     *            the property name.
+     * @param aDescription
+     *            the property description, shown as a tool tip.
+     * @param aDefaultValue
+     *            the initial value.
+     * @return the property.
+     */
     public static Property forNumber(String aName, String aDescription, double aDefaultValue)
     {
         return new Property(aName, aDescription, PropertyType.NUMBER,
@@ -168,6 +215,20 @@ public record Property(String name, String description, PropertyType type, Strin
     }
 
 
+    /**
+     * Create a {@link PropertyType#ONE_OF} property: exactly one of the allowed values is selected.
+     *
+     * @param aName
+     *            the property name.
+     * @param aDescription
+     *            the property description, shown as a tool tip.
+     * @param aDefaultValue
+     *            the initially selected value.
+     * @param aValues
+     *            the allowed values, in display order; copied into an immutable list (no
+     *            {@code null} element allowed).
+     * @return the property.
+     */
     public static Property forOneOf(String aName, String aDescription, String aDefaultValue,
             String... aValues)
     {
@@ -176,6 +237,19 @@ public record Property(String name, String description, PropertyType type, Strin
     }
 
 
+    /**
+     * Create a {@link PropertyType#ONE_OF} property: exactly one of the allowed values is selected.
+     *
+     * @param aName
+     *            the property name.
+     * @param aDescription
+     *            the property description, shown as a tool tip.
+     * @param aDefaultValue
+     *            the initially selected value.
+     * @param aValues
+     *            the allowed values, in display order; the list is kept as given, not copied.
+     * @return the property.
+     */
     public static Property forOneOf(String aName, String aDescription, String aDefaultValue,
             List<String> aValues)
     {
@@ -197,6 +271,21 @@ public record Property(String name, String description, PropertyType type, Strin
     }
 
 
+    /**
+     * Create a {@link PropertyType#ONE_OF} property whose {@code aValues} list is a set of
+     * suggestions only; the UI renders an editable combo box so the user can enter any custom
+     * value.
+     *
+     * @param aName
+     *            the property name.
+     * @param aDescription
+     *            the property description, shown as a tool tip.
+     * @param aDefaultValue
+     *            the initial value.
+     * @param aValues
+     *            the allowed values, in display order; the list is kept as given, not copied.
+     * @return the property.
+     */
     public static Property forOneOfOrCustom(String aName, String aDescription, String aDefaultValue,
             List<String> aValues)
     {
@@ -205,6 +294,21 @@ public record Property(String name, String description, PropertyType type, Strin
     }
 
 
+    /**
+     * Create a {@link PropertyType#SOME_OF} property: one or more of the allowed values are
+     * selected.
+     *
+     * @param aName
+     *            the property name.
+     * @param aDescription
+     *            the property description, shown as a tool tip.
+     * @param aDefaultValue
+     *            the initial selection.
+     * @param aValues
+     *            the allowed values, in display order; copied into an immutable list (no
+     *            {@code null} element allowed).
+     * @return the property.
+     */
     public static Property forSomeOf(String aName, String aDescription, String aDefaultValue,
             String... aValues)
     {
@@ -213,6 +317,20 @@ public record Property(String name, String description, PropertyType type, Strin
     }
 
 
+    /**
+     * Create a {@link PropertyType#SOME_OF} property: one or more of the allowed values are
+     * selected.
+     *
+     * @param aName
+     *            the property name.
+     * @param aDescription
+     *            the property description, shown as a tool tip.
+     * @param aDefaultValue
+     *            the initial selection.
+     * @param aValues
+     *            the allowed values, in display order; the list is kept as given, not copied.
+     * @return the property.
+     */
     public static Property forSomeOf(String aName, String aDescription, String aDefaultValue,
             List<String> aValues)
     {
@@ -221,6 +339,21 @@ public record Property(String name, String description, PropertyType type, Strin
     }
 
 
+    /**
+     * Create a {@link PropertyType#ANY_OF} property: zero or more of the allowed values are
+     * selected.
+     *
+     * @param aName
+     *            the property name.
+     * @param aDescription
+     *            the property description, shown as a tool tip.
+     * @param aDefaultValue
+     *            the initial selection.
+     * @param aValues
+     *            the allowed values, in display order; copied into an immutable list (no
+     *            {@code null} element allowed).
+     * @return the property.
+     */
     public static Property forAnyOf(String aName, String aDescription, String aDefaultValue,
             String... aValues)
     {
@@ -229,6 +362,20 @@ public record Property(String name, String description, PropertyType type, Strin
     }
 
 
+    /**
+     * Create a {@link PropertyType#ANY_OF} property: zero or more of the allowed values are
+     * selected.
+     *
+     * @param aName
+     *            the property name.
+     * @param aDescription
+     *            the property description, shown as a tool tip.
+     * @param aDefaultValue
+     *            the initial selection.
+     * @param aValues
+     *            the allowed values, in display order; the list is kept as given, not copied.
+     * @return the property.
+     */
     public static Property forAnyOf(String aName, String aDescription, String aDefaultValue,
             List<String> aValues)
     {
@@ -237,6 +384,18 @@ public record Property(String name, String description, PropertyType type, Strin
     }
 
 
+    /**
+     * Create a {@link PropertyType#PASSWORD} property for a secret such as a password or API token;
+     * the UI masks the value.
+     *
+     * @param aName
+     *            the property name.
+     * @param aDescription
+     *            the property description, shown as a tool tip.
+     * @param aDefaultValue
+     *            the initial value.
+     * @return the property.
+     */
     public static Property forPassword(String aName, String aDescription, String aDefaultValue)
     {
         return new Property(aName, aDescription, PropertyType.PASSWORD, aDefaultValue, null, false,

@@ -7,7 +7,11 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
-// FormalExpression
+/**
+ * The ODM {@code FormalExpression} element of a {@link MethodDef}: the expression text and the
+ * {@code Context} that names the language or system it is written for. Each part is {@code null}
+ * when absent from the source.
+ */
 @Data
 @NoArgsConstructor
 @JsonIgnoreProperties(ignoreUnknown = true)

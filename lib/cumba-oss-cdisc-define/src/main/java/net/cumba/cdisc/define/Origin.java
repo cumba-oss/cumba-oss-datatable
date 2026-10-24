@@ -8,7 +8,12 @@ import lombok.Builder;
 import lombok.Value;
 import lombok.extern.jackson.Jacksonized;
 
-// Origin
+/**
+ * The Define-XML 2.1 {@code def:Origin} child element of an {@link ItemDef}: where a variable's
+ * values come from ({@code Type}, {@code Source}), with an optional description, comment reference
+ * and document references. The Define-XML 2.0 {@code Origin} attribute is bound separately by
+ * {@link ItemDef}.
+ */
 @Value
 @Builder
 @Jacksonized

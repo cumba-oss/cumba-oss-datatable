@@ -2,6 +2,10 @@ package net.cumba.datatable.impl.library;
 
 import net.cumba.datatable.library.ILibraryProvider;
 
+/**
+ * Base class of an {@link ILibraryProvider} that holds the provider's name and description, which
+ * the subclass constructor sets.
+ */
 // name/description are non-null logical properties populated by subclasses through the protected
 // setters after construction; NullAway cannot see that deferred init, so suppress its check.
 @SuppressWarnings("NullAway.Init")

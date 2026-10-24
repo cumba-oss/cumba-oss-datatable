@@ -41,6 +41,15 @@ public enum FindingKind
     private static final Map<String, FindingKind> LOOKUP = Stream.of(values())
             .collect(Collectors.toMap(FindingKind::getJsonValue, Function.identity()));
 
+    /**
+     * Resolve the JSON form of a constant (its {@code jsonValue}, matched exactly and
+     * case-sensitively); used by Jackson when reading a report.
+     *
+     * @param value
+     *            the JSON string, may be {@code null}.
+     * @return the constant with that JSON value, or {@code null} for {@code null} or an unknown
+     *         value.
+     */
     @JsonCreator
     public static @Nullable FindingKind fromJson(@Nullable String value)
     {

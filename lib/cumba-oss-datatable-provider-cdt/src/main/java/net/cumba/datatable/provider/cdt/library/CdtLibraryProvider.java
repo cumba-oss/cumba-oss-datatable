@@ -38,6 +38,9 @@ import org.jspecify.annotations.Nullable;
 public class CdtLibraryProvider extends AbstractLibraryProvider
 {
 
+    /**
+     * Creates the provider; the file to read is passed per call to {@code provide}.
+     */
     @SuppressWarnings("this-escape")
     public CdtLibraryProvider()
     {

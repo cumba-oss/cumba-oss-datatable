@@ -9,6 +9,11 @@ import net.cumba.datatable.library.ILibraryProvider;
 import net.cumba.datatable.provider.xlsx.ExcelProviderSupplier;
 import org.jspecify.annotations.Nullable;
 
+/**
+ * SPI supplier that creates an {@link ExcelLibraryProvider} for {@code .xlsx} workbooks. Without a
+ * {@link FileInfo}, a URI carrying a fragment is rejected: it names a single sheet, which the table
+ * provider handles.
+ */
 public class ExcelLibrarySupplier extends AbstractLibrarySupplier
 {
 
@@ -16,6 +21,10 @@ public class ExcelLibrarySupplier extends AbstractLibrarySupplier
     // excel-streaming-reader cannot read it at all. See ExcelProviderSupplier's javadoc.
     public static final List<FileInfo> FIS = List.of(ExcelProviderSupplier.FI_XLSX);
 
+    /**
+     * Creates the supplier for {@link #FIS}; instantiated by the {@link java.util.ServiceLoader}
+     * through its {@code META-INF/services} registration.
+     */
     public ExcelLibrarySupplier()
     {
         super(FIS);

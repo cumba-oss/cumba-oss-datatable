@@ -6,7 +6,11 @@ import lombok.Builder;
 import lombok.Value;
 import lombok.extern.jackson.Jacksonized;
 
-// FormRef
+/**
+ * The ODM {@code FormRef} element of a {@link StudyEventDef}: refers to a {@link FormDef} by its
+ * {@code FormOID}, with its order number and whether it is mandatory. An attribute absent from the
+ * source is {@code null}.
+ */
 @Value
 @Builder
 @Jacksonized

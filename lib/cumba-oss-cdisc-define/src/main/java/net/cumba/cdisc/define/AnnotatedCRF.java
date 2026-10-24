@@ -8,7 +8,11 @@ import lombok.Builder;
 import lombok.Value;
 import lombok.extern.jackson.Jacksonized;
 
-// AnnotatedCRF
+/**
+ * The Define-XML {@code def:AnnotatedCRF} element: the document references ({@code
+ * def:DocumentRef}) to the annotated case report form. The list is {@code null} when the element
+ * has no references.
+ */
 @Value
 @Builder
 @Jacksonized

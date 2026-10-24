@@ -8,7 +8,10 @@ import lombok.Builder;
 import lombok.Value;
 import lombok.extern.jackson.Jacksonized;
 
-// Protocol
+/**
+ * The ODM {@code Protocol} element of a {@link MetaDataVersion}: the study events of the study
+ * ({@link StudyEventRef}) and its aliases.
+ */
 @Value
 @Builder
 @Jacksonized

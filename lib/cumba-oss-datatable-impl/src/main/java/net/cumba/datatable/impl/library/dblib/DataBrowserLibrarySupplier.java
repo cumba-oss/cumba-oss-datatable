@@ -23,6 +23,9 @@ public class DataBrowserLibrarySupplier extends AbstractLibrarySupplier
 
     public static final List<FileInfo> FIS = Collections.unmodifiableList(Arrays.asList(FI_DBLIB));
 
+    /**
+     * Create the supplier for the {@code .dblib} file type ({@link #FI_DBLIB}).
+     */
     public DataBrowserLibrarySupplier()
     {
         super(FIS);

@@ -8,7 +8,10 @@ import lombok.Builder;
 import lombok.Value;
 import lombok.extern.jackson.Jacksonized;
 
-// Standards
+/**
+ * The Define-XML 2.1 {@code def:Standards} element of a {@link MetaDataVersion}: the
+ * {@link Standard}s the document refers to ({@code null} when the element has none).
+ */
 @Value
 @Builder
 @Jacksonized

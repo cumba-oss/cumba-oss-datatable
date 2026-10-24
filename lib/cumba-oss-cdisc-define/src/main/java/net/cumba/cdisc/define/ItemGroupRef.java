@@ -6,7 +6,11 @@ import lombok.Builder;
 import lombok.Value;
 import lombok.extern.jackson.Jacksonized;
 
-// ItemGroupRef
+/**
+ * The ODM {@code ItemGroupRef} element of a {@link FormDef}: refers to an {@link ItemGroupDef} by
+ * its {@code ItemGroupOID}, with its order number and whether it is mandatory. An attribute absent
+ * from the source is {@code null}.
+ */
 @Value
 @Builder
 @Jacksonized

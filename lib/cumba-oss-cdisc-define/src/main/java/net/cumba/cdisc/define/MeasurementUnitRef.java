@@ -6,7 +6,10 @@ import lombok.Builder;
 import lombok.Value;
 import lombok.extern.jackson.Jacksonized;
 
-// MeasurementUnitRef
+/**
+ * The ODM {@code MeasurementUnitRef} element of a {@link RangeCheck}: refers to a measurement unit
+ * by its {@code MeasurementUnitOID} ({@code null} when absent).
+ */
 @Value
 @Builder
 @Jacksonized

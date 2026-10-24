@@ -33,6 +33,13 @@ import net.cumba.datatable.metadata.IMetadataLibrary;
 import net.cumba.datatable.provider.define.metadata.DefineMetadataLibrary;
 import org.jspecify.annotations.Nullable;
 
+/**
+ * Library provider that opens a Define-XML document as a library. The define is loaded through the
+ * shared {@link DefineCache}; the library's sources are the datasets the define describes that have
+ * a data file and are not marked as having no data, its metadata is the define's, and a validation
+ * report the define references is recorded as a library attribute. The provider lists no members of
+ * its own.
+ */
 @CustomLog
 public class DefineXmlLibraryProvider extends AbstractLibraryProvider
 {

@@ -7,7 +7,10 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
-// TranslatedText
+/**
+ * The ODM {@code TranslatedText} element: a text in one language, with the language taken from its
+ * {@code lang} attribute. Each part is {@code null} when absent from the source.
+ */
 @Data
 @NoArgsConstructor
 @JsonIgnoreProperties(ignoreUnknown = true)

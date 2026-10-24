@@ -8,7 +8,12 @@ import lombok.Builder;
 import lombok.Value;
 import lombok.extern.jackson.Jacksonized;
 
-// MetaDataVersion
+/**
+ * The ODM {@code MetaDataVersion} element: the body of a Define-XML document, holding the
+ * definitions of the datasets ({@link ItemGroupDef}), variables ({@link ItemDef}), codelists,
+ * methods, comments, where clauses, value lists, standards and referenced documents. A child list
+ * is {@code null} when the source has no such element.
+ */
 @Value
 @Builder
 @Jacksonized

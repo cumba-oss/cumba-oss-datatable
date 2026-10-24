@@ -10,7 +10,10 @@ import lombok.Builder;
 import lombok.Value;
 import lombok.extern.jackson.Jacksonized;
 
-// ItemDef (Variable)
+/**
+ * The ODM {@code ItemDef} element: a variable definition. Origin is bound as both the Define-XML
+ * 2.0 attribute and the 2.1 element.
+ */
 @Value
 @Builder(toBuilder = true)
 @Jacksonized

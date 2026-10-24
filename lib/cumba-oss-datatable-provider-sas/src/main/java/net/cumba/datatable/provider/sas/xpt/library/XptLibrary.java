@@ -18,6 +18,17 @@ public class XptLibrary extends AbstractDataTableLibrary
     @Setter
     private @Nullable List<XptLibraryMember> members;
 
+    /**
+     * Creates a library view of one XPT file. The members are empty until set through
+     * {@code setMembers}.
+     *
+     * @param aName
+     *            the library name
+     * @param aLabel
+     *            the library label, may be {@code null}
+     * @param aUri
+     *            the URI of the XPT file; the library's identity
+     */
     public XptLibrary(String aName, @Nullable String aLabel, URI aUri)
     {
         super(aName, aLabel, aUri, XptProviderSupplier.FI_XPT);

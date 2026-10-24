@@ -72,6 +72,13 @@ public final class DictionaryInstaller
 
     private final InstallReport report = new InstallReport();
 
+    /**
+     * An installer that writes into {@code aStoreDir} (no dry run, installed versions are
+     * re-installed).
+     *
+     * @param aStoreDir
+     *            the dictionary store root; created on the first write when it does not exist
+     */
     public DictionaryInstaller(Path aStoreDir)
     {
         this(aStoreDir, false);

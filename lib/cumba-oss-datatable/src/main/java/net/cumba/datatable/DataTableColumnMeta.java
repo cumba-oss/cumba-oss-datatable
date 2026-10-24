@@ -230,6 +230,16 @@ public class DataTableColumnMeta implements IDataTableColumnMeta, Cloneable
     public static class DataTableColumnMetaBuilder
     {
 
+        /**
+         * Build the column metadata.
+         *
+         * @return the new column metadata.
+         * @throws NullPointerException
+         *             if no name was set.
+         * @throws IllegalStateException
+         *             if the index is negative (possible only when the builder was initialised from
+         *             metadata carrying a negative index).
+         */
         public DataTableColumnMeta build()
         {
             DataTableColumnMeta res = _build();
@@ -244,6 +254,15 @@ public class DataTableColumnMeta implements IDataTableColumnMeta, Cloneable
         }
 
 
+        /**
+         * Set the zero-based position of the column in its table.
+         *
+         * @param aIndex
+         *            the column index, {@code >= 0}.
+         * @return this builder.
+         * @throws IllegalStateException
+         *             if the index is negative.
+         */
         public DataTableColumnMetaBuilder index(int aIndex)
         {
             if (aIndex < 0)
@@ -255,6 +274,15 @@ public class DataTableColumnMeta implements IDataTableColumnMeta, Cloneable
         }
 
 
+        /**
+         * Set the name of the column.
+         *
+         * @param aName
+         *            the column name; must not be {@code null}.
+         * @return this builder.
+         * @throws IllegalStateException
+         *             if the name is {@code null}.
+         */
         public DataTableColumnMetaBuilder name(String aName)
         {
             if (aName == null)
@@ -266,6 +294,17 @@ public class DataTableColumnMeta implements IDataTableColumnMeta, Cloneable
         }
 
 
+        /**
+         * Append a custom metadata entry. A {@code null} value is ignored. An existing entry with
+         * the same key is not replaced: the new entry is appended after it, and lookups by key
+         * return the first entry.
+         *
+         * @param aKey
+         *            the metadata key.
+         * @param aValue
+         *            the metadata value, or {@code null} to add nothing.
+         * @return this builder.
+         */
         public DataTableColumnMetaBuilder addMetaData(@NonNull String aKey, @Nullable Object aValue)
         {
             if (aValue == null)

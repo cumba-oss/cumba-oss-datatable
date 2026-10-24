@@ -25,6 +25,11 @@ public final class LocalDictionarySource implements DictionarySource
 
     private final Path dir;
 
+    /**
+     * @param aDir
+     *            the directory holding the unpacked raw distribution; it is only checked to be a
+     *            directory when {@link #resolve()} is called
+     */
     public LocalDictionarySource(Path aDir)
     {
         this.dir = aDir;

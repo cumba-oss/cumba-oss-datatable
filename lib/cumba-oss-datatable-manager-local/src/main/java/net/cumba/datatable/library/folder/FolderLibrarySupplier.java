@@ -12,6 +12,11 @@ import net.cumba.datatable.library.ILibraryProvider;
 import net.cumba.datatable.library.ILibrarySupplier;
 import org.jspecify.annotations.Nullable;
 
+/**
+ * Library supplier, registered as an {@code ILibrarySupplier} service, for local folders: it hands
+ * out a {@link FolderLibraryProvider} for a {@code file:} URI that denotes an existing directory,
+ * whatever file info is passed.
+ */
 public class FolderLibrarySupplier implements ILibrarySupplier
 {
 

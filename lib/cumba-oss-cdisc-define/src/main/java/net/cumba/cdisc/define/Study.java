@@ -8,7 +8,10 @@ import lombok.Builder;
 import lombok.Value;
 import lombok.extern.jackson.Jacksonized;
 
-// Study
+/**
+ * The ODM {@code Study} element of an {@link ODM} document: the study {@code OID}, its
+ * {@link GlobalVariables} and its {@link MetaDataVersion}s.
+ */
 @Value
 @Builder
 @Jacksonized

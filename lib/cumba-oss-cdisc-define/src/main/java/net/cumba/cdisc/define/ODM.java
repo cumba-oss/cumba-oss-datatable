@@ -9,7 +9,11 @@ import lombok.Builder;
 import lombok.Value;
 import lombok.extern.jackson.Jacksonized;
 
-// Root element
+/**
+ * The root {@code ODM} element of a Define-XML document, as returned by {@link DefineXmlParser}:
+ * the file-level attributes and the {@link Study} elements. An attribute absent from the source is
+ * {@code null}.
+ */
 @Value
 @Builder
 @Jacksonized

@@ -7,7 +7,11 @@ import lombok.Builder;
 import lombok.Value;
 import lombok.extern.jackson.Jacksonized;
 
-// Standard
+/**
+ * The Define-XML 2.1 {@code def:Standard} element: a standard or controlled terminology package the
+ * document refers to, identified by its {@code OID} and described by name, type, publishing set,
+ * version and status. An attribute absent from the source is {@code null}.
+ */
 @Value
 @Builder
 @Jacksonized

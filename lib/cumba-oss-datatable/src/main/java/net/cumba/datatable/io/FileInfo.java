@@ -106,6 +106,21 @@ public class FileInfo
     }
 
 
+    /**
+     * Create a standard implementation for the given file name extension and File Type Name, with a
+     * fixed UUID. The file name pattern matches any name ending in {@code .<extension>} (case
+     * insensitive); the description is {@code "<name> (*.<extension>)"}.
+     *
+     * @param aExtension
+     *            the file name extension (e.g. json or csv), used as is inside the regular
+     *            expression of the pattern.
+     * @param aName
+     *            the file type name. This is a short explanatory name that makes this info unique.
+     * @param aUUID
+     *            the UUID identifying the file info; if this is {@code null} or blank, a random
+     *            UUID is generated (see {@link #create(String, String, String, String)}).
+     * @return the created file info.
+     */
     public static FileInfo createFor(String aExtension, String aName, @Nullable String aUUID)
     {
         String pattern = "(?i).*\\." + aExtension;
@@ -213,9 +228,19 @@ public class FileInfo
         return description;
     }
 
+    /**
+     * The builder for {@link FileInfo} (completed by Lombok); its {@link #build()} requires a UUID.
+     */
     public static class FileInfoBuilder
     {
 
+        /**
+         * Build the file info.
+         *
+         * @return the new file info.
+         * @throws IllegalStateException
+         *             if the UUID is {@code null} or blank.
+         */
         public FileInfo build()
         {
             if (CDT.isBlankOrNull(uuid))

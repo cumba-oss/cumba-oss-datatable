@@ -11,7 +11,9 @@ import lombok.Value;
 import lombok.extern.jackson.Jacksonized;
 import org.jspecify.annotations.Nullable;
 
-// ItemGroupDef (Dataset)
+/**
+ * The ODM {@code ItemGroupDef} element: a dataset definition with its ItemRefs and its def:leaf.
+ */
 @Value
 @Builder(toBuilder = true)
 @Jacksonized

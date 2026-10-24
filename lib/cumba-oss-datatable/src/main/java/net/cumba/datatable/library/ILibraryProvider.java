@@ -15,6 +15,11 @@ import net.cumba.datatable.io.IGenericProvider;
 import net.cumba.datatable.io.Property;
 import org.jspecify.annotations.Nullable;
 
+/**
+ * A provider that reads an {@link IDataTableLibrary} (a container of several tables, such as a
+ * folder, a workbook or a transport file) from a URI, and lists the library's members and their
+ * columns.
+ */
 public interface ILibraryProvider extends IGenericProvider<IDataTableLibrary>
 {
 
@@ -213,14 +218,47 @@ public interface ILibraryProvider extends IGenericProvider<IDataTableLibrary>
     }
 
 
+    /**
+     * List the members (tables) of a library this provider has read.
+     *
+     * @param aLibrary
+     *            the library; implementations return an empty stream for a library they did not
+     *            provide.
+     * @return the members of the library; the caller closes the stream.
+     * @throws IOException
+     *             if the members cannot be read.
+     */
     Stream<? extends ILibraryMember> provideLibraryMembers(IDataTableLibrary aLibrary)
         throws IOException;
 
 
+    /**
+     * List the column metadata of one library member without loading its rows.
+     *
+     * @param aMember
+     *            a member of a library this provider has read; implementations return an empty
+     *            stream for a member they did not provide.
+     * @return the columns of the member in column order, empty when the provider has none for it;
+     *         the caller closes the stream.
+     * @throws IOException
+     *             if the member's metadata cannot be read.
+     */
     Stream<? extends DataTableColumnMeta> provideLibraryMemberColumns(ILibraryMember aMember)
         throws IOException;
 
 
+    /**
+     * Retrieve a provider-specific attribute of a library, keyed by one of the {@code ATTRIBUTE_*}
+     * constants. The default answers {@link #ATTRIBUTE_META_DATA} with
+     * {@link IDataTableLibrary#getMetadata()} and nothing else.
+     *
+     * @param aLibrary
+     *            the library to read the attribute of.
+     * @param aAttributeKey
+     *            the attribute key, may be {@code null}.
+     * @return the attribute value, or {@code null} if the key is unknown or the library has no such
+     *         attribute.
+     */
     default @Nullable Object getLibraryAttribute(IDataTableLibrary aLibrary,
             @Nullable String aAttributeKey)
     {

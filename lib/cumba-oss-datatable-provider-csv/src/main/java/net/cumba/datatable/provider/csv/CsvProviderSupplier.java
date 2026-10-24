@@ -7,6 +7,10 @@ import net.cumba.datatable.io.FileInfo;
 import net.cumba.datatable.provider.IDataTableProvider;
 import org.jspecify.annotations.Nullable;
 
+/**
+ * SPI supplier that creates a {@link CsvTableProvider} for {@code .csv} URIs, matched by the given
+ * {@link FileInfo} or, without one, by the file extension.
+ */
 public class CsvProviderSupplier extends AbstractProviderSupplier
 {
 
@@ -17,6 +21,10 @@ public class CsvProviderSupplier extends AbstractProviderSupplier
 
     public static final List<FileInfo> FIS = List.of(FI_CSV);
 
+    /**
+     * Creates the supplier for {@link #FIS}; instantiated by the {@link java.util.ServiceLoader}
+     * through its {@code META-INF/services} registration.
+     */
     public CsvProviderSupplier()
     {
         super(FIS);

@@ -56,6 +56,13 @@ public class DataValueMissing implements IDataValue
     @NonNull
     private final MissingValue value;
 
+    /**
+     * Create a missing value from its byte code (see {@link MissingValue#forValue(int)}).
+     *
+     * @param aValue
+     *            the byte code of the missing value; an unknown code yields
+     *            {@link MissingValue#MIS_ERROR}.
+     */
     public DataValueMissing(int aValue)
     {
         this(MissingValue.forValue(aValue));

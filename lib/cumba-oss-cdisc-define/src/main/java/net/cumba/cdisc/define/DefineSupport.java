@@ -34,6 +34,23 @@ public class DefineSupport
     }
 
 
+    /**
+     * Finds an element of the given stream whose {@code Name} equals the given name. {@code null}
+     * elements are skipped, and a {@code null} name matches an element that has no {@code Name}.
+     * When several elements match, which one is returned is not specified
+     * ({@link Stream#findAny()}). The stream is consumed.
+     *
+     * @param <T>
+     *            the type of the named elements.
+     * @param aStream
+     *            the elements to search; {@code null} is treated as an empty stream.
+     * @param aName
+     *            the name to look for; may be {@code null}.
+     * @param aCompareCaseInsensitive
+     *            {@code true} to compare names ignoring case, {@code false} to compare them
+     *            exactly.
+     * @return a matching element, or an empty optional when none matches.
+     */
     public static <T extends INamedElement> Optional<T> filterByName(@Nullable Stream<T> aStream,
             @Nullable String aName, boolean aCompareCaseInsensitive)
     {
@@ -49,6 +66,15 @@ public class DefineSupport
     }
 
 
+    /**
+     * Returns the description text of the given element, as
+     * {@link #getDescriptionString(Description)} reads it.
+     *
+     * @param aElement
+     *            the element whose description to read; may be {@code null}.
+     * @return the text of the first {@link TranslatedText} of the element's description, or {@code
+     *         null} when the element is {@code null} or has no description or no translated text.
+     */
     public static @Nullable String getDescriptionString(@Nullable IDescribedElement aElement)
     {
         if (aElement == null)
@@ -59,6 +85,16 @@ public class DefineSupport
     }
 
 
+    /**
+     * Returns the text of the first {@link TranslatedText} of the given description, whatever its
+     * language. Text written directly in the {@code Description} element (without a {@code
+     * TranslatedText}) is not read.
+     *
+     * @param aDescription
+     *            the description to read; may be {@code null}.
+     * @return the first translated text, or {@code null} when the description is {@code null}, has
+     *         no translated text, or the first one has no text.
+     */
     public static @Nullable String getDescriptionString(@Nullable Description aDescription)
     {
         if (aDescription == null)
@@ -184,6 +220,13 @@ public class DefineSupport
     }
 
 
+    /**
+     * Returns the {@link Study} elements of the define's root {@link ODM} element, in document
+     * order.
+     *
+     * @return the studies; the stream may be empty but is never {@code null}; {@code null} entries
+     *         are skipped.
+     */
     public Stream<Study> getStudies()
     {
         List<Study> studies = odm.getStudies();
@@ -196,6 +239,12 @@ public class DefineSupport
     }
 
 
+    /**
+     * Returns the {@link GlobalVariables} of every study of the define, in document order; studies
+     * without them contribute nothing.
+     *
+     * @return the global variables; the stream may be empty but is never {@code null}.
+     */
     public Stream<GlobalVariables> getGlobalVariables()
     {
         return getStudies()//
@@ -204,6 +253,12 @@ public class DefineSupport
     }
 
 
+    /**
+     * Returns the {@link MetaDataVersion} elements of every study of the define, in document order.
+     *
+     * @return the metadata versions; the stream may be empty but is never {@code null}; {@code
+     *         null} entries are skipped.
+     */
     public Stream<MetaDataVersion> getMetaDataVersions()
     {
         return getStudies()//
@@ -212,6 +267,13 @@ public class DefineSupport
     }
 
 
+    /**
+     * Returns the dataset definitions ({@link ItemGroupDef}) of every metadata version of every
+     * study of the define, in document order.
+     *
+     * @return the dataset definitions; the stream may be empty but is never {@code null}; {@code
+     *         null} entries are skipped.
+     */
     public Stream<ItemGroupDef> getItemGroupDefs()
     {
         return getMetaDataVersions()//
@@ -220,6 +282,13 @@ public class DefineSupport
     }
 
 
+    /**
+     * Returns the variable definitions ({@link ItemDef}) of every metadata version of every study
+     * of the define, in document order.
+     *
+     * @return the variable definitions; the stream may be empty but is never {@code null}; {@code
+     *         null} entries are skipped.
+     */
     public Stream<ItemDef> getItemDefs()
     {
         return getMetaDataVersions()//
@@ -228,6 +297,16 @@ public class DefineSupport
     }
 
 
+    /**
+     * Returns the variable definition ({@link ItemDef}) whose {@code OID} equals the given one,
+     * searched across all metadata versions. A {@code null} OID matches an element that has no
+     * {@code OID}.
+     *
+     * @param aOid
+     *            the OID to look for; may be {@code null}.
+     * @return the matching variable definition ({@link ItemDef}), or an empty optional when there
+     *         is none.
+     */
     public Optional<ItemDef> getItemDefByOid(@Nullable String aOid)
     {
         return getItemDefs()//
@@ -236,12 +315,35 @@ public class DefineSupport
     }
 
 
+    /**
+     * Finds a variable definition ({@link ItemDef}) by its {@code Name}, searched across all
+     * metadata versions. Names are compared case-insensitively
+     * ({@link net.cumba.datatable.help.CDT#equalsIgnoreCase(String, String)}). A {@code null} name
+     * matches an element that has no {@code Name}. Variables of different datasets can share a
+     * name; which match is returned is then not specified.
+     *
+     * @param aName
+     *            the variable name to look for; may be {@code null}.
+     * @return a matching variable definition, or an empty optional when none matches.
+     */
     public Optional<ItemDef> getItemDefByName(@Nullable String aName)
     {
         return getItemDefByName(aName, NAMES_CASE_INSENSITIVE);
     }
 
 
+    /**
+     * Finds a variable definition ({@link ItemDef}) by its {@code Name}, searched across all
+     * metadata versions. A {@code null} name matches an element that has no {@code Name}. Variables
+     * of different datasets can share a name; which match is returned is then not specified.
+     *
+     * @param aName
+     *            the variable name to look for; may be {@code null}.
+     * @param aCompareCaseInsensitive
+     *            {@code true} to compare names ignoring case, {@code false} to compare them
+     *            exactly.
+     * @return a matching variable definition, or an empty optional when none matches.
+     */
     public Optional<ItemDef> getItemDefByName(@Nullable String aName,
             boolean aCompareCaseInsensitive)
     {
@@ -249,6 +351,13 @@ public class DefineSupport
     }
 
 
+    /**
+     * Returns the codelists ({@link CodeList}) of every metadata version of every study of the
+     * define, in document order.
+     *
+     * @return the codelists; the stream may be empty but is never {@code null}; {@code null}
+     *         entries are skipped.
+     */
     public Stream<CodeList> getCodeLists()
     {
         return getMetaDataVersions()//
@@ -257,6 +366,13 @@ public class DefineSupport
     }
 
 
+    /**
+     * Returns the method definitions ({@link MethodDef}) of every metadata version of every study
+     * of the define, in document order.
+     *
+     * @return the method definitions; the stream may be empty but is never {@code null}; {@code
+     *         null} entries are skipped.
+     */
     public Stream<MethodDef> getMethodDefs()
     {
         return getMetaDataVersions()//
@@ -265,6 +381,13 @@ public class DefineSupport
     }
 
 
+    /**
+     * Returns the value list definitions ({@link ValueListDef}) of every metadata version of every
+     * study of the define, in document order.
+     *
+     * @return the value list definitions; the stream may be empty but is never {@code null}; {@code
+     *         null} entries are skipped.
+     */
     public Stream<ValueListDef> getValueListDefs()
     {
         return getMetaDataVersions()//
@@ -273,6 +396,13 @@ public class DefineSupport
     }
 
 
+    /**
+     * Returns the where clause definitions ({@link WhereClauseDef}) of every metadata version of
+     * every study of the define, in document order.
+     *
+     * @return the where clause definitions; the stream may be empty but is never {@code null};
+     *         {@code null} entries are skipped.
+     */
     public Stream<WhereClauseDef> getWhereClauseDefs()
     {
         return getMetaDataVersions()//
@@ -281,6 +411,13 @@ public class DefineSupport
     }
 
 
+    /**
+     * Returns the comment definitions ({@link CommentDef}) of every metadata version of every study
+     * of the define, in document order.
+     *
+     * @return the comment definitions; the stream may be empty but is never {@code null}; {@code
+     *         null} entries are skipped.
+     */
     public Stream<CommentDef> getCommentDefs()
     {
         return getMetaDataVersions()//
@@ -289,6 +426,13 @@ public class DefineSupport
     }
 
 
+    /**
+     * Returns the {@link Standard} elements of the {@code def:Standards} of every metadata version
+     * of every study of the define, in document order. A Define-XML document before 2.1 has none.
+     *
+     * @return the standards; the stream may be empty but is never {@code null}; {@code null}
+     *         entries are skipped.
+     */
     public Stream<Standard> getStandards()
     {
         return getMetaDataVersions()//
@@ -297,6 +441,14 @@ public class DefineSupport
     }
 
 
+    /**
+     * Returns the codelist ({@link CodeList}) whose {@code OID} equals the given one, searched
+     * across all metadata versions. A {@code null} OID matches an element that has no {@code OID}.
+     *
+     * @param aOid
+     *            the OID to look for; may be {@code null}.
+     * @return the matching codelist ({@link CodeList}), or an empty optional when there is none.
+     */
     public Optional<CodeList> getCodeListByOid(@Nullable String aOid)
     {
         return getCodeLists()//
@@ -305,6 +457,16 @@ public class DefineSupport
     }
 
 
+    /**
+     * Returns the method definition ({@link MethodDef}) whose {@code OID} equals the given one,
+     * searched across all metadata versions. A {@code null} OID matches an element that has no
+     * {@code OID}.
+     *
+     * @param aOid
+     *            the OID to look for; may be {@code null}.
+     * @return the matching method definition ({@link MethodDef}), or an empty optional when there
+     *         is none.
+     */
     public Optional<MethodDef> getMethodDefByOID(@Nullable String aOid)
     {
         return getMethodDefs()//
@@ -313,6 +475,16 @@ public class DefineSupport
     }
 
 
+    /**
+     * Returns the comment definition ({@link CommentDef}) whose {@code OID} equals the given one,
+     * searched across all metadata versions. A {@code null} OID matches an element that has no
+     * {@code OID}.
+     *
+     * @param aOid
+     *            the OID to look for; may be {@code null}.
+     * @return the matching comment definition ({@link CommentDef}), or an empty optional when there
+     *         is none.
+     */
     public Optional<CommentDef> getCommentDefByOID(@Nullable String aOid)
     {
         return getCommentDefs()//
@@ -321,6 +493,14 @@ public class DefineSupport
     }
 
 
+    /**
+     * Returns the standard ({@link Standard}) whose {@code OID} equals the given one, searched
+     * across all metadata versions. A {@code null} OID matches an element that has no {@code OID}.
+     *
+     * @param aOid
+     *            the OID to look for; may be {@code null}.
+     * @return the matching standard ({@link Standard}), or an empty optional when there is none.
+     */
     public Optional<Standard> getStandardByOID(@Nullable String aOid)
     {
         return getStandards()//
@@ -329,6 +509,16 @@ public class DefineSupport
     }
 
 
+    /**
+     * Returns the where clause definition ({@link WhereClauseDef}) whose {@code OID} equals the
+     * given one, searched across all metadata versions. A {@code null} OID matches an element that
+     * has no {@code OID}.
+     *
+     * @param aOid
+     *            the OID to look for; may be {@code null}.
+     * @return the matching where clause definition ({@link WhereClauseDef}), or an empty optional
+     *         when there is none.
+     */
     public Optional<WhereClauseDef> getWhereClauseDefByOid(@Nullable String aOid)
     {
         return getWhereClauseDefs()//
@@ -337,6 +527,16 @@ public class DefineSupport
     }
 
 
+    /**
+     * Returns the value list definition ({@link ValueListDef}) whose {@code OID} equals the given
+     * one, searched across all metadata versions. A {@code null} OID matches an element that has no
+     * {@code OID}.
+     *
+     * @param aOid
+     *            the OID to look for; may be {@code null}.
+     * @return the matching value list definition ({@link ValueListDef}), or an empty optional when
+     *         there is none.
+     */
     public Optional<ValueListDef> getValueListDefByOid(@Nullable String aOid)
     {
         return getValueListDefs()//
@@ -345,12 +545,33 @@ public class DefineSupport
     }
 
 
+    /**
+     * Finds a dataset definition ({@link ItemGroupDef}) by its {@code Name}, searched across all
+     * metadata versions. Names are compared case-insensitively
+     * ({@link net.cumba.datatable.help.CDT#equalsIgnoreCase(String, String)}). A {@code null} name
+     * matches an element that has no {@code Name}.
+     *
+     * @param aName
+     *            the dataset name to look for; may be {@code null}.
+     * @return a matching dataset definition, or an empty optional when none matches.
+     */
     public Optional<ItemGroupDef> getItemGroupDefByName(@Nullable String aName)
     {
         return getItemGroupDefByName(aName, NAMES_CASE_INSENSITIVE);
     }
 
 
+    /**
+     * Finds a dataset definition ({@link ItemGroupDef}) by its {@code Name}, searched across all
+     * metadata versions. A {@code null} name matches an element that has no {@code Name}.
+     *
+     * @param aName
+     *            the dataset name to look for; may be {@code null}.
+     * @param aCompareCaseInsensitive
+     *            {@code true} to compare names ignoring case, {@code false} to compare them
+     *            exactly.
+     * @return a matching dataset definition, or an empty optional when none matches.
+     */
     public Optional<ItemGroupDef> getItemGroupDefByName(@Nullable String aName,
             boolean aCompareCaseInsensitive)
     {
@@ -358,6 +579,16 @@ public class DefineSupport
     }
 
 
+    /**
+     * Returns the dataset definition ({@link ItemGroupDef}) whose {@code OID} equals the given one,
+     * searched across all metadata versions. A {@code null} OID matches an element that has no
+     * {@code OID}.
+     *
+     * @param aOid
+     *            the OID to look for; may be {@code null}.
+     * @return the matching dataset definition ({@link ItemGroupDef}), or an empty optional when
+     *         there is none.
+     */
     public Optional<ItemGroupDef> getItemGroupDefByOid(@Nullable String aOid)
     {
         return getItemGroupDefs()//
@@ -366,6 +597,19 @@ public class DefineSupport
     }
 
 
+    /**
+     * Finds the dataset definition ({@link ItemGroupDef}) whose data file, as resolved by
+     * {@link #getUriFor(ItemGroupDef)}, equals the given URI. The URIs are compared with
+     * {@link URI#equals(Object)}, without normalisation. A {@code null} URI matches a dataset
+     * definition that has no {@code def:leaf} or no {@code href}.
+     *
+     * @param aUri
+     *            the data file URI to look for; may be {@code null}.
+     * @return a matching dataset definition, or an empty optional when none matches.
+     * @throws IllegalArgumentException
+     *             when the {@code href} of a dataset definition visited before the match is not a
+     *             valid URI reference (see {@link #getUriFor(ItemGroupDef)}).
+     */
     public Optional<ItemGroupDef> getItemGroupDefByURI(@Nullable URI aUri)
     {
         return getItemGroupDefs()//
@@ -374,6 +618,17 @@ public class DefineSupport
     }
 
 
+    /**
+     * Returns the variable definitions ({@link ItemDef}) of the given dataset, in the order of its
+     * {@link ItemRef}s. Each reference is resolved by its {@code ItemOID} with
+     * {@link #getItemDefByOid(String)}; a reference whose variable definition is not found is
+     * skipped.
+     *
+     * @param aGroup
+     *            the dataset definition; may be {@code null}.
+     * @return the variable definitions; empty when the dataset is {@code null} or has no item
+     *         references, never {@code null}.
+     */
     public Stream<ItemDef> getItemsForItemGroup(@Nullable ItemGroupDef aGroup)
     {
         if (aGroup == null)
@@ -389,12 +644,38 @@ public class DefineSupport
     }
 
 
+    /**
+     * Finds a variable of the given dataset by its {@code Name}, among the variables
+     * {@link #getItemsForItemGroup(ItemGroupDef)} returns. Names are compared case-insensitively
+     * ({@link net.cumba.datatable.help.CDT#equalsIgnoreCase(String, String)}). A {@code null} name
+     * matches an element that has no {@code Name}.
+     *
+     * @param aGroup
+     *            the dataset definition; may be {@code null}, which matches nothing.
+     * @param aName
+     *            the variable name to look for; may be {@code null}.
+     * @return a matching variable definition, or an empty optional when none matches.
+     */
     public Optional<ItemDef> getItemForName(@Nullable ItemGroupDef aGroup, @Nullable String aName)
     {
         return getItemForName(aGroup, aName, NAMES_CASE_INSENSITIVE);
     }
 
 
+    /**
+     * Finds a variable of the given dataset by its {@code Name}, among the variables
+     * {@link #getItemsForItemGroup(ItemGroupDef)} returns. A {@code null} name matches a variable
+     * that has no {@code Name}.
+     *
+     * @param aGroup
+     *            the dataset definition; may be {@code null}, which matches nothing.
+     * @param aName
+     *            the variable name to look for; may be {@code null}.
+     * @param aCompareCaseInsensitive
+     *            {@code true} to compare names ignoring case, {@code false} to compare them
+     *            exactly.
+     * @return a matching variable definition, or an empty optional when none matches.
+     */
     public Optional<ItemDef> getItemForName(@Nullable ItemGroupDef aGroup, @Nullable String aName,
             boolean aCompareCaseInsensitive)
     {
@@ -402,6 +683,18 @@ public class DefineSupport
     }
 
 
+    /**
+     * Returns the location of the given dataset's data file: the {@code href} of its {@code
+     * def:leaf}, resolved against the URI of this define.
+     *
+     * @param aItemGroup
+     *            the dataset definition; may be {@code null}.
+     * @return the resolved data file URI, or {@code null} when the dataset definition is {@code
+     *         null} or has no {@code def:leaf} or no {@code href}.
+     * @throws IllegalArgumentException
+     *             when the {@code href} is not a valid URI reference (for example an unescaped
+     *             space), see {@link URI#create(String)}.
+     */
     public @Nullable URI getUriFor(@Nullable ItemGroupDef aItemGroup)
     {
         if (aItemGroup == null)

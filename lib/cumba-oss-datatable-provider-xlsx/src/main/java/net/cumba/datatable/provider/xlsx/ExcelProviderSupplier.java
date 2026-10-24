@@ -27,6 +27,10 @@ public class ExcelProviderSupplier extends AbstractProviderSupplier
 
     public static final List<FileInfo> FIS = List.of(FI_XLSX);
 
+    /**
+     * Creates the supplier for {@link #FIS}; instantiated by the {@link java.util.ServiceLoader}
+     * through its {@code META-INF/services} registration.
+     */
     public ExcelProviderSupplier()
     {
         super(FIS);

@@ -44,6 +44,15 @@ public enum FindingScope
     private static final Map<String, FindingScope> LOOKUP = Stream.of(values())
             .collect(Collectors.toMap(FindingScope::getJsonValue, Function.identity()));
 
+    /**
+     * Resolve the JSON form of a constant (its {@code jsonValue}, matched exactly and
+     * case-sensitively); used by Jackson when reading a report.
+     *
+     * @param value
+     *            the JSON string, may be {@code null}.
+     * @return the constant with that JSON value, or {@code null} for {@code null} or an unknown
+     *         value.
+     */
     @JsonCreator
     public static @Nullable FindingScope fromJson(@Nullable String value)
     {

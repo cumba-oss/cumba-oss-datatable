@@ -28,6 +28,18 @@ public class DataBrowserMember implements ILibraryMember
     @Getter
     private final @Nullable String label;
 
+    /**
+     * Create a member; two members are equal when they have the same library and URI.
+     *
+     * @param aLibrary
+     *            the library that resolved the member.
+     * @param aUri
+     *            the URI the dataset is loaded from.
+     * @param aName
+     *            the member name.
+     * @param aLabel
+     *            the member label, may be null.
+     */
     public DataBrowserMember(DataBrowserLibrary aLibrary, URI aUri, String aName,
             @Nullable String aLabel)
     {

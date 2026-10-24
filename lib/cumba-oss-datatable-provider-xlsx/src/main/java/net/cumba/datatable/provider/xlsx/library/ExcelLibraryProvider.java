@@ -25,6 +25,11 @@ import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.jspecify.annotations.Nullable;
 
+/**
+ * Provides an {@code .xlsx} workbook as a library with one member per sheet. Opening the library
+ * samples the header and the first rows of every sheet so the members can show column names and
+ * guessed types before a sheet is read; a sheet whose sampling fails is listed without columns.
+ */
 public class ExcelLibraryProvider implements ILibraryProvider
 {
 

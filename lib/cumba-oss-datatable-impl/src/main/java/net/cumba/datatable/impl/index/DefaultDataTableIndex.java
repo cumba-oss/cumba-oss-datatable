@@ -15,6 +15,13 @@ public class DefaultDataTableIndex implements IDataTableIndex
 
     private final IDataTableView[] blocks;
 
+    /**
+     * Creates an index over the given blocks, in the order given; the array is copied, the views
+     * are not.
+     *
+     * @param aBlocks
+     *            the blocks of the index, each a view on the rows of one key group.
+     */
     public DefaultDataTableIndex(@NonNull IDataTableView[] aBlocks)
     {
         blocks = Arrays.copyOf(aBlocks, aBlocks.length);

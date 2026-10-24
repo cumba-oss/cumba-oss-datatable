@@ -32,30 +32,72 @@ public final class TestMetadataFixtures
     }
 
 
+    /**
+     * Starts a metadata library fixture.
+     *
+     * @param aName
+     *            the library name
+     * @return a new library builder
+     */
     public static LibBuilder lib(String aName)
     {
         return new LibBuilder(aName);
     }
 
 
+    /**
+     * Starts a dataset metadata fixture.
+     *
+     * @param aName
+     *            the dataset name
+     * @return a new dataset builder
+     */
     public static TableBuilder table(String aName)
     {
         return new TableBuilder(aName);
     }
 
 
+    /**
+     * Starts a column metadata fixture.
+     *
+     * @param aName
+     *            the column name
+     * @param aIndex
+     *            the ordinal index of the column in its dataset, reported by {@code getIndex()}
+     * @param aType
+     *            the column's value type
+     * @return a new column builder
+     */
     public static ColumnBuilder column(String aName, int aIndex, DataValueType aType)
     {
         return new ColumnBuilder(aName, aIndex, aType);
     }
 
 
+    /**
+     * Starts a codelist fixture; its value type is always {@link DataValueType#STRING}.
+     *
+     * @param aName
+     *            the codelist name
+     * @return a new codelist builder
+     */
     public static CodelistBuilder codelist(String aName)
     {
         return new CodelistBuilder(aName);
     }
 
 
+    /**
+     * A codelist term without an NCI concept id (see {@link #entry(String, String, String)}), so it
+     * never appears in a code map.
+     *
+     * @param aCode
+     *            the submission value
+     * @param aDecode
+     *            the decoded value
+     * @return the term, carrying no metadata of its own
+     */
     public static ICodelistEntry entry(String aCode, String aDecode)
     {
         return new FixtureCodelistEntry(aCode, aDecode, null);
@@ -83,6 +125,10 @@ public final class TestMetadataFixtures
     // Builders
     // ------------------------------------------------------------------
 
+    /**
+     * Builds an {@link IMetadataLibrary} fixture. Its dataset lookup by name ignores case, its
+     * codelist lookup does not, and it reports column names as case-insensitive.
+     */
     public static final class LibBuilder
     {
 
@@ -102,6 +148,13 @@ public final class TestMetadataFixtures
         }
 
 
+        /**
+         * Sets the library version; unset, the library reports {@code null}.
+         *
+         * @param aVersion
+         *            the version
+         * @return this builder
+         */
         public LibBuilder version(String aVersion)
         {
             version = aVersion;
@@ -109,6 +162,13 @@ public final class TestMetadataFixtures
         }
 
 
+        /**
+         * Adds a dataset; the library lists its datasets in the order added.
+         *
+         * @param aTable
+         *            the dataset metadata
+         * @return this builder
+         */
         public LibBuilder table(IDataTableMetadata aTable)
         {
             tables.add(aTable);
@@ -116,6 +176,13 @@ public final class TestMetadataFixtures
         }
 
 
+        /**
+         * Adds a codelist; the library lists its codelists in the order added.
+         *
+         * @param aCodelist
+         *            the codelist
+         * @return this builder
+         */
         public LibBuilder codelist(ICodeList aCodelist)
         {
             codelists.add(aCodelist);
@@ -123,6 +190,15 @@ public final class TestMetadataFixtures
         }
 
 
+        /**
+         * Adds a library-level metadata value, replacing an earlier value of the same key.
+         *
+         * @param aKey
+         *            the metadata key
+         * @param aValue
+         *            the value; not {@code null}, which {@link #build()} refuses
+         * @return this builder
+         */
         public LibBuilder meta(String aKey, Object aValue)
         {
             meta.put(aKey, aValue);
@@ -130,6 +206,13 @@ public final class TestMetadataFixtures
         }
 
 
+        /**
+         * Builds the immutable library from the values set so far; the builder may be reused.
+         *
+         * @return the library fixture
+         * @throws NullPointerException
+         *             when a metadata value, or an element added to this builder, is {@code null}
+         */
         public IMetadataLibrary build()
         {
             return new FixtureLibrary(name, version, List.copyOf(tables), List.copyOf(codelists),
@@ -138,6 +221,10 @@ public final class TestMetadataFixtures
     }
 
 
+    /**
+     * Builds an {@link IDataTableMetadata} fixture. Its column lookup by name ignores case, and it
+     * has no table URI.
+     */
     public static final class TableBuilder
     {
 
@@ -161,6 +248,13 @@ public final class TestMetadataFixtures
         }
 
 
+        /**
+         * Sets the dataset label; unset, the dataset reports {@code null}.
+         *
+         * @param aLabel
+         *            the label
+         * @return this builder
+         */
         public TableBuilder label(String aLabel)
         {
             label = aLabel;
@@ -168,6 +262,14 @@ public final class TestMetadataFixtures
         }
 
 
+        /**
+         * Sets the observation class name, for example {@code FINDINGS}; unset, the dataset reports
+         * {@code null}.
+         *
+         * @param aClassName
+         *            the class name
+         * @return this builder
+         */
         public TableBuilder className(String aClassName)
         {
             className = aClassName;
@@ -187,6 +289,13 @@ public final class TestMetadataFixtures
         }
 
 
+        /**
+         * Sets the dataset structure description; unset, the dataset reports {@code null}.
+         *
+         * @param aStructure
+         *            the structure description
+         * @return this builder
+         */
         public TableBuilder structure(String aStructure)
         {
             structure = aStructure;
@@ -194,6 +303,13 @@ public final class TestMetadataFixtures
         }
 
 
+        /**
+         * Adds a column; the dataset lists its columns in the order added.
+         *
+         * @param aCol
+         *            the column metadata
+         * @return this builder
+         */
         public TableBuilder column(IColumnMetadata aCol)
         {
             columns.add(aCol);
@@ -201,6 +317,15 @@ public final class TestMetadataFixtures
         }
 
 
+        /**
+         * Adds a dataset-level metadata value, replacing an earlier value of the same key.
+         *
+         * @param aKey
+         *            the metadata key
+         * @param aValue
+         *            the value; not {@code null}, which {@link #build()} refuses
+         * @return this builder
+         */
         public TableBuilder meta(String aKey, Object aValue)
         {
             meta.put(aKey, aValue);
@@ -208,6 +333,14 @@ public final class TestMetadataFixtures
         }
 
 
+        /**
+         * Builds the immutable dataset metadata from the values set so far; the builder may be
+         * reused.
+         *
+         * @return the dataset fixture
+         * @throws NullPointerException
+         *             when a metadata value, or an element added to this builder, is {@code null}
+         */
         public IDataTableMetadata build()
         {
             return new FixtureTable(name, label, className, List.copyOf(subClassNames), structure,
@@ -216,6 +349,10 @@ public final class TestMetadataFixtures
     }
 
 
+    /**
+     * Builds an {@link IColumnMetadata} fixture. It has no display format and no native type, a key
+     * sequence of {@code 0} and is never a by-group column.
+     */
     public static final class ColumnBuilder
     {
 
@@ -245,6 +382,13 @@ public final class TestMetadataFixtures
         }
 
 
+        /**
+         * Sets the column label; unset, the column reports {@code null}.
+         *
+         * @param aLabel
+         *            the label
+         * @return this builder
+         */
         public ColumnBuilder label(String aLabel)
         {
             label = aLabel;
@@ -252,6 +396,14 @@ public final class TestMetadataFixtures
         }
 
 
+        /**
+         * Sets the CDISC core designation, for example {@code Req}, {@code Exp} or {@code Perm};
+         * unset, the column reports {@code null}.
+         *
+         * @param aCore
+         *            the core designation
+         * @return this builder
+         */
         public ColumnBuilder core(String aCore)
         {
             core = aCore;
@@ -259,6 +411,14 @@ public final class TestMetadataFixtures
         }
 
 
+        /**
+         * Sets the column role, for example {@code Identifier} or {@code Timing}; unset, the column
+         * reports {@code null}.
+         *
+         * @param aRole
+         *            the role
+         * @return this builder
+         */
         public ColumnBuilder role(String aRole)
         {
             role = aRole;
@@ -266,6 +426,14 @@ public final class TestMetadataFixtures
         }
 
 
+        /**
+         * Sets the name of the codelist the column refers to; unset, the column reports
+         * {@code null}.
+         *
+         * @param aCodelist
+         *            the codelist name
+         * @return this builder
+         */
         public ColumnBuilder codelist(String aCodelist)
         {
             codelist = aCodelist;
@@ -273,6 +441,13 @@ public final class TestMetadataFixtures
         }
 
 
+        /**
+         * Sets the column length; unset, the column reports {@code 0}, meaning no length specified.
+         *
+         * @param aLength
+         *            the length
+         * @return this builder
+         */
         public ColumnBuilder length(int aLength)
         {
             length = aLength;
@@ -280,6 +455,15 @@ public final class TestMetadataFixtures
         }
 
 
+        /**
+         * Adds a column-level metadata value, replacing an earlier value of the same key.
+         *
+         * @param aKey
+         *            the metadata key
+         * @param aValue
+         *            the value; not {@code null}, which {@link #build()} refuses
+         * @return this builder
+         */
         public ColumnBuilder meta(String aKey, Object aValue)
         {
             meta.put(aKey, aValue);
@@ -287,6 +471,14 @@ public final class TestMetadataFixtures
         }
 
 
+        /**
+         * Builds the immutable column metadata from the values set so far; the builder may be
+         * reused.
+         *
+         * @return the column fixture
+         * @throws NullPointerException
+         *             when a metadata value, or an element added to this builder, is {@code null}
+         */
         public IColumnMetadata build()
         {
             return new FixtureColumn(name, label, index, type, core, role, codelist, length,
@@ -295,6 +487,9 @@ public final class TestMetadataFixtures
     }
 
 
+    /**
+     * Builds an {@link ICodeList} fixture whose value type is always {@link DataValueType#STRING}.
+     */
     public static final class CodelistBuilder
     {
 
@@ -314,6 +509,15 @@ public final class TestMetadataFixtures
         }
 
 
+        /**
+         * Sets whether the codelist is extensible; unset, the codelist reports {@code null},
+         * meaning unknown.
+         *
+         * @param aExt
+         *            {@code true} for extensible, {@code false} for non-extensible, {@code null}
+         *            for unknown
+         * @return this builder
+         */
         public CodelistBuilder extensible(Boolean aExt)
         {
             extensible = aExt;
@@ -321,6 +525,13 @@ public final class TestMetadataFixtures
         }
 
 
+        /**
+         * Adds a term; the codelist lists its terms in the order added.
+         *
+         * @param aEntry
+         *            the term
+         * @return this builder
+         */
         public CodelistBuilder entry(ICodelistEntry aEntry)
         {
             entries.add(aEntry);
@@ -328,6 +539,15 @@ public final class TestMetadataFixtures
         }
 
 
+        /**
+         * Adds a term without a concept id, see {@link TestMetadataFixtures#entry(String, String)}.
+         *
+         * @param aCode
+         *            the submission value
+         * @param aDecode
+         *            the decoded value
+         * @return this builder
+         */
         public CodelistBuilder entry(String aCode, String aDecode)
         {
             return entry(TestMetadataFixtures.entry(aCode, aDecode));
@@ -343,6 +563,15 @@ public final class TestMetadataFixtures
         }
 
 
+        /**
+         * Adds a codelist-level metadata value, replacing an earlier value of the same key.
+         *
+         * @param aKey
+         *            the metadata key
+         * @param aValue
+         *            the value; not {@code null}, which {@link #build()} refuses
+         * @return this builder
+         */
         public CodelistBuilder meta(String aKey, Object aValue)
         {
             meta.put(aKey, aValue);
@@ -350,6 +579,13 @@ public final class TestMetadataFixtures
         }
 
 
+        /**
+         * Builds the immutable codelist from the values set so far; the builder may be reused.
+         *
+         * @return the codelist fixture
+         * @throws NullPointerException
+         *             when a metadata value, or an element added to this builder, is {@code null}
+         */
         public ICodeList build()
         {
             return new FixtureCodelist(name, TYPE, extensible, List.copyOf(entries),
