@@ -87,13 +87,16 @@ public class FolderLibrary extends AbstractDataTableLibrary
 
 
     /**
-     * Lists the members of the library, read from the folder on every call. A member is every
-     * regular file directly in the folder (no subfolders) whose lower-cased file name matches the
-     * combined file-name pattern of the data table providers registered when the library was
-     * created. The members are sorted by {@code LibraryMemberComparator}.
+     * Lists the members of the library, read from the folder on every call. A member is every entry
+     * directly in the folder that is not a directory (no subfolders, but any other entry type
+     * counts) whose lower-cased file name matches the combined file-name pattern of the data table
+     * providers registered when the library was created. The members are sorted by
+     * {@code LibraryMemberComparator}.
      *
-     * @return the members; empty, with a warning logged, when the folder cannot be listed, never
-     *         {@code null}.
+     * @return the members; empty, with a warning logged, when the folder cannot be opened for
+     *         listing, never {@code null}. An I/O error while iterating the opened folder is not
+     *         caught: its {@link java.nio.file.DirectoryIteratorException} propagates to the
+     *         caller.
      */
     public Stream<FolderMember> getMembers()
     {

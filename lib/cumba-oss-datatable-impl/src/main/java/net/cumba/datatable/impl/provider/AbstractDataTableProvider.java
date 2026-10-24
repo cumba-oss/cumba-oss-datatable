@@ -29,10 +29,9 @@ import org.jspecify.annotations.Nullable;
 /**
  * An abstract implementation of a provider for data tables.
  */
-// name/description/metadata are logical non-null properties populated through the
-// (protected/public)
-// Lombok setters after construction, before any accessor use; NullAway cannot see that deferred
-// init, so its init check is suppressed here.
+// name/description/metadata are logical non-null properties populated after construction, before
+// any accessor use: name and description through the explicit final setters, metadata through its
+// Lombok setter; NullAway cannot see that deferred init, so its init check is suppressed here.
 @SuppressWarnings("NullAway.Init")
 @CustomLog
 public abstract class AbstractDataTableProvider extends AbstractGenericProvider<IDataTable>

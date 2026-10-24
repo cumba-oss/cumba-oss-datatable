@@ -477,7 +477,7 @@ public final class TestMetadataFixtures
          *
          * @return the column fixture
          * @throws NullPointerException
-         *             when a metadata value, or an element added to this builder, is {@code null}
+         *             when a metadata key or value is {@code null}
          */
         public IColumnMetadata build()
         {
