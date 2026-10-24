@@ -46,6 +46,13 @@ import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.ss.util.CellReference;
 import org.jspecify.annotations.Nullable;
 
+/**
+ * Reads one sheet of an {@code .xlsx} workbook as a data table through a streaming reader. The URI
+ * fragment names the sheet (without one, the first sheet is read); the first row is the header, the
+ * column types are guessed from the first data rows ({@link #DEFAULT_GUESS_ROW_COUNT} unless
+ * configured otherwise), and a column with a date-formatted cell among those rows gets a datetime
+ * display format.
+ */
 @CustomLog
 public class ExcelTableProvider extends AbstractDataTableProvider
 {
@@ -208,6 +215,21 @@ public class ExcelTableProvider extends AbstractDataTableProvider
     }
 
 
+    /**
+     * Reads a streaming sheet into a data table: the first row gives the column names, the
+     * following rows up to the guessing row count decide the column types, and all data rows are
+     * loaded. The sheet's row iterator is consumed, so the sheet cannot be read again.
+     *
+     * @param aSheet
+     *            the streaming sheet to read
+     * @param aUri
+     *            the URI recorded as the table's source; also used to determine the dataset size
+     *            and in log messages
+     * @return the loaded data table
+     * @throws IOException
+     *             when the sheet has no rows, its header row has no columns or cannot be read, or
+     *             the load fails
+     */
     public IDataTable provide(Sheet aSheet, URI aUri) throws IOException
     {
         DataTableMetaSupport dtms = new DataTableMetaSupport(getMetadata());

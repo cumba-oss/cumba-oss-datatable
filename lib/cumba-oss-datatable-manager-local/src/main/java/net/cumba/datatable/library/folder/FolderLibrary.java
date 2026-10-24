@@ -18,6 +18,10 @@ import net.cumba.datatable.impl.library.LibraryMemberComparator;
 import net.cumba.datatable.impl.provider.DataTableProviderFactory;
 import net.cumba.datatable.io.FileInfo;
 
+/**
+ * A data table library over a local folder: its members ({@link FolderMember}) are the data files
+ * directly in the folder.
+ */
 @CustomLog
 public class FolderLibrary extends AbstractDataTableLibrary
 {
@@ -29,12 +33,25 @@ public class FolderLibrary extends AbstractDataTableLibrary
 
     private final Pattern fileInfoPattern;
 
+    /**
+     * Creates a library for the given folder, named after the folder's own name.
+     *
+     * @param aFolder
+     *            the folder; it is not checked to exist or to be a directory.
+     */
     public FolderLibrary(File aFolder)
     {
         this(aFolder.toPath(), aFolder.getName());
     }
 
 
+    /**
+     * Creates a library for the given folder, named after the last element of the path (the whole
+     * path when it has none, as for a root).
+     *
+     * @param aFolder
+     *            the folder; it is not checked to exist or to be a directory.
+     */
     public FolderLibrary(Path aFolder)
     {
         this(aFolder, aFolder.getFileName() != null ? aFolder.getFileName().toString()
@@ -42,6 +59,16 @@ public class FolderLibrary extends AbstractDataTableLibrary
     }
 
 
+    /**
+     * Creates a library for the given folder under the given name, which is also its label. The
+     * file-name pattern members must match is taken from the data table providers registered at
+     * this point.
+     *
+     * @param aFolder
+     *            the folder; it is not checked to exist or to be a directory.
+     * @param aName
+     *            the library name and label.
+     */
     public FolderLibrary(Path aFolder, String aName)
     {
         super(aName, aName, aFolder.toUri(), FolderLibrarySupplier.FI_FOLDER);
@@ -59,6 +86,15 @@ public class FolderLibrary extends AbstractDataTableLibrary
     }
 
 
+    /**
+     * Lists the members of the library, read from the folder on every call. A member is every
+     * regular file directly in the folder (no subfolders) whose lower-cased file name matches the
+     * combined file-name pattern of the data table providers registered when the library was
+     * created. The members are sorted by {@code LibraryMemberComparator}.
+     *
+     * @return the members; empty, with a warning logged, when the folder cannot be listed, never
+     *         {@code null}.
+     */
     public Stream<FolderMember> getMembers()
     {
         List<FolderMember> members = new ArrayList<>();

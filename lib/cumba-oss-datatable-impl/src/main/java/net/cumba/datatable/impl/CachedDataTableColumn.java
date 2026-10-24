@@ -90,6 +90,15 @@ public class CachedDataTableColumn extends AbstractDataTableColumn
     @Getter
     private int maxValueLength;
 
+    /**
+     * Creates an empty column whose buffer is the active {@link DataBufferFactory}'s initial buffer
+     * for {@code aType}.
+     *
+     * @param aIndex
+     *            the zero-based position of the column in its table
+     * @param aType
+     *            the declared value type of the column
+     */
     public CachedDataTableColumn(int aIndex, DataValueType aType)
     {
         super(aIndex);
@@ -98,6 +107,14 @@ public class CachedDataTableColumn extends AbstractDataTableColumn
     }
 
 
+    /**
+     * Sizes the buffer for {@code aLength} values ahead of loading (see
+     * {@link IDataBuffer#setExpectedSize(int)}: a buffer already larger is truncated). The row
+     * count of the column is not changed.
+     *
+     * @param aLength
+     *            the number of values the buffer should hold
+     */
     public void setExpectedSize(int aLength)
     {
         dataBuffer.setExpectedSize(aLength);
@@ -111,6 +128,15 @@ public class CachedDataTableColumn extends AbstractDataTableColumn
     }
 
 
+    /**
+     * Appends a value after the last row added so far and grows the row count by one.
+     *
+     * @param aElement
+     *            the value to store; {@code null} and {@link MissingValue} are allowed where the
+     *            buffer can store them
+     * @throws IllegalArgumentException
+     *             when the buffer cannot store the value
+     */
     public void addElement(@Nullable Object aElement)
     {
         dataBuffer.setValue(valueCount, aElement);
@@ -118,6 +144,14 @@ public class CachedDataTableColumn extends AbstractDataTableColumn
     }
 
 
+    /**
+     * Appends a value after the last row added so far and grows the row count by one.
+     *
+     * @param aElement
+     *            the value to store
+     * @throws IllegalArgumentException
+     *             when the buffer cannot store the value
+     */
     public void addElement(double aElement)
     {
         dataBuffer.setValue(valueCount, aElement);
@@ -125,6 +159,14 @@ public class CachedDataTableColumn extends AbstractDataTableColumn
     }
 
 
+    /**
+     * Appends a value after the last row added so far and grows the row count by one.
+     *
+     * @param aElement
+     *            the value to store
+     * @throws IllegalArgumentException
+     *             when the buffer cannot store the value
+     */
     public void addElement(long aElement)
     {
         dataBuffer.setValue(valueCount, aElement);
@@ -132,6 +174,17 @@ public class CachedDataTableColumn extends AbstractDataTableColumn
     }
 
 
+    /**
+     * Stores a value at a row, replacing the value there; the row count grows to {@code aIndex + 1}
+     * when the row lies beyond it and never shrinks.
+     *
+     * @param aIndex
+     *            the zero-based row
+     * @param aElement
+     *            the value to store
+     * @throws IllegalArgumentException
+     *             when the buffer cannot store the value
+     */
     public void setElement(int aIndex, @Nullable Object aElement)
     {
         dataBuffer.setValue(aIndex, aElement);
@@ -139,6 +192,17 @@ public class CachedDataTableColumn extends AbstractDataTableColumn
     }
 
 
+    /**
+     * Stores a value at a row, replacing the value there; the row count grows to {@code aIndex + 1}
+     * when the row lies beyond it and never shrinks.
+     *
+     * @param aIndex
+     *            the zero-based row
+     * @param aElement
+     *            the value to store
+     * @throws IllegalArgumentException
+     *             when the buffer cannot store the value
+     */
     public void setElement(int aIndex, double aElement)
     {
         dataBuffer.setValue(aIndex, aElement);
@@ -146,6 +210,17 @@ public class CachedDataTableColumn extends AbstractDataTableColumn
     }
 
 
+    /**
+     * Stores a value at a row, replacing the value there; the row count grows to {@code aIndex + 1}
+     * when the row lies beyond it and never shrinks.
+     *
+     * @param aIndex
+     *            the zero-based row
+     * @param aElement
+     *            the value to store
+     * @throws IllegalArgumentException
+     *             when the buffer cannot store the value
+     */
     public void setElement(int aIndex, long aElement)
     {
         dataBuffer.setValue(aIndex, aElement);
@@ -153,6 +228,15 @@ public class CachedDataTableColumn extends AbstractDataTableColumn
     }
 
 
+    /**
+     * Checks that {@code aRow} is a row of this column.
+     *
+     * @param aRow
+     *            the zero-based row
+     * @return {@code aRow} unchanged
+     * @throws IndexOutOfBoundsException
+     *             when {@code aRow} is negative or not below {@link #getRowCount()}
+     */
     public long ensureValidRow(long aRow) throws IndexOutOfBoundsException
     {
         long rc = getRowCount();
@@ -164,6 +248,14 @@ public class CachedDataTableColumn extends AbstractDataTableColumn
     }
 
 
+    /**
+     * Completes the column as {@link #complete()} does, then raises the row count to
+     * {@code aRowCount} (see {@link #setTableRowCount(long)}); rows past the stored values read as
+     * {@link MissingValue#MIS_ERROR}.
+     *
+     * @param aRowCount
+     *            the row count of the table the column belongs to
+     */
     public void complete(long aRowCount)
     {
         complete();
@@ -171,6 +263,11 @@ public class CachedDataTableColumn extends AbstractDataTableColumn
     }
 
 
+    /**
+     * Ends loading: trims the buffer to its size (this twin keeps the buffer it loaded into and
+     * never replaces it by a more compact representation), and for a {@link DataValueType#STRING}
+     * column computes the maximum UTF-8 value length. Called once all values are added.
+     */
     public void complete()
     {
         dataBuffer.trimToSize();
@@ -246,6 +343,14 @@ public class CachedDataTableColumn extends AbstractDataTableColumn
     }
 
 
+    /**
+     * Raises the row count of the column to {@code aRowCount}; a smaller count leaves it unchanged,
+     * and a count above {@link Integer#MAX_VALUE} is capped there. Rows past the stored values read
+     * as {@link MissingValue#MIS_ERROR}.
+     *
+     * @param aRowCount
+     *            the row count of the table the column belongs to
+     */
     public void setTableRowCount(long aRowCount)
     {
         if (aRowCount > Integer.MAX_VALUE)

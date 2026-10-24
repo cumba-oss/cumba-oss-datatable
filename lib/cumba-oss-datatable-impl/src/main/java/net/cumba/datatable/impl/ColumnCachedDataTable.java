@@ -25,6 +25,15 @@ public class ColumnCachedDataTable extends AbstractDataTable
     @Setter(AccessLevel.PROTECTED)
     private long rowCount = -1;
 
+    /**
+     * Creates a table over the given columns, held as given (not copied). Until a row count is set
+     * explicitly, the table has the row count of its first column, or none when it has no column.
+     *
+     * @param aMeta
+     *            the metadata the table exposes
+     * @param aColumns
+     *            the columns, in table order; they must not read their data from this table
+     */
     @SuppressWarnings("this-escape")
     public ColumnCachedDataTable(DataTableMeta aMeta, IDataTableColumn... aColumns)
     {
@@ -33,6 +42,16 @@ public class ColumnCachedDataTable extends AbstractDataTable
     }
 
 
+    /**
+     * Creates a table over the given columns, copied into an array (the column instances are
+     * shared). Until a row count is set explicitly, the table has the row count of its first
+     * column, or none when it has no column.
+     *
+     * @param aMeta
+     *            the metadata the table exposes
+     * @param aColumns
+     *            the columns, in table order; they must not read their data from this table
+     */
     @SuppressWarnings("this-escape")
     public ColumnCachedDataTable(DataTableMeta aMeta, List<? extends IDataTableColumn> aColumns)
     {

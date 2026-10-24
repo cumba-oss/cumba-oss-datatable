@@ -9,6 +9,10 @@ import java.util.Comparator;
 import lombok.CustomLog;
 import org.jspecify.annotations.Nullable;
 
+/**
+ * Static helpers for {@link IDataValue}s: numeric cleaning and plain-text rendering of doubles,
+ * per-type defaults, conversion of raw objects to data values, and missing-value tests.
+ */
 @CustomLog
 public class DataValueSupport
 {

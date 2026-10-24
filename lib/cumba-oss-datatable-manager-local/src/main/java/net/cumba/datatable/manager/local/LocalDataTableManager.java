@@ -48,6 +48,10 @@ public class LocalDataTableManager implements IDataTableManager
 
     private final LibraryLoadSupport libraryLoadSupport;
 
+    /**
+     * Creates a manager with its own, initially empty table and library caches. It resolves no
+     * dictionary formats (see {@link #isResolvingDictionaryFormats()}).
+     */
     public LocalDataTableManager()
     {
         this.cacheSupport = new LocalCacheSupport();

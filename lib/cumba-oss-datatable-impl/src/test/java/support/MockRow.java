@@ -8,6 +8,10 @@ import lombok.Getter;
 import net.cumba.datatable.IDataTableRow;
 import net.cumba.datatable.values.IDataValue;
 
+/**
+ * A test {@link IDataTableRow} over fixed parallel arrays of column names and values. Names are
+ * matched case-insensitively and the real row index equals the row index.
+ */
 @Getter
 @Builder
 @AllArgsConstructor

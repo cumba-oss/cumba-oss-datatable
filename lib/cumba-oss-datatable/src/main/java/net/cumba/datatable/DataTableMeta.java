@@ -69,6 +69,18 @@ public class DataTableMeta implements IDataTableMeta, Cloneable
     }
 
 
+    /**
+     * Get a {@link DataTableMeta} with the content of the given metadata. An instance of exactly
+     * this class is immutable and returned as is; an instance of a subclass is returned as a
+     * {@link #clone()}; any other implementation is copied through {@link #builderFrom}.
+     *
+     * @param aMeta
+     *            the metadata to copy.
+     * @return the given instance itself, or a copy of it.
+     * @throws IllegalStateException
+     *             if a copied implementation's columns or row counts are inconsistent (see
+     *             {@link DataTableMetaBuilder#build()}).
+     */
     public static DataTableMeta cloneFrom(IDataTableMeta aMeta)
     {
         if (aMeta instanceof DataTableMeta dmd)
@@ -406,9 +418,23 @@ public class DataTableMeta implements IDataTableMeta, Cloneable
 
     }
 
+    /**
+     * The builder for {@link DataTableMeta} (completed by Lombok), with validating column setters
+     * and a validating {@link #build()}.
+     */
     public static class DataTableMetaBuilder
     {
 
+        /**
+         * Build the metadata and check its consistency.
+         *
+         * @return the new metadata.
+         * @throws NullPointerException
+         *             if no columns were set.
+         * @throws IllegalStateException
+         *             if a column's index differs from its position, or if a known total row count
+         *             is lower than the row count.
+         */
         public DataTableMeta build()
         {
             DataTableMeta res = _build();
@@ -474,6 +500,11 @@ public class DataTableMeta implements IDataTableMeta, Cloneable
         }
 
 
+        /**
+         * Remove all columns set so far. Columns must be set again before {@link #build()}.
+         *
+         * @return this builder.
+         */
         @JsonIgnore
         // Nulls the generated builder slot; the @lombok.NonNull columns field is enforced at
         // build() time, so the null assignment is safe.
@@ -485,6 +516,17 @@ public class DataTableMeta implements IDataTableMeta, Cloneable
         }
 
 
+        /**
+         * Append the columns of a list to the columns set so far. A {@code null} or empty list
+         * leaves the builder unchanged.
+         *
+         * @param aColumns
+         *            the columns to append; each column's index must equal the position it gets
+         *            (the count of columns before it).
+         * @return this builder.
+         * @throws IllegalArgumentException
+         *             if a column is {@code null} or its index does not match its position.
+         */
         @JsonIgnore
         public DataTableMetaBuilder addColumns(List<DataTableColumnMeta> aColumns)
         {
@@ -496,6 +538,17 @@ public class DataTableMeta implements IDataTableMeta, Cloneable
         }
 
 
+        /**
+         * Append columns to the columns set so far. A {@code null} or empty argument leaves the
+         * builder unchanged.
+         *
+         * @param aColumns
+         *            the columns to append; each column's index must equal the position it gets
+         *            (the count of columns before it).
+         * @return this builder.
+         * @throws IllegalArgumentException
+         *             if a column is {@code null} or its index does not match its position.
+         */
         @JsonIgnore
         public DataTableMetaBuilder addColumns(DataTableColumnMeta... aColumns)
         {
@@ -531,6 +584,17 @@ public class DataTableMeta implements IDataTableMeta, Cloneable
         }
 
 
+        /**
+         * Set the columns from an array, replacing any columns set before; same as
+         * {@link #columns(DataTableColumnMeta[])}.
+         *
+         * @param aColumns
+         *            the columns to set, or {@code null} to clear them; the column at position
+         *            {@code i} must have index {@code i}.
+         * @return this builder.
+         * @throws IllegalArgumentException
+         *             if a column is {@code null} or its index does not match its position.
+         */
         @JsonIgnore
         public DataTableMetaBuilder setColumns(DataTableColumnMeta... aColumns)
         {

@@ -108,6 +108,24 @@ public final class DataTableProviderFactory
     }
 
 
+    /**
+     * Provide a data table for a library member, without provider properties. Every supplier that
+     * can provide for the member is tried in turn, each provider given the metadata library; the
+     * first table returned wins. The per-supplier error contract is the one of
+     * {@link #provide(URI, FileInfo, Predicate)}.
+     *
+     * @param aMember
+     *            the library member to be loaded.
+     * @param aFileInfo
+     *            the optional FileInfo.
+     * @param aMetadata
+     *            the metadata library to be given to the provider, may be null.
+     * @return the loaded data table, or {@code null} when no provider returned one and none threw.
+     * @throws IOException
+     *             in case no data table can be provided and the first provider failure was an
+     *             {@link IOException} or a checked exception (wrapped); a first
+     *             {@link RuntimeException} is rethrown as is.
+     */
     public @Nullable IDataTable provide(ILibraryMember aMember, @Nullable FileInfo aFileInfo,
             @Nullable IMetadataLibrary aMetadata)
         throws IOException
@@ -116,6 +134,25 @@ public final class DataTableProviderFactory
     }
 
 
+    /**
+     * Provide a data table for a library member, without provider properties. Every supplier that
+     * can provide for the member is tried in turn; a provider the initializer answers {@code false}
+     * for is skipped, and the first table returned wins. The per-supplier error contract is the one
+     * of {@link #provide(URI, FileInfo, Predicate)}.
+     *
+     * @param aMember
+     *            the library member to be loaded.
+     * @param aFileInfo
+     *            the optional FileInfo.
+     * @param aInitializer
+     *            prepares each candidate provider before it is asked and decides whether it is
+     *            asked at all.
+     * @return the loaded data table, or {@code null} when no provider returned one and none threw.
+     * @throws IOException
+     *             in case no data table can be provided and the first provider failure was an
+     *             {@link IOException} or a checked exception (wrapped); a first
+     *             {@link RuntimeException} is rethrown as is.
+     */
     public @Nullable IDataTable provide(ILibraryMember aMember, @Nullable FileInfo aFileInfo,
             Predicate<IDataTableProvider> aInitializer)
         throws IOException

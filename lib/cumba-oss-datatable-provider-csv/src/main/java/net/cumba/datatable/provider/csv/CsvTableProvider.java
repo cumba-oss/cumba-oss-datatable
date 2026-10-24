@@ -38,6 +38,12 @@ import net.cumba.datatable.values.DataValueType;
 import net.cumba.datatable.values.MissingValue;
 import org.jspecify.annotations.Nullable;
 
+/**
+ * Reads a delimited text file as one data table: the first record is the header, the column types
+ * are guessed from the first data rows ({@link #GUESS_ROW_COUNT}), and the charset, delimiter,
+ * record separator and quote characters come from the provider properties, the delimiter and record
+ * separator being auto-detected when left empty.
+ */
 @CustomLog
 public class CsvTableProvider extends AbstractDataTableProvider
 {

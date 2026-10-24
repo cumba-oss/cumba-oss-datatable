@@ -60,12 +60,30 @@ public interface IDataBuffer
     }
 
 
+    /**
+     * Add the given primitive value at the end of the data buffer (after the current last element);
+     * same as {@code setValue(size(), aValue)}.
+     *
+     * @param aValue
+     *            the value to add.
+     * @throws IllegalArgumentException
+     *             in case the given value can not be stored in this buffer.
+     */
     default void addValue(double aValue)
     {
         setValue(size(), aValue);
     }
 
 
+    /**
+     * Add the given primitive value at the end of the data buffer (after the current last element);
+     * same as {@code setValue(size(), aValue)}.
+     *
+     * @param aValue
+     *            the value to add.
+     * @throws IllegalArgumentException
+     *             in case the given value can not be stored in this buffer.
+     */
     default void addValue(long aValue)
     {
         setValue(size(), aValue);
@@ -106,6 +124,17 @@ public interface IDataBuffer
     }
 
 
+    /**
+     * Set the given value at the given position and remove the value that is currently at this
+     * position. The default boxes the value and delegates to {@link #setValue(int, Object)}.
+     *
+     * @param aIndex
+     *            the index to set the value at.
+     * @param aValue
+     *            the value to set at this position.
+     * @throws IllegalArgumentException
+     *             in case the given value can not be stored in this buffer.
+     */
     // The explicit boxing is load-bearing: it selects setValue(int, Object). Passing the primitive
     // would resolve to this very overload and recurse forever.
     @SuppressWarnings("PMD.UnnecessaryBoxing")

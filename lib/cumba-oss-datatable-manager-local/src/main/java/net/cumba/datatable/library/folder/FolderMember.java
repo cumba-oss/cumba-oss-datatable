@@ -13,6 +13,11 @@ import net.cumba.datatable.help.CDT;
 import net.cumba.datatable.library.ILibraryMember;
 import org.jspecify.annotations.Nullable;
 
+/**
+ * A member of a {@link FolderLibrary}: one data file in the library's folder. Its name is the file
+ * name without its last extension, upper-cased; it has no label. Two members are equal when they
+ * belong to the same library and denote the same file.
+ */
 @EqualsAndHashCode(onlyExplicitlyIncluded = true)
 public class FolderMember implements ILibraryMember
 {
@@ -29,6 +34,14 @@ public class FolderMember implements ILibraryMember
 
     private @Nullable List<DataTableColumnMeta> columns;
 
+    /**
+     * Creates the member for the given file. The file is not read.
+     *
+     * @param aLibrary
+     *            the library the member belongs to.
+     * @param aFile
+     *            the data file the member stands for.
+     */
     public FolderMember(FolderLibrary aLibrary, Path aFile)
     {
         library = aLibrary;

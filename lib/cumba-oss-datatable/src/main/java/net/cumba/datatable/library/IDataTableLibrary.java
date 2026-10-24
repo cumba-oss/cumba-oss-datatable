@@ -49,6 +49,11 @@ public interface IDataTableLibrary extends Closeable
     String getType();
 
 
+    /**
+     * Returns the file type the library was read as, if the implementation knows it.
+     *
+     * @return the file info of the library, or {@code null} (the default) when it is not known.
+     */
     default @Nullable FileInfo getFileInfo()
     {
         return null;

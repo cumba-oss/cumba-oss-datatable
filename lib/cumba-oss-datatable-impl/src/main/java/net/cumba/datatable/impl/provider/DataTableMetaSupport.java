@@ -210,6 +210,14 @@ public class DataTableMetaSupport
     }
 
 
+    /**
+     * Set the table to work on, without a table name (see {@link #setTable(URI, String)}).
+     *
+     * @param aUri
+     *            the URI of the table to process.
+     * @throws IllegalStateException
+     *             if a table was already set.
+     */
     public void setTable(URI aUri)
     {
         setTable(aUri, null);
@@ -580,6 +588,19 @@ public class DataTableMetaSupport
     }
 
 
+    /**
+     * Add a new column to the table metadata, described only by the metadata library (if any); see
+     * {@link #addColumn(String, DataValueType, IColumnMetadata)}.
+     *
+     * @param aColumnName
+     *            the name of the column to be added.
+     * @param aType
+     *            the column type.
+     * @return the builder that can be used to further configure the column.
+     * @throws IllegalStateException
+     *             if a column of that name (under the support's case sensitivity) was already
+     *             added.
+     */
     public DataTableColumnMetaBuilder addColumn(@NonNull String aColumnName, DataValueType aType)
     {
         return addColumn(aColumnName, aType, null);
@@ -673,12 +694,25 @@ public class DataTableMetaSupport
     }
 
 
+    /**
+     * The number of columns added so far.
+     *
+     * @return the number of columns added with {@code addColumn}.
+     */
     public int getTableColumnCount()
     {
         return columns.size();
     }
 
 
+    /**
+     * Build the columns as they are currently configured, in the order they were added, and apply
+     * them to the table metadata builder (as {@link #applyColumns()} does).
+     *
+     * @return the built columns; empty when no column was added.
+     * @throws IllegalStateException
+     *             if no table was set.
+     */
     public DataTableColumnMeta[] getTableColumns()
     {
         // we generate the metaCols fresh from the columns currently in the builder

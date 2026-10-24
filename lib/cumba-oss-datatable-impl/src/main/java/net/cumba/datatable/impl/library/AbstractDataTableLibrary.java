@@ -14,6 +14,11 @@ import net.cumba.datatable.metadata.IMetadataLibrary;
 import net.cumba.datatable.report.ValidationFinding;
 import org.jspecify.annotations.Nullable;
 
+/**
+ * Base class of an {@link IDataTableLibrary}: its name and label (changeable through
+ * {@link #rename(String, String)}), its URI, which alone decides equality, an optional file info,
+ * and the optional metadata library attached to it.
+ */
 @Getter
 @EqualsAndHashCode(onlyExplicitlyIncluded = true)
 @AllArgsConstructor

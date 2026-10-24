@@ -17,12 +17,23 @@ public class DataTableSupport
 
     private final @Nullable IDataTable table;
 
+    /**
+     * Creates a support without a table: {@link #isDataEqual(IDataTable, IDataTable)} takes its
+     * tables as parameters and works, while {@link #getTableSafe()} throws
+     * {@link IllegalStateException}.
+     */
     public DataTableSupport()
     {
         this(null);
     }
 
 
+    /**
+     * Creates a support bound to a table, which {@link #getTableSafe()} hands to subclasses.
+     *
+     * @param aTable
+     *            the table to work on; {@code null} behaves as {@link #DataTableSupport()}.
+     */
     public DataTableSupport(@Nullable IDataTable aTable)
     {
         table = aTable;
