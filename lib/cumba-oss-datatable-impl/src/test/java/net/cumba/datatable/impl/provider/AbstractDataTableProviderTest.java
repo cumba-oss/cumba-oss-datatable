@@ -27,7 +27,7 @@ class AbstractDataTableProviderTest
 
     // ==================== Test implementation ====================
 
-    private static class TestDataTableProvider extends AbstractDataTableProvider
+    private static final class TestDataTableProvider extends AbstractDataTableProvider
     {
 
         private List<FileInfo> supportedFiles = List.of();

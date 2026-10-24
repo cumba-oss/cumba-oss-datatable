@@ -67,8 +67,7 @@ public interface IDataTableColumn
     {
         long rcl = getRowCount();
         int rc = (int) Math.min(rcl, Integer.MAX_VALUE);
-        List<@Nullable Object> view = new GenericListView<>(this::getValue, rc);
-        return view;
+        return new GenericListView<>(this::getValue, rc);
     }
 
 

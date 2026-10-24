@@ -22,7 +22,7 @@ public class ColumnCachedDataTable extends AbstractDataTable
 
     private final IDataTableColumn[] columns;
 
-    @Setter(value = AccessLevel.PROTECTED)
+    @Setter(AccessLevel.PROTECTED)
     private long rowCount = -1;
 
     @SuppressWarnings("this-escape")

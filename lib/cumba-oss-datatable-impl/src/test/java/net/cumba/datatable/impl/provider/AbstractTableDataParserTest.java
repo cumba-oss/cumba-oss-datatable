@@ -23,7 +23,7 @@ class AbstractTableDataParserTest
 
     // ==================== Concrete test implementation ====================
 
-    private static class StringParser extends AbstractTableDataParser<String>
+    private static final class StringParser extends AbstractTableDataParser<String>
     {
 
         private StringParser(IDataTableProvider aProvider, DataTableMeta aMeta)
@@ -50,7 +50,7 @@ class AbstractTableDataParserTest
     /**
      * Minimal stub — just enough to satisfy @NonNull in constructor.
      */
-    private static class StubProvider implements IDataTableProvider
+    private static final class StubProvider implements IDataTableProvider
     {
 
         @Override
@@ -70,6 +70,7 @@ class AbstractTableDataParserTest
         @Override
         public void setMetadata(net.cumba.datatable.metadata.IMetadataLibrary aMetadata)
         {
+            // the stub uses no metadata
         }
 
 

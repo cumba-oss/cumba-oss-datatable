@@ -222,9 +222,7 @@ public abstract class AbstractTableDataParser<T>
         }
         DataTableMeta tableMeta = metaBuilder.build();
 
-        IDataTable table = new ColumnCachedDataTable(tableMeta, dataColumns);
-
-        return table;
+        return new ColumnCachedDataTable(tableMeta, dataColumns);
 
     }
 

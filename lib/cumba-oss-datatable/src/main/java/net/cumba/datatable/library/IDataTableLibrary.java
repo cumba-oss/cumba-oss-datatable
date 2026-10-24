@@ -69,6 +69,6 @@ public interface IDataTableLibrary extends Closeable
     @Override
     default void close() throws IOException
     {
-
+        // nothing to release by default; libraries holding resources override
     }
 }

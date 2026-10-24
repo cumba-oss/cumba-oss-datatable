@@ -24,7 +24,7 @@ import org.jspecify.annotations.Nullable;
  * A factory for {@link IProviderSupplier}s and {@link IDataTableProvider}s.
  */
 @CustomLog
-public class DataTableProviderFactory
+public final class DataTableProviderFactory
         extends GenericProviderFactory<IProviderSupplier, IDataTableProvider, IDataTable>
 {
 

@@ -8,7 +8,6 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.Stream;
-import lombok.AccessLevel;
 import lombok.CustomLog;
 import lombok.Getter;
 import lombok.NonNull;
@@ -41,17 +40,53 @@ public abstract class AbstractDataTableProvider extends AbstractGenericProvider<
         IDataTableProvider
 {
 
-    @Getter
-    @Setter(value = AccessLevel.PROTECTED)
     private String name;
 
-    @Getter
-    @Setter(value = AccessLevel.PROTECTED)
     private String description;
 
     @Getter
     @Setter
     protected IMetadataLibrary metadata;
+
+    @Override
+    public String getName()
+    {
+        return name;
+    }
+
+
+    /**
+     * Set the provider's name. Final, because subclass constructors call it.
+     *
+     * @param aName
+     *            the name returned by {@link #getName()}.
+     */
+    @Override
+    protected final void setName(String aName)
+    {
+        name = aName;
+    }
+
+
+    @Override
+    public String getDescription()
+    {
+        return description;
+    }
+
+
+    /**
+     * Set the provider's description. Final, because subclass constructors call it.
+     *
+     * @param aDescription
+     *            the description returned by {@link #getDescription()}.
+     */
+    @Override
+    protected final void setDescription(String aDescription)
+    {
+        description = aDescription;
+    }
+
 
     @Override
     public @Nullable IDataTable provide(@NonNull ILibraryMember aMember,

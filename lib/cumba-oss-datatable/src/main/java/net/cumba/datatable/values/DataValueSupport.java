@@ -440,32 +440,17 @@ public class DataValueSupport
             return new DataValueMissing(missingvalue);
         }
 
-        IDataValue res = null;
-        switch (aType)
+        IDataValue res = switch (aType)
         {
-        case LONG:
-            res = getAsDataValueLong(aValue);
-            break;
-
-        case DOUBLE:
-            res = getAsDataValueDouble(aValue);
-            break;
-        case STRING:
-            res = getAsDataValueString(aValue);
-            break;
-        case BOOLEAN:
-            res = getAsDataValueBoolean(aValue);
-            break;
-        case MISSING:
-            res = getAsDataValueMissing(aValue);
-            break;
-        case OTHER:
-        default:
-            // The null guard this arm used to carry is gone: null is answered above the switch, so
-            // Error Prone reports the check as AlreadyChecked (-Werror).
-            res = new DataValueOther(aValue);
-            break;
-        }
+        case LONG -> getAsDataValueLong(aValue);
+        case DOUBLE -> getAsDataValueDouble(aValue);
+        case STRING -> getAsDataValueString(aValue);
+        case BOOLEAN -> getAsDataValueBoolean(aValue);
+        case MISSING -> getAsDataValueMissing(aValue);
+        // The null guard this arm used to carry is gone: null is answered above the switch, so
+        // Error Prone reports the check as AlreadyChecked (-Werror).
+        case OTHER -> new DataValueOther(aValue);
+        };
 
         if (res != null)
         {

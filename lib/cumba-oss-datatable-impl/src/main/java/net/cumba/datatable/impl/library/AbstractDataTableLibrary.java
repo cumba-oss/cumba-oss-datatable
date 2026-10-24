@@ -40,7 +40,7 @@ public abstract class AbstractDataTableLibrary implements IDataTableLibrary
     @Setter
     private @Nullable IMetadataLibrary metadata;
 
-    @Getter(value = AccessLevel.PROTECTED)
+    @Getter(AccessLevel.PROTECTED)
     protected @Nullable Map<String, List<ValidationFinding>> memberIssues;
 
     protected AbstractDataTableLibrary(String aName, @Nullable String aLabel, URI aUri)

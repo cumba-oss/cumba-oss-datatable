@@ -1,8 +1,6 @@
 package net.cumba.datatable.impl;
 
-import lombok.AccessLevel;
 import lombok.Getter;
-import lombok.Setter;
 import net.cumba.datatable.ColumnContent;
 import net.cumba.datatable.ColumnContentScan;
 import net.cumba.datatable.DataTableMeta;
@@ -15,15 +13,26 @@ import org.jspecify.annotations.Nullable;
  * required methods.
  */
 // metaData is a required (@NonNull per IDataTable.getMetaData) field set by subclasses via the
-// protected Lombok setter after construction, before any accessor use; NullAway cannot see that
+// protected setter after construction, before any accessor use; NullAway cannot see that
 // deferred init, so suppress its init check here.
 @SuppressWarnings("NullAway.Init")
 public abstract class AbstractDataTable implements IDataTable
 {
 
     @Getter
-    @Setter(value = AccessLevel.PROTECTED)
     private DataTableMeta metaData;
+
+    /**
+     * Set this table's metadata. Final, because subclass constructors call it before their own
+     * fields are set.
+     *
+     * @param aMetaData
+     *            the metadata describing this table.
+     */
+    protected final void setMetaData(DataTableMeta aMetaData)
+    {
+        metaData = aMetaData;
+    }
 
     /** Guards {@link #ownContentGeneration} and {@link #contentCache}. */
     private final Object contentLock = new Object();

@@ -356,10 +356,8 @@ class MergeDataTableTest
         });
 
         // First element is null — should throw IllegalArgumentException, not NPE
-        assertThrows(IllegalArgumentException.class, () -> new MergeDataTable(new IDataTable[]
-        {
-                null, table2
-        }));
+        assertThrows(IllegalArgumentException.class,
+                () -> new MergeDataTable((IDataTable) null, table2));
     }
 
 

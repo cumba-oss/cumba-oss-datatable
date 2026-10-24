@@ -29,7 +29,7 @@ public interface DataBufferFactory
      */
     static DataBufferFactory get()
     {
-        return Holder.INSTANCE;
+        return Holder.instance;
     }
 
 
@@ -39,7 +39,7 @@ public interface DataBufferFactory
      */
     static void set(DataBufferFactory aFactory)
     {
-        Holder.INSTANCE = aFactory;
+        Holder.instance = aFactory;
     }
 
 
@@ -77,7 +77,7 @@ public interface DataBufferFactory
     final class Holder
     {
 
-        private static volatile DataBufferFactory INSTANCE = createDefault();
+        private static volatile DataBufferFactory instance = createDefault();
 
         private static DataBufferFactory createDefault()
         {
@@ -93,8 +93,8 @@ public interface DataBufferFactory
             }
             try
             {
-                Object instance = Class.forName(aClassName).getDeclaredConstructor().newInstance();
-                if (instance instanceof DataBufferFactory factory)
+                Object created = Class.forName(aClassName).getDeclaredConstructor().newInstance();
+                if (created instanceof DataBufferFactory factory)
                 {
                     return factory;
                 }

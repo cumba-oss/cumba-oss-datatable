@@ -741,19 +741,18 @@ public class DsjTableProvider extends AbstractDataTableProvider
         // prefer target data type
         switch (aTargetType)
         {
-        case INTEGER:
-            // J2: store integer-declared columns as floating point internally so a declared-integer
-            // cell holding a decimal (non-conformant data) is not truncated.
+        // J2: store integer-declared columns as floating point internally so a declared-integer
+        // cell holding a decimal (non-conformant data) is not truncated.
+        case INTEGER, DECIMAL ->
+        {
             return DataValueType.DOUBLE;
-        case DECIMAL:
-            return DataValueType.DOUBLE;
-        case UNKNOWN:
+        }
+        case UNKNOWN ->
+        {
             // not given
-            break;
-        case OTHER:
-        default:
-            LOGGER.log(Level.WARNING, "Found unexpected target data type: " + aTargetType);
-            break;
+        }
+        case OTHER -> LOGGER.log(Level.WARNING,
+                "Found unexpected target data type: " + aTargetType);
         }
 
         // no target data type --> use general data type

@@ -114,8 +114,7 @@ public interface IDataTableRow
     default List<@Nullable Object> getValues()
     {
         int colCount = getColumnCount();
-        List<@Nullable Object> view = new GenericListView<>(this::getValue, colCount);
-        return view;
+        return new GenericListView<>(this::getValue, colCount);
     }
 
 

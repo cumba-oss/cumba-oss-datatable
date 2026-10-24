@@ -101,21 +101,26 @@ public abstract class AbstractDataBuffer implements IDataBuffer
             return new DataValueMissing(mv);
         }
 
-        switch (aType)
+        return switch (aType)
         {
-        case BOOLEAN:
+        case BOOLEAN ->
+        {
             if (val instanceof Boolean bv)
             {
-                return new DataValueBoolean(bv);
+                yield new DataValueBoolean(bv);
             }
-            return new DataValueMissing(MissingValue.MIS_ERROR);
-        case DOUBLE:
+            yield new DataValueMissing(MissingValue.MIS_ERROR);
+        }
+        case DOUBLE ->
+        {
             if (val instanceof Number num)
             {
-                return new DataValueDouble(num.doubleValue());
+                yield new DataValueDouble(num.doubleValue());
             }
-            return new DataValueMissing(MissingValue.MIS_ERROR);
-        case LONG:
+            yield new DataValueMissing(MissingValue.MIS_ERROR);
+        }
+        case LONG ->
+        {
             if (val instanceof Number num)
             {
                 double nan = num.doubleValue();
@@ -128,15 +133,19 @@ public abstract class AbstractDataBuffer implements IDataBuffer
                     // call can hold one -- and ported from cumba-datatable. Decoded with forNaN:
                     // the payload's constant, MIS for a BARE NaN (owner ruling E5, "NaN should get
                     // mis"), MIS_UNKNOWN for an unrecognised payload (ruling N1).
-                    return new DataValueMissing(MissingValue.forNaN(nan));
+                    yield new DataValueMissing(MissingValue.forNaN(nan));
                 }
-                return new DataValueLong(num.longValue());
+                yield new DataValueLong(num.longValue());
             }
-            return new DataValueMissing(MissingValue.MIS_ERROR);
-        case MISSING:
+            yield new DataValueMissing(MissingValue.MIS_ERROR);
+        }
+        case MISSING ->
+        {
             // missing is already handled before so if we are here this is an error
-            return new DataValueMissing(MissingValue.MIS_ERROR);
-        case STRING:
+            yield new DataValueMissing(MissingValue.MIS_ERROR);
+        }
+        case STRING ->
+        {
             if (val == null)
             {
                 // ⭐ Owner ruling 2026-09-18: "null char cell is MissingValue.MIS". A null cell
@@ -153,31 +162,33 @@ public abstract class AbstractDataBuffer implements IDataBuffer
                 // blank field, and those providers are unchanged. Only a raw null is affected,
                 // and the formats that CAN express one (Dataset-JSON, Parquet) already store
                 // MissingValue.MIS themselves.
-                return new DataValueMissing(MissingValue.MIS);
+                yield new DataValueMissing(MissingValue.MIS);
             }
             if (val instanceof Number num && Double.isNaN(num.doubleValue()))
             {
                 // ⛔ A boxed NaN used to read back as a PRESENT DataValueString("NaN"). Decoded as
                 // the LONG arm decodes it (MissingValue.forNaN; a BARE NaN is MIS by ruling E5).
                 // Ported from cumba-datatable.
-                return new DataValueMissing(MissingValue.forNaN(num.doubleValue()));
+                yield new DataValueMissing(MissingValue.forNaN(num.doubleValue()));
             }
-            return new DataValueString(val.toString());
-        case OTHER:
-        default:
+            yield new DataValueString(val.toString());
+        }
+        case OTHER ->
+        {
             if (val == null)
             {
-                return new DataValueMissing(MissingValue.MIS_ERROR);
+                yield new DataValueMissing(MissingValue.MIS_ERROR);
             }
             if (val instanceof Number num && Double.isNaN(num.doubleValue()))
             {
                 // ⛔ DataValueOther(boxedNaN) answers isMissingOrInvalid() == false. Decoded as the
                 // LONG arm decodes it (MissingValue.forNaN; a BARE NaN is MIS by ruling E5).
                 // Ported from cumba-datatable.
-                return new DataValueMissing(MissingValue.forNaN(num.doubleValue()));
+                yield new DataValueMissing(MissingValue.forNaN(num.doubleValue()));
             }
-            return new DataValueOther(val);
+            yield new DataValueOther(val);
         }
+        };
     }
 
 }

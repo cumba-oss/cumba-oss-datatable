@@ -9,54 +9,54 @@ import org.junit.jupiter.api.Test;
 class DefaultDataBufferFactoryTest
 {
 
-    private final DefaultDataBufferFactory factory = DefaultDataBufferFactory.INSTANCE;
+    private static final DefaultDataBufferFactory FACTORY = DefaultDataBufferFactory.INSTANCE;
 
     @Test
     void testCreateColumnBufferDouble()
     {
-        assertTrue(factory.createColumnBuffer(DataValueType.DOUBLE) instanceof DataBufferDouble);
+        assertTrue(FACTORY.createColumnBuffer(DataValueType.DOUBLE) instanceof DataBufferDouble);
     }
 
 
     @Test
     void testCreateColumnBufferLong()
     {
-        assertTrue(factory.createColumnBuffer(DataValueType.LONG) instanceof DataBufferLong);
+        assertTrue(FACTORY.createColumnBuffer(DataValueType.LONG) instanceof DataBufferLong);
     }
 
 
     @Test
     void testCreateColumnBufferBoolean()
     {
-        assertTrue(factory.createColumnBuffer(DataValueType.BOOLEAN) instanceof DataBufferInt);
+        assertTrue(FACTORY.createColumnBuffer(DataValueType.BOOLEAN) instanceof DataBufferInt);
     }
 
 
     @Test
     void testCreateColumnBufferString()
     {
-        assertTrue(factory.createColumnBuffer(DataValueType.STRING) instanceof DataBufferObject);
+        assertTrue(FACTORY.createColumnBuffer(DataValueType.STRING) instanceof DataBufferObject);
     }
 
 
     @Test
     void testCreateColumnBufferOther()
     {
-        assertTrue(factory.createColumnBuffer(DataValueType.OTHER) instanceof DataBufferObject);
+        assertTrue(FACTORY.createColumnBuffer(DataValueType.OTHER) instanceof DataBufferObject);
     }
 
 
     @Test
     void testCreateColumnBufferMissing()
     {
-        assertTrue(factory.createColumnBuffer(DataValueType.MISSING) instanceof DataBufferObject);
+        assertTrue(FACTORY.createColumnBuffer(DataValueType.MISSING) instanceof DataBufferObject);
     }
 
 
     @Test
     void testCreateColumnBufferNull()
     {
-        assertTrue(factory.createColumnBuffer(null) instanceof DataBufferObject);
+        assertTrue(FACTORY.createColumnBuffer(null) instanceof DataBufferObject);
     }
 
 
@@ -64,7 +64,7 @@ class DefaultDataBufferFactoryTest
     void testCreateForRangeFitsInInt()
     {
         // Both endpoints fit comfortably inside int range -> int-backed buffer.
-        assertTrue(factory.createForRange(0, 100) instanceof DataBufferInt);
+        assertTrue(FACTORY.createForRange(0, 100) instanceof DataBufferInt);
     }
 
 
@@ -72,14 +72,14 @@ class DefaultDataBufferFactoryTest
     void testCreateForRangeMinAtIntMinForcesLong()
     {
         // aMin == Integer.MIN_VALUE collides with the int missing sentinel -> long-backed.
-        assertTrue(factory.createForRange(Integer.MIN_VALUE, 0) instanceof DataBufferLong);
+        assertTrue(FACTORY.createForRange(Integer.MIN_VALUE, 0) instanceof DataBufferLong);
     }
 
 
     @Test
     void testCreateForRangeJustAboveIntMinFitsInt()
     {
-        assertTrue(factory.createForRange((long) Integer.MIN_VALUE + 1,
+        assertTrue(FACTORY.createForRange((long) Integer.MIN_VALUE + 1,
                 Integer.MAX_VALUE) instanceof DataBufferInt);
     }
 
@@ -88,14 +88,14 @@ class DefaultDataBufferFactoryTest
     void testCreateForRangeMaxBeyondIntForcesLong()
     {
         assertTrue(
-                factory.createForRange(0, (long) Integer.MAX_VALUE + 1) instanceof DataBufferLong);
+                FACTORY.createForRange(0, (long) Integer.MAX_VALUE + 1) instanceof DataBufferLong);
     }
 
 
     @Test
     void testCreateForRangeMaxAtIntMaxFitsInt()
     {
-        assertTrue(factory.createForRange(1, Integer.MAX_VALUE) instanceof DataBufferInt);
+        assertTrue(FACTORY.createForRange(1, Integer.MAX_VALUE) instanceof DataBufferInt);
     }
 
 
@@ -103,7 +103,7 @@ class DefaultDataBufferFactoryTest
     void testCreateForRangeInvertedThrows()
     {
         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-                () -> factory.createForRange(10, 5));
+                () -> FACTORY.createForRange(10, 5));
         assertTrue(ex.getMessage().contains("10"));
         assertTrue(ex.getMessage().contains("5"));
     }
