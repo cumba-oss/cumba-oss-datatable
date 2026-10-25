@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.net.URI;
@@ -264,5 +265,78 @@ class DefineCacheAdvancedTest
             // the user closes it and the heap comes under pressure
             cache.cacheSnapshot().get(uri).clearReference();
         }
+    }
+
+
+    /**
+     * DL26 (PMD L5): {@code getOrLoad} ran the loader inside {@code synchronized (cacheMap)}, so
+     * one slow load (a define over a slow share) blocked every lookup of every other define. The
+     * load now runs outside the map lock, serialised per URI only.
+     */
+    @Test
+    void aSlowLoadOfOneDefineDoesNotBlockAnother() throws Exception
+    {
+        URI slow = URI.create("file:///t/slow/define.xml");
+        URI fast = URI.create("file:///t/fast/define.xml");
+        CountDownLatch slowEntered = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        DefineCache cache = new DefineCache();
+        cache.setDefineLoader(uri ->
+        {
+            if (uri.equals(slow))
+            {
+                slowEntered.countDown();
+                try
+                {
+                    if (!release.await(10, TimeUnit.SECONDS))
+                    {
+                        throw new java.io.IOException("released too late");
+                    }
+                }
+                catch (InterruptedException e)
+                {
+                    Thread.currentThread().interrupt();
+                    throw new java.io.IOException(e);
+                }
+            }
+            return new DefineSupport(uri, ODM.builder().fileOID(uri.toString()).build());
+        });
+        Thread slowLoader = new Thread(() ->
+        {
+            try
+            {
+                cache.getOrLoad(slow);
+            }
+            catch (java.io.IOException e)
+            {
+                throw new IllegalStateException(e);
+            }
+        }, "slow-define-load");
+        slowLoader.start();
+        try
+        {
+            assertTrue(slowEntered.await(10, TimeUnit.SECONDS), "the slow load is in progress");
+            java.util.concurrent.CompletableFuture<DefineSupport> other = java.util.concurrent.CompletableFuture
+                    .supplyAsync(() ->
+                    {
+                        try
+                        {
+                            return cache.getOrLoad(fast);
+                        }
+                        catch (java.io.IOException e)
+                        {
+                            throw new IllegalStateException(e);
+                        }
+                    });
+            DefineSupport got = other.get(5, TimeUnit.SECONDS);
+            assertEquals(fast, got.getUri(),
+                    "the other define loads while the slow one is in flight");
+        }
+        finally
+        {
+            release.countDown();
+            slowLoader.join(10_000);
+        }
+        assertEquals(slow, cache.getOrLoad(slow).getUri(), "the slow one is cached afterwards");
     }
 }

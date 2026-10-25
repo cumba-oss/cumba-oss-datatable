@@ -386,12 +386,19 @@ public final class BdatParallelLoader
                 {
                     if (startByte < 0 || startByte + pageSize > segSize)
                     {
-                        // Declared page lies beyond the mapped file (truncated / corrupt header):
-                        // skip it. The downstream row-count assertion still flags a real shortfall.
-                        LOGGER.log(Level.WARNING,
-                                "Skipping page at index {0} (offset {1}+{2}) beyond mapped size {3}",
-                                index, startByte, pageSize, segSize);
-                        return null;
+                        // DL15 / DL-Q2 (a): a declared page beyond the mapped file means the file
+                        // is
+                        // shorter than its header says — corrupt input on this path as on the
+                        // stream paths (BdatPageProducer fails on the EOF). Skipping it used to
+                        // load
+                        // every row when the missing tail held none, so the paths disagreed; SAS
+                        // 9.4
+                        // output always ends exactly at its declared page count (measured over 358
+                        // files, 2026-10-25).
+                        throw new IOException(
+                                "SAS7BDAT file is shorter than its declared page count: page "
+                                        + index + " at offset " + startByte + " (+" + pageSize
+                                        + ") lies beyond the file size " + segSize);
                     }
                     byte[] pageBuffer = aSegment.asSlice(startByte, pageSize)
                             .toArray(ValueLayout.JAVA_BYTE);

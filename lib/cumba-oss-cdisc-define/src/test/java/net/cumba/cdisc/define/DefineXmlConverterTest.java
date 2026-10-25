@@ -223,4 +223,31 @@ class DefineXmlConverterTest
         assertEquals(cause, ex.getCause());
     }
 
+
+    /**
+     * DL26 (PMD L5): {@code writeTo} / {@code toByteArray} stripped the whitespace-only text nodes
+     * of the HELD document before serialising (to keep re-serialisation from piling up blank
+     * lines), so a write changed the document the caller still holds. The writer now serialises a
+     * copy.
+     */
+    @Test
+    void writingDoesNotChangeTheHeldDocument() throws Exception
+    {
+        String pretty = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                + "<ODM xmlns=\"http://www.cdisc.org/ns/odm/v1.3\""
+                + " xmlns:def=\"http://www.cdisc.org/ns/def/v2.1\""
+                + " ODMVersion=\"1.3.2\" FileType=\"Snapshot\" FileOID=\"X\" def:Context=\"Submission\">\n"
+                + "  <Study OID=\"S\">\n"
+                + "    <MetaDataVersion OID=\"M\" Name=\"m\" def:DefineVersion=\"2.1.0\"/>\n"
+                + "  </Study>\n" + "</ODM>\n";
+        DefineXmlConverter c = of(pretty);
+        int before = c.getDocument().getDocumentElement().getChildNodes().getLength();
+        assertTrue(before >= 3, "the pretty-printed root holds whitespace text nodes: " + before);
+        byte[] out = c.toByteArray();
+        assertTrue(out.length > 0);
+        assertEquals(before, c.getDocument().getDocumentElement().getChildNodes().getLength(),
+                "the held document keeps its text nodes");
+        // and the output is the same whether written once or twice
+        org.junit.jupiter.api.Assertions.assertArrayEquals(out, c.toByteArray());
+    }
 }

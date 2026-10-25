@@ -61,6 +61,13 @@ public class DefineCache
      */
     private final Map<URI, CacheEntry> cacheMap = new HashMap<>();
 
+    /**
+     * One lock per URI being loaded: a load runs outside the map lock (DL26: it used to run inside
+     * {@code synchronized (cacheMap)}, so one slow load blocked every lookup), serialised only with
+     * the other loads of the same URI.
+     */
+    private final java.util.concurrent.ConcurrentHashMap<URI, Object> loadLocks = new java.util.concurrent.ConcurrentHashMap<>();
+
     @Getter
     @Setter
     @NonNull
@@ -87,26 +94,42 @@ public class DefineCache
         // clean up cache before each access
         cleanUpCache();
 
-        CacheEntry ce;
-
-        synchronized (cacheMap)
+        DefineSupport cached = getCached(aUri);
+        if (cached != null)
         {
-            ce = cacheMap.get(aUri);
+            return cached;
+        }
 
-            if (ce != null)
+        Object loadLock = loadLocks.computeIfAbsent(aUri, k -> new Object());
+        synchronized (loadLock)
+        {
+            // another thread may have loaded this URI while we waited for its lock
+            cached = getCached(aUri);
+            if (cached != null)
             {
-                DefineSupport define = getFromEntry(ce);
-                if (define != null)
-                {
-                    return define;
-                }
+                return cached;
             }
-
             // we use the last modified date before the load to avoid race conditions
             long lm = getLastModified(aUri);
             DefineSupport res = loadDefine(aUri);
-            cacheMap.put(aUri, new CacheEntry(aUri, res, lm, clock()));
+            synchronized (cacheMap)
+            {
+                cacheMap.put(aUri, new CacheEntry(aUri, res, lm, clock()));
+            }
             return res;
+        }
+    }
+
+
+    /**
+     * The define of a valid cache entry for the URI, or {@code null} for none (under the map lock).
+     */
+    private @Nullable DefineSupport getCached(URI aUri)
+    {
+        synchronized (cacheMap)
+        {
+            CacheEntry ce = cacheMap.get(aUri);
+            return ce != null ? getFromEntry(ce) : null;
         }
     }
 

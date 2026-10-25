@@ -48,7 +48,9 @@ public class MockRow implements IDataTableRow
     @Override
     public IDataValue getDataValue(int aColumn) throws IndexOutOfBoundsException
     {
-        if (aColumn >= 0 && aColumn <= getColumnCount())
+        // DL25: `<=` read one past the last column (an ArrayIndexOutOfBoundsException from the
+        // array, never the IndexOutOfBoundsException the contract names)
+        if (aColumn >= 0 && aColumn < getColumnCount())
         {
             return columnValues[aColumn];
         }

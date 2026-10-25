@@ -257,10 +257,18 @@ public final class CdtDocument
         {
             sb.append(" length=").append(aColumn.getLength());
         }
-        if (aColumn.getFormat() != null && !aColumn.getFormat().isBlank()
-                && !isDefaultFormat(aColumn))
+        String format = aColumn.getFormat();
+        if (format != null && !format.isBlank() && !isDefaultFormat(aColumn))
         {
-            sb.append(" format=").append(quoteAttribute(aColumn.getFormat()));
+            sb.append(" format=").append(quoteAttribute(format));
+        }
+        else if (format != null && format.isBlank() && derivesDefaultFormat(aColumn))
+        {
+            // DL14: an explicit format="" on a date / time / datetime column is the author saying
+            // "no
+            // display format"; left out, the parser would derive the default on the next read and
+            // the rewrite would have changed what the author wrote.
+            sb.append(" format=\"\"");
         }
         if (aColumn.getCodelist() != null && !aColumn.getCodelist().isBlank())
         {
@@ -295,6 +303,21 @@ public final class CdtDocument
         case DATE -> "DATE9.".equals(aColumn.getFormat());
         case TIME -> "TIME5.".equals(aColumn.getFormat());
         case DATETIME -> "DATETIME20.".equals(aColumn.getFormat());
+        default -> false;
+        };
+    }
+
+
+    /** Whether the parser derives a default format for the column's type when none is written. */
+    private static boolean derivesDefaultFormat(CdtColumn aColumn)
+    {
+        if (aColumn.getType() == null)
+        {
+            return false;
+        }
+        return switch (aColumn.getType())
+        {
+        case DATE, TIME, DATETIME -> true;
         default -> false;
         };
     }

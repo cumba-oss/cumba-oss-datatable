@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.URI;
@@ -605,5 +607,87 @@ class DefineSupportTest
 
             assertEquals(0, ds.getStandards().count());
         }
+    }
+
+    // ========== DL26 (PMD L5): the lookups' contracts ==========
+
+    /**
+     * A {@code null} key matches nothing. OID and Name are required attributes of every Define-XML
+     * element these lookups search, so an element without one is a defect of the define, and a
+     * {@code null} key is a caller's missing value — neither should find the other.
+     */
+    @Test
+    void aNullKeyMatchesNoElement()
+    {
+        ItemDef noOid = ItemDef.builder().name("NOOID").dataType("text").build();
+        ItemGroupDef noName = ItemGroupDef.builder().oid("IG.X").build();
+        MetaDataVersion mdv = MetaDataVersion.builder().oid("MDV.N").name("n")
+                .itemGroupDefs(Arrays.asList(noName)).itemDefs(Arrays.asList(noOid)).build();
+        Study study = Study.builder().oid("S").metaDataVersions(Arrays.asList(mdv)).build();
+        DefineSupport ds = new DefineSupport(URI.create("file:///t/define.xml"),
+                ODM.builder().fileOID("f").studies(Arrays.asList(study)).build());
+
+        assertTrue(ds.getItemDefByOid(null).isEmpty());
+        assertTrue(ds.getItemGroupDefByName(null).isEmpty());
+        assertTrue(ds.getItemGroupDefByName(null, false).isEmpty());
+        assertTrue(ds.getCodeListByOid(null).isEmpty());
+        assertTrue(ds.getItemGroupDefByOid(null).isEmpty());
+        assertTrue(ds.getItemGroupDefByURI(null).isEmpty());
+        assertTrue(DefineSupport.filterByName(java.util.stream.Stream.of(noName), null, true)
+                .isEmpty());
+        // the control: a real key still finds its element
+        assertTrue(ds.getItemGroupDefByOid("IG.X").isPresent());
+    }
+
+
+    /** Duplicate names or OIDs (a defect of the define) resolve to the FIRST in document order. */
+    @Test
+    void duplicatesResolveToTheFirstInDocumentOrder()
+    {
+        ItemDef first = ItemDef.builder().oid("IT.DUP").name("DUP").dataType("text").length(1)
+                .build();
+        ItemDef second = ItemDef.builder().oid("IT.DUP").name("DUP").dataType("text").length(2)
+                .build();
+        MetaDataVersion mdv = MetaDataVersion.builder().oid("MDV.D").name("d")
+                .itemDefs(Arrays.asList(first, second)).build();
+        Study study = Study.builder().oid("S").metaDataVersions(Arrays.asList(mdv)).build();
+        DefineSupport ds = new DefineSupport(URI.create("file:///t/define.xml"),
+                ODM.builder().fileOID("f").studies(Arrays.asList(study)).build());
+        for (int i = 0; i < 20; i++)
+        {
+            assertSame(first, ds.getItemDefByOid("IT.DUP").orElseThrow());
+            assertSame(first, ds.getItemDefByName("dup").orElseThrow());
+            assertSame(second,
+                    DefineSupport
+                            .filterByName(java.util.stream.Stream.of(second, first), "DUP", false)
+                            .orElseThrow(),
+                    "the stream's own order decides");
+        }
+    }
+
+
+    /**
+     * A dataset definition whose {@code href} is no valid URI reference cannot be the one a URI
+     * names; {@link DefineSupport#getItemGroupDefByURI} skips it instead of throwing through
+     * ({@link DefineSupport#getUriFor} alone still throws, as documented — the caller asked for
+     * that one href).
+     */
+    @Test
+    void anInvalidHrefIsSkippedByTheUriLookup()
+    {
+        ItemGroupDef bad = ItemGroupDef.builder().oid("IG.BAD").name("BAD")
+                .leaf(Leaf.builder().id("LF.BAD").href("bad href with spaces.xpt").build()).build();
+        ItemGroupDef good = ItemGroupDef.builder().oid("IG.GOOD").name("GOOD")
+                .leaf(Leaf.builder().id("LF.GOOD").href("good.xpt").build()).build();
+        MetaDataVersion mdv = MetaDataVersion.builder().oid("MDV.H").name("h")
+                .itemGroupDefs(Arrays.asList(bad, good)).build();
+        Study study = Study.builder().oid("S").metaDataVersions(Arrays.asList(mdv)).build();
+        URI define = URI.create("file:///t/define.xml");
+        DefineSupport ds = new DefineSupport(define,
+                ODM.builder().fileOID("f").studies(Arrays.asList(study)).build());
+
+        assertSame(good, ds.getItemGroupDefByURI(define.resolve("good.xpt")).orElseThrow());
+        assertTrue(ds.getItemGroupDefByURI(URI.create("file:///t/other.xpt")).isEmpty());
+        assertThrows(IllegalArgumentException.class, () -> ds.getUriFor(bad));
     }
 }

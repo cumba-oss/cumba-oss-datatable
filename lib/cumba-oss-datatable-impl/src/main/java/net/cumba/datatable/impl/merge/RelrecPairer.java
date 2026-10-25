@@ -67,9 +67,12 @@ import org.jspecify.annotations.Nullable;
  * dataset-level link never pairs a blank link value"</i>): SDTMIG 3.4 §8.3 relates the records that
  * have the same value of {@code IDVAR} within {@code USUBJID}, so a record whose link variable is
  * {@code ""} (or missing) takes part in no relationship — on the indexed path, the scan path and
- * the addressing pass alike ({@link #linksNothing}). It stays in the merged view, unmatched and not
- * {@link Pairing#addressed()} ({@code JKM R4}: no row is removed). Record-level links are
- * untouched: their value is the RELREC row's {@code IDVARVAL}, never blank by construction.</li>
+ * the addressing pass alike ({@link #linksNothing}). Such a record is not
+ * {@link Pairing#addressed()}: under {@code left} it stays in the merged view unmatched; under the
+ * RELREC entry's default {@code inner} it leaves the view like any record no RELREC row addresses
+ * (owner EF2 overrides {@code JKM R4} for dataset-level link values — the join type, not the
+ * pairing, decides what an unaddressed record does). Record-level links are untouched: their value
+ * is the RELREC row's {@code IDVARVAL}, never blank by construction.</li>
  * <li><b>{@code STUDYID} is part of the link identity</b> ({@code PLAN-relrec-studyid-link}):
  * {@code keyCell(primary.STUDYID) == keyCell(related.STUDYID)} on every path, and when the RELREC
  * row names a study both rows are in <i>that</i> study. A blank RELREC {@code STUDYID} names no

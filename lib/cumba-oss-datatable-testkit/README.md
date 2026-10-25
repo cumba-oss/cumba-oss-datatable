@@ -8,6 +8,8 @@ ordinary **main** code so consumers depend on a normal jar instead of a `test-ja
 | `MockTable` | a real in-memory `IDataTable` from a fluent column spec: the production cell classes (`DataValueString` / `DataValueLong` / `DataValueDouble` / `DataValueMissing`), the real `DataTableMeta`, and the `IDataTable` / `IDataTableColumn` interface defaults for everything else — no Mockito. `MockTableBufferParityTest` (`cumba-oss-datatable-impl`) pins it against `ColumnCachedDataTable`, accessor by accessor |
 | `TestMetadataFixtures` | in-memory `IMetadataLibrary` / `IDataTableMetadata` / `IColumnMetadata` / `ICodeList` fixtures |
 | `LoggerCapture` | a capture of what production code logs through `System.Logger` (JUL-backed): `attach(name)` / `attachRoot()` in try-with-resources, then `records()` / `messages()` / `parametersOf(i)` / `indexOfMessageContaining(s)` |
+| `SyntheticDataTable` | a fast, **real** `IDataTable` over plain arrays for harnesses that build thousands of small tables or one of millions of rows, where `MockTable`'s per-cell `IDataValue` objects are not wanted; typed columns, an empty / `null` cell reads as missing; implements `IDataTable` directly (the testkit depends on the API module only) |
+| `IDataTableReadConcurrencyContract` | checks an `IDataTable` implementation against the interface's concurrent-reads contract (owner ruling 2026-10-12, §3.10): a warm arm (`check`) re-reads an already touched instance from several threads against a serial reference read, a cold arm (`checkCold`) hands every round a fresh instance so the first touch of every lazy structure happens under contention |
 
 ## Maven coordinates
 

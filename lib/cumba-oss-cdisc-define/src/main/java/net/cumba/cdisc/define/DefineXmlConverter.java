@@ -476,8 +476,9 @@ public final class DefineXmlConverter
 
     /**
      * Writes the held document to the given file as indented UTF-8 XML with an XML declaration. The
-     * document is written as it stands, whether or not {@link #convert()} has run. Writing first
-     * removes whitespace-only text nodes from the held document, so the document is modified.
+     * document is written as it stands, whether or not {@link #convert()} has run; the held
+     * document is not modified (the whitespace-only text nodes are removed from a copy before
+     * serialising).
      *
      * @param file
      *            the file to write; an existing file is overwritten.
@@ -498,9 +499,9 @@ public final class DefineXmlConverter
 
     /**
      * Writes the held document to the given stream as indented UTF-8 XML with an XML declaration.
-     * The document is written as it stands, whether or not {@link #convert()} has run. Writing
-     * first removes whitespace-only text nodes from the held document, so the document is modified.
-     * The stream is not closed.
+     * The document is written as it stands, whether or not {@link #convert()} has run; the held
+     * document is not modified (the whitespace-only text nodes are removed from a copy). The stream
+     * is not closed.
      *
      * @param os
      *            the stream to write to; the caller keeps ownership of it.
@@ -510,14 +511,17 @@ public final class DefineXmlConverter
      */
     public DefineXmlConverter writeTo(OutputStream os) throws TransformerException
     {
-        DefineDomIo.write(doc, os);
+        // DL26: DefineDomIo.write strips the whitespace-only text nodes of the document it is
+        // given;
+        // it gets a deep copy, so the held document stays what the caller parsed or converted.
+        DefineDomIo.write((Document) doc.cloneNode(true), os);
         return this;
     }
 
 
     /**
-     * Returns the held document serialised as {@link #writeTo(OutputStream)} writes it. Writing
-     * first removes whitespace-only text nodes from the held document, so the document is modified.
+     * Returns the held document serialised as {@link #writeTo(OutputStream)} writes it; the held
+     * document is not modified.
      *
      * @return the UTF-8 encoded XML of the document.
      * @throws TransformerException

@@ -117,4 +117,82 @@ class FolderMemberTest
         List<DataTableColumnMeta> cols2 = member.getColumns();
         assertSame(cols1, cols2);
     }
+
+
+    @Test
+    void testGetColumnsReadsRealColumnsFromDataFile() throws IOException
+    {
+        File csv = new File(tempDir, "DM.csv");
+        java.nio.file.Files.writeString(csv.toPath(), "USUBJID,AGE\nS01,65\n",
+                java.nio.charset.StandardCharsets.UTF_8);
+        FolderMember member = new FolderMember(createLibrary(tempDir), csv.toPath());
+
+        List<DataTableColumnMeta> cols = member.getColumns();
+        assertEquals(2, cols.size());
+        assertEquals("USUBJID", cols.get(0).getName());
+        assertEquals("AGE", cols.get(1).getName());
+    }
+
+
+    /**
+     * A member that EXISTS but cannot be read as a data table must not be indistinguishable from
+     * one with no columns: the empty list is a legitimate-looking answer that flows into column
+     * pickers and metadata comparisons. The read failure surfaces at WARNING.
+     */
+    @Test
+    void unreadableMemberFile_yieldsEmptyColumnsAndAWarning() throws IOException
+    {
+        File csv = new File(tempDir, "broken.csv");
+        java.nio.file.Files.writeString(csv.toPath(), "A,B\n1,2\n",
+                java.nio.charset.StandardCharsets.UTF_8);
+        org.junit.jupiter.api.Assumptions.assumeTrue(
+                csv.setReadable(false, false) && !csv.canRead(),
+                "cannot make the member file unreadable on this filesystem");
+        FolderMember member = new FolderMember(createLibrary(tempDir), csv.toPath());
+
+        java.util.logging.Logger jul = java.util.logging.Logger
+                .getLogger(FolderMember.class.getName());
+        List<java.util.logging.LogRecord> records = new java.util.ArrayList<>();
+        java.util.logging.Handler handler = new java.util.logging.Handler()
+        {
+
+            @Override
+            public void publish(java.util.logging.LogRecord aRecord)
+            {
+                records.add(aRecord);
+            }
+
+
+            @Override
+            public void flush()
+            {
+                // nothing buffered
+            }
+
+
+            @Override
+            public void close()
+            {
+                // nothing to release
+            }
+        };
+        java.util.logging.Level saved = jul.getLevel();
+        jul.setLevel(java.util.logging.Level.ALL);
+        jul.addHandler(handler);
+        List<DataTableColumnMeta> cols;
+        try
+        {
+            cols = member.getColumns();
+        }
+        finally
+        {
+            jul.removeHandler(handler);
+            jul.setLevel(saved);
+        }
+        assertTrue(cols.isEmpty());
+        assertTrue(records.stream()
+                .anyMatch(r -> r.getLevel().intValue() >= java.util.logging.Level.WARNING.intValue()
+                        && String.valueOf(r.getMessage()).contains("BROKEN")),
+                "an unreadable member must log a WARNING naming it");
+    }
 }

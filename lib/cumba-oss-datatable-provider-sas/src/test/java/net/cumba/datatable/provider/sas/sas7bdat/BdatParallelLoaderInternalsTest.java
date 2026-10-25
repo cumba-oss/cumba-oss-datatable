@@ -375,29 +375,42 @@ class BdatParallelLoaderInternalsTest
 
 
     @Test
-    void mmapSourceSkipsAPageBeyondTheMappedFileRatherThanThrowing() throws IOException
+    void mmapSourceRefusesAPageBeyondTheMappedFile() throws IOException
     {
-        // A truncated or corrupt header declares more pages than the file holds. Slicing past the
-        // segment would throw IndexOutOfBoundsException out of a worker; the loader skips the page
-        // and says so, and the row-count reconciliation then reports the real shortfall.
+        // A truncated file (or a corrupt header) declares more pages than the file holds. Slicing
+        // past the segment would throw IndexOutOfBoundsException out of a worker; the loader used
+        // to
+        // skip the page with a WARNING and let the row-count reconciliation catch a shortfall —
+        // which
+        // it cannot when the missing tail holds no rows. DL15 / DL-Q2 (a): the supplier of the
+        // first
+        // page beyond the mapped size throws an IOException naming it, as the stream paths fail on
+        // the EOF, so every read path refuses a file shorter than its declared page count.
         LoaderFixture f = new LoaderFixture("doubles_12x25");
         byte[] truncated = Arrays.copyOf(f.bytes, f.bytes.length - 1);
 
+        Iterator<BdatParallelLoader.PageSupplier> it = BdatParallelLoader.mmapSource(f.dataset,
+                MemorySegment.ofArray(truncated));
         List<Page> supplied = new ArrayList<>();
-        try (LoggerCapture log = LoggerCapture.attach(LOGGER_NAME))
+        IOException refused = null;
+        while (it.hasNext() && refused == null)
         {
-            Iterator<BdatParallelLoader.PageSupplier> it = BdatParallelLoader.mmapSource(f.dataset,
-                    MemorySegment.ofArray(truncated));
-            while (it.hasNext())
+            BdatParallelLoader.PageSupplier next = it.next();
+            try
             {
-                supplied.add(it.next().get());
+                supplied.add(next.get());
             }
-            assertTrue(supplied.contains(null),
-                    "the page that ends one byte past the mapped size must be skipped");
-            assertTrue(log.containsMessageContaining("beyond mapped size"),
-                    "a skipped page must be logged; silently dropping rows is the failure this "
-                            + "guard exists to avoid");
+            catch (IOException e)
+            {
+                refused = e;
+            }
         }
+        assertNotNull(refused, "the page that ends one byte past the mapped size is refused");
+        assertTrue(refused.getMessage().contains("shorter than its declared page count"),
+                refused.getMessage());
+        assertTrue(refused.getMessage().contains("beyond the file size " + truncated.length),
+                refused.getMessage());
+        assertFalse(supplied.contains(null), "no page is silently skipped any more");
     }
 
     // ==================== deleted-row and type-mismatch accounting ====================

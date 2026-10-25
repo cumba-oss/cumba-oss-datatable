@@ -957,6 +957,29 @@ class MergedTableRelrecTest
         assertEquals(List.of("false", "true", "false"), column(t, "RELREC._matched_"));
     }
 
+
+    /**
+     * Under the RELREC entry's default {@code inner} join a record whose dataset-level link value
+     * is blank is not addressed, so it leaves the merged view like any record no RELREC row
+     * addresses (EF2 (a) decides the pairing; the join type decides what an unaddressed record does
+     * — the review item of PLAN-corej-engine-followups-0e, 2026-10-24). The other domain's records
+     * are untouched: the blank-linked FA records are simply never paired.
+     */
+    @Test
+    void ef2_underInnerABlankLinkedRecordLeavesTheView()
+    {
+        MergedTable t = MergedTables.build(
+                request(aeWithBlankLinks(), relrec("S1,AE,,AELNKID,,R1", "S1,FA,,FALNKGRP,,R1"),
+                        faWithBlankLinks()).relrec(all()).matchedFlags(true).build());
+        assertEquals(1, t.getRowCount(), "only the record with a link value stays");
+        assertEquals(List.of("1"), column(t, "AESEQ"));
+        assertEquals(List.of("SEV"), column(t, "FA.FAOBJ"), "L1 pairs L1, nothing else");
+        assertEquals(List.of("true"), column(t, "RELREC._matched_"));
+        assertEquals(List.of("true"), column(t, "FA._matched_"));
+        assertEquals(0L, t.getRealRowIndex(0));
+        assertTrue(t.issues().isEmpty());
+    }
+
     // ---- DL9 / DL-Q3: the RELREC flag when no related domain resolves ----
 
 

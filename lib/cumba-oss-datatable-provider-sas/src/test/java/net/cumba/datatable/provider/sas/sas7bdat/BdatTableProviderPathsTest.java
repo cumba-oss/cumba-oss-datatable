@@ -295,10 +295,11 @@ class BdatTableProviderPathsTest
     {
         // numeric1_15x4733: 1024-byte header + 60 pages of 4096 bytes, rows spread over the data
         // pages. Cut after page 30, half the rows are gone. The stream paths run into the end of
-        // the file; the mmap path skips the declared pages beyond the mapped file and must then be
-        // stopped by the row-count check -- never a short table, and never an exception type the
-        // caller does not catch (IOException is the declared contract; an IllegalStateException
-        // escaping the load reaches the UI as an unexpected-error dialog).
+        // the file; the mmap path refuses the first declared page beyond the mapped file (DL15 /
+        // DL-Q2 (a): a file shorter than its declared page count is corrupt on every path) -- never
+        // a short table, and never an exception type the caller does not catch (IOException is the
+        // declared contract; an IllegalStateException escaping the load reaches the UI as an
+        // unexpected-error dialog).
         byte[] all = Files.readAllBytes(fixture("numeric1_15x4733", aTmp));
         assertEquals(1024 + 60 * 4096, all.length, "the fixture's layout");
         Path cut = aTmp.resolve("cut.sas7bdat");
@@ -310,7 +311,7 @@ class BdatTableProviderPathsTest
                     where);
             if ("true".equals(mode[1]))
             {
-                assertTrue(ex.getMessage().contains("Can't read all rows. Expected=4733"),
+                assertTrue(ex.getMessage().contains("shorter than its declared page count"),
                         where + ": " + ex.getMessage());
             }
             if ("false".equals(mode[1]))

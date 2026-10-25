@@ -36,9 +36,10 @@ public class DefineSupport
 
     /**
      * Finds an element of the given stream whose {@code Name} equals the given name. {@code null}
-     * elements are skipped, and a {@code null} name matches an element that has no {@code Name}.
-     * When several elements match, which one is returned is not specified
-     * ({@link Stream#findAny()}). The stream is consumed.
+     * elements are skipped, and a {@code null} name matches nothing (DL26: it used to match an
+     * element that has no {@code Name}, a defect of the define, never what a caller meant). When
+     * several elements match, the first in stream — document — order is returned. The stream is
+     * consumed.
      *
      * @param <T>
      *            the type of the named elements.
@@ -54,7 +55,7 @@ public class DefineSupport
     public static <T extends INamedElement> Optional<T> filterByName(@Nullable Stream<T> aStream,
             @Nullable String aName, boolean aCompareCaseInsensitive)
     {
-        if (aStream == null)
+        if (aStream == null || aName == null)
         {
             return Optional.empty();
         }
@@ -62,7 +63,7 @@ public class DefineSupport
         return aStream//
                 .filter(Objects::nonNull)//
                 .filter(getNamePredicate(aName, aCompareCaseInsensitive))//
-                .findAny();
+                .findFirst();
     }
 
 
@@ -299,8 +300,7 @@ public class DefineSupport
 
     /**
      * Returns the variable definition ({@link ItemDef}) whose {@code OID} equals the given one,
-     * searched across all metadata versions. A {@code null} OID matches an element that has no
-     * {@code OID}.
+     * searched across all metadata versions. A {@code null} OID matches nothing (DL26).
      *
      * @param aOid
      *            the OID to look for; may be {@code null}.
@@ -310,8 +310,8 @@ public class DefineSupport
     public Optional<ItemDef> getItemDefByOid(@Nullable String aOid)
     {
         return getItemDefs()//
-                .filter(i -> Objects.equals(aOid, i.getOid()))//
-                .findAny();
+                .filter(i -> aOid != null && aOid.equals(i.getOid()))//
+                .findFirst();
     }
 
 
@@ -443,7 +443,7 @@ public class DefineSupport
 
     /**
      * Returns the codelist ({@link CodeList}) whose {@code OID} equals the given one, searched
-     * across all metadata versions. A {@code null} OID matches an element that has no {@code OID}.
+     * across all metadata versions. A {@code null} OID matches nothing (DL26).
      *
      * @param aOid
      *            the OID to look for; may be {@code null}.
@@ -452,15 +452,14 @@ public class DefineSupport
     public Optional<CodeList> getCodeListByOid(@Nullable String aOid)
     {
         return getCodeLists()//
-                .filter(cdl -> Objects.equals(aOid, cdl.getOid()))//
-                .findAny();
+                .filter(cdl -> aOid != null && aOid.equals(cdl.getOid()))//
+                .findFirst();
     }
 
 
     /**
      * Returns the method definition ({@link MethodDef}) whose {@code OID} equals the given one,
-     * searched across all metadata versions. A {@code null} OID matches an element that has no
-     * {@code OID}.
+     * searched across all metadata versions. A {@code null} OID matches nothing (DL26).
      *
      * @param aOid
      *            the OID to look for; may be {@code null}.
@@ -470,15 +469,14 @@ public class DefineSupport
     public Optional<MethodDef> getMethodDefByOID(@Nullable String aOid)
     {
         return getMethodDefs()//
-                .filter(md -> Objects.equals(aOid, md.getOid()))//
-                .findAny();
+                .filter(md -> aOid != null && aOid.equals(md.getOid()))//
+                .findFirst();
     }
 
 
     /**
      * Returns the comment definition ({@link CommentDef}) whose {@code OID} equals the given one,
-     * searched across all metadata versions. A {@code null} OID matches an element that has no
-     * {@code OID}.
+     * searched across all metadata versions. A {@code null} OID matches nothing (DL26).
      *
      * @param aOid
      *            the OID to look for; may be {@code null}.
@@ -488,14 +486,14 @@ public class DefineSupport
     public Optional<CommentDef> getCommentDefByOID(@Nullable String aOid)
     {
         return getCommentDefs()//
-                .filter(cd -> Objects.equals(aOid, cd.getOid()))//
-                .findAny();
+                .filter(cd -> aOid != null && aOid.equals(cd.getOid()))//
+                .findFirst();
     }
 
 
     /**
      * Returns the standard ({@link Standard}) whose {@code OID} equals the given one, searched
-     * across all metadata versions. A {@code null} OID matches an element that has no {@code OID}.
+     * across all metadata versions. A {@code null} OID matches nothing (DL26).
      *
      * @param aOid
      *            the OID to look for; may be {@code null}.
@@ -504,8 +502,8 @@ public class DefineSupport
     public Optional<Standard> getStandardByOID(@Nullable String aOid)
     {
         return getStandards()//
-                .filter(std -> Objects.equals(aOid, std.getOid()))//
-                .findAny();
+                .filter(std -> aOid != null && aOid.equals(std.getOid()))//
+                .findFirst();
     }
 
 
@@ -522,15 +520,14 @@ public class DefineSupport
     public Optional<WhereClauseDef> getWhereClauseDefByOid(@Nullable String aOid)
     {
         return getWhereClauseDefs()//
-                .filter(wc -> Objects.equals(aOid, wc.getOid()))//
-                .findAny();
+                .filter(wc -> aOid != null && aOid.equals(wc.getOid()))//
+                .findFirst();
     }
 
 
     /**
      * Returns the value list definition ({@link ValueListDef}) whose {@code OID} equals the given
-     * one, searched across all metadata versions. A {@code null} OID matches an element that has no
-     * {@code OID}.
+     * one, searched across all metadata versions. A {@code null} OID matches nothing (DL26).
      *
      * @param aOid
      *            the OID to look for; may be {@code null}.
@@ -540,8 +537,8 @@ public class DefineSupport
     public Optional<ValueListDef> getValueListDefByOid(@Nullable String aOid)
     {
         return getValueListDefs()//
-                .filter(vl -> Objects.equals(aOid, vl.getOid()))//
-                .findAny();
+                .filter(vl -> aOid != null && aOid.equals(vl.getOid()))//
+                .findFirst();
     }
 
 
@@ -581,8 +578,7 @@ public class DefineSupport
 
     /**
      * Returns the dataset definition ({@link ItemGroupDef}) whose {@code OID} equals the given one,
-     * searched across all metadata versions. A {@code null} OID matches an element that has no
-     * {@code OID}.
+     * searched across all metadata versions. A {@code null} OID matches nothing (DL26).
      *
      * @param aOid
      *            the OID to look for; may be {@code null}.
@@ -592,29 +588,48 @@ public class DefineSupport
     public Optional<ItemGroupDef> getItemGroupDefByOid(@Nullable String aOid)
     {
         return getItemGroupDefs()//
-                .filter(v -> Objects.equals(aOid, v.getOid()))//
-                .findAny();
+                .filter(v -> aOid != null && aOid.equals(v.getOid()))//
+                .findFirst();
     }
 
 
     /**
      * Finds the dataset definition ({@link ItemGroupDef}) whose data file, as resolved by
      * {@link #getUriFor(ItemGroupDef)}, equals the given URI. The URIs are compared with
-     * {@link URI#equals(Object)}, without normalisation. A {@code null} URI matches a dataset
-     * definition that has no {@code def:leaf} or no {@code href}.
+     * {@link URI#equals(Object)}, without normalisation. A {@code null} URI matches nothing, and a
+     * dataset definition whose {@code href} is no valid URI reference is skipped (DL26).
      *
      * @param aUri
      *            the data file URI to look for; may be {@code null}.
      * @return a matching dataset definition, or an empty optional when none matches.
-     * @throws IllegalArgumentException
-     *             when the {@code href} of a dataset definition visited before the match is not a
-     *             valid URI reference (see {@link #getUriFor(ItemGroupDef)}).
      */
     public Optional<ItemGroupDef> getItemGroupDefByURI(@Nullable URI aUri)
     {
+        if (aUri == null)
+        {
+            return Optional.empty();
+        }
         return getItemGroupDefs()//
-                .filter(v -> Objects.equals(aUri, getUriFor(v)))//
-                .findAny();
+                .filter(v -> aUri.equals(uriForOrNull(v)))//
+                .findFirst();
+    }
+
+
+    /**
+     * {@link #getUriFor(ItemGroupDef)}, with an {@code href} that is no valid URI reference
+     * answered as {@code null}: such a dataset definition cannot be the one a URI names (DL26: the
+     * lookup used to throw through for an unrelated definition's bad href).
+     */
+    private @Nullable URI uriForOrNull(ItemGroupDef aItemGroup)
+    {
+        try
+        {
+            return getUriFor(aItemGroup);
+        }
+        catch (IllegalArgumentException e)
+        {
+            return null;
+        }
     }
 
 
