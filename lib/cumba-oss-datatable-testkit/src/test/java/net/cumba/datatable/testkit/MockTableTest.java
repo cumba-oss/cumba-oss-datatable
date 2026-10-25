@@ -1051,19 +1051,19 @@ class MockTableTest
 
 
     @Test
-    void colDouble_aNaNWhosePayloadIsNoMissingCodeIsRejected()
+    void colDouble_aNaNWhosePayloadIsNoMissingCodeIsMisUnknown()
     {
-        // Measured 2026-10-22 (review round 1, L2): for such a NaN a production double column
-        // answers the raw NaN from getValue but a MISSING-typed cell from getDataValue. One cell
-        // object cannot give two answers, so build() refuses the input instead of pinning half of
-        // the product. A MissingValue's own payload and the bare NaN stay accepted.
+        // Ruling BNM N1: a NaN whose payload names no missing code is MIS_UNKNOWN. Until DL2
+        // (PACK J 2026-10-25) a production double column answered the raw NaN from getValue but a
+        // MISSING-typed cell from getDataValue, so build() refused such a NaN; since DL2 every
+        // channel answers MIS_UNKNOWN, and so does the fixture (MockTableBufferParityTest measures
+        // it). A MissingValue's own payload and the bare NaN keep their markers.
         // (A quiet NaN: the JVM need not preserve a signalling pattern through longBitsToDouble.)
         double payload = Double.longBitsToDouble(0x7ff8000000000123L);
-        MockTable builder = MockTable.of().colDouble("D", payload);
-
-        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, builder::build);
-        assertTrue(ex.getMessage().contains("0x7ff8000000000123"), ex.getMessage());
-        assertTrue(ex.getMessage().contains("names no MissingValue code"), ex.getMessage());
+        IDataTable t = MockTable.of().colDouble("D", payload).build();
+        assertEquals(MissingValue.MIS_UNKNOWN, t.getValue(0, 0));
+        assertEquals(DataValueType.MISSING, t.getDataValue(0, 0).getType());
+        assertEquals(MissingValue.MIS_UNKNOWN, t.getDataValue(0, 0).getValue());
 
         IDataTable ok = MockTable.of().colDouble("D", MissingValue.MIS_A.asDouble(), Double.NaN)
                 .build();

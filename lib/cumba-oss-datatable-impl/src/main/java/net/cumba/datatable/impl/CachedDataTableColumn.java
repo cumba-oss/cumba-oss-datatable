@@ -16,6 +16,7 @@ import net.cumba.datatable.impl.databuffer.IDataBuffer;
 import net.cumba.datatable.impl.databuffer.IDataBufferNumeric;
 import net.cumba.datatable.values.DataValueMissing;
 import net.cumba.datatable.values.DataValueType;
+import net.cumba.datatable.values.GroupKeyPolicy;
 import net.cumba.datatable.values.IDataValue;
 import net.cumba.datatable.values.MissingValue;
 import org.jspecify.annotations.Nullable;
@@ -421,13 +422,16 @@ public class CachedDataTableColumn extends AbstractDataTableColumn
         {
             return true;
         }
-        if (type == DataValueType.DOUBLE)
+        IDataBuffer buffer = dataBuffer;
+        if (type == DataValueType.DOUBLE && buffer instanceof IDataBufferNumeric)
         {
             // No null can live in a double buffer, and isMissing reads the primitive storage
             // without boxing the value the general path below would box (see isEmptyOrMissing).
-            return dataBuffer.isMissing(idx);
+            // An object buffer inherits IDataBuffer.isMissing's default, which calls a boxed NaN
+            // present, so it takes the general path (DL2).
+            return buffer.isMissing(idx);
         }
-        Object v = dataBuffer.getValue(idx);
+        Object v = buffer.getValue(idx);
         return v == null || v instanceof MissingValue
                 || (v instanceof Number n && Double.isNaN(n.doubleValue()));
     }
@@ -466,21 +470,24 @@ public class CachedDataTableColumn extends AbstractDataTableColumn
      * sweep D7). For STRING it is the interned {@code String} the loader put there, so no
      * {@code IDataValue} is built and {@code getValueAsString()} (which calls {@code toString()})
      * is never reached.</li>
-     * <li><b>Every other type</b> (DOUBLE, LONG, BOOLEAN; MISSING is answered above) — an empty
-     * string is impossible in a double / long / boolean buffer, so blankness collapses to
-     * <em>missing</em> and the answer comes from
+     * <li><b>Every other type</b> (DOUBLE, LONG, BOOLEAN; MISSING is answered above) on a numeric
+     * buffer — an empty string is impossible in a double / long / boolean buffer, so blankness
+     * collapses to <em>missing</em> and the answer comes from
      * {@link net.cumba.datatable.impl.databuffer.IDataBuffer#isMissing(int)}, which the numeric
      * buffers implement against their primitive storage. {@code getValue} is never called, so the
      * {@code Double} / {@code Long} box is never created.</li>
      * </ul>
      *
      * <p>
-     * ⚠ <b>The {@code isMissing} arm assumes the default buffer factory.</b> It is sound for the
+     * ⚠ <b>The {@code isMissing} arm trusts the numeric buffers only.</b> It is sound for the
      * buffers {@code DefaultDataBufferFactory} creates for those types: {@code DataBufferLong}
      * (LONG) and {@code DataBufferInt} (BOOLEAN) refuse a NaN at write ({@code canStore}), so no
      * boxed NaN can reach them, and {@code DataBufferDouble.isMissing} is {@code Double.isNaN}. A
-     * replacement factory that backed one of these types with a buffer whose {@code isMissing} is
-     * not missing-correct would make this answer wrongly.
+     * {@code DataBufferObject} behind one of these types (a custom factory) inherits
+     * {@code IDataBuffer.isMissing}'s default, which calls a boxed NaN present while
+     * {@code getDataValue} decodes it to a missing value, so it takes the general path (DL2, PACK J
+     * 2026-10-25; before, the arm asked every buffer). A new {@code IDataBufferNumeric} must keep
+     * its {@code isMissing} blankness-correct.
      * </p>
      */
     @Override
@@ -495,13 +502,15 @@ public class CachedDataTableColumn extends AbstractDataTableColumn
         {
             return true;
         }
-        if (type != DataValueType.STRING && type != DataValueType.OTHER)
+        IDataBuffer buffer = dataBuffer;
+        if (type != DataValueType.STRING && type != DataValueType.OTHER
+                && buffer instanceof IDataBufferNumeric)
         {
             // No string can live in these buffers ⇒ blank == missing, and isMissing reads the
             // primitive storage without boxing.
-            return dataBuffer.isMissing(idx);
+            return buffer.isMissing(idx);
         }
-        Object v = dataBuffer.getValue(idx);
+        Object v = buffer.getValue(idx);
         return v == null || v instanceof MissingValue || (v instanceof String s && s.isEmpty())
                 || (v instanceof Number n && Double.isNaN(n.doubleValue()));
     }
@@ -636,6 +645,267 @@ public class CachedDataTableColumn extends AbstractDataTableColumn
             return numeric.getValueAsDouble(idx);
         }
         return Double.NaN;
+    }
+
+
+    /**
+     * The {@link MissingValue} the cell's <b>key identity</b> is, read without building a data
+     * value — or {@code null} when the cell is not missing (a present value, or an empty string:
+     * {@code ""} is present-shaped, its identity is {@code ""}). The primitive key read of
+     * {@code KeyCellReader} (PLAN-corej-memory-footprint MO6 (b)).
+     *
+     * <p>
+     * Contract: for every row, the result is
+     * {@code KEEP_MISSING_KEYS.keyIdentity(getDataValue(aRow))} when that identity is a
+     * {@link MissingValue}, else {@code null}. A NaN decodes through
+     * {@link MissingValue#forNaN(double)} — a bare NaN is {@code MIS}, an unrecognised payload
+     * {@code MIS_UNKNOWN} (ruling BNM N1) — and a short buffer is {@code MIS_ERROR}, as
+     * {@code getDataValue} answers them. ⚠ Derived from THIS repository's value creation, not the
+     * internal twin's: {@code AbstractNumericDataBuffer.createDataValue} tests {@code isMissing}
+     * BEFORE its type switch here, and decodes a missing cell's raw value itself ({@code null} is
+     * {@code MIS_UNKNOWN}, anything undecodable {@code MIS}). Answered from the buffer for the LONG
+     * and DOUBLE columns of the {@link #FAST_OBJECT_BUFFERS} / {@link #FAST_NUMERIC_BUFFERS}
+     * classes and the STRING columns of {@link #FAST_OBJECT_BUFFERS}; any other buffer class or
+     * declared type reads {@code getDataValue} (correct, allocating). Throws exactly as
+     * {@code getDataValue} does for an invalid row.
+     * </p>
+     *
+     * @param aRow
+     *            the row index.
+     * @return the missing value the cell keys as, or {@code null} for a non-missing cell.
+     * @throws IndexOutOfBoundsException
+     *             if the row is not a valid row of this column.
+     */
+    public @Nullable MissingValue keyMissingValue(long aRow) throws IndexOutOfBoundsException
+    {
+        int idx = Math.toIntExact(ensureValidRow(aRow));
+        // Read the field once per call and never cache it: a column may reassign it.
+        IDataBuffer buffer = dataBuffer;
+        if (idx >= buffer.size())
+        {
+            // getDataValue answers MIS_ERROR for a short buffer.
+            return MissingValue.MIS_ERROR;
+        }
+        Class<?> bufferClass = buffer.getClass();
+        switch (type)
+        {
+        case LONG, DOUBLE ->
+        {
+            if (FAST_NUMERIC_BUFFERS.contains(bufferClass))
+            {
+                // AbstractNumericDataBuffer.createDataValue: present unless isMissing; a missing
+                // cell is its MissingValue, a NaN forNaN, a null MIS_UNKNOWN, anything else MIS
+                if (!buffer.isMissing(idx))
+                {
+                    return null;
+                }
+                Object raw = buffer.getValue(idx);
+                if (raw instanceof MissingValue mv)
+                {
+                    return mv;
+                }
+                if (raw instanceof Number n && Double.isNaN(n.doubleValue()))
+                {
+                    return MissingValue.forNaN(n.doubleValue());
+                }
+                return raw == null ? MissingValue.MIS_UNKNOWN : MissingValue.MIS;
+            }
+            if (FAST_OBJECT_BUFFERS.contains(bufferClass))
+            {
+                // AbstractDataBuffer.createDataValue's DOUBLE and LONG cases: a MissingValue is
+                // itself, a Number present unless NaN (forNaN), anything else MIS_ERROR
+                Object raw = buffer.getValue(idx);
+                if (raw instanceof MissingValue mv)
+                {
+                    return mv;
+                }
+                if (raw instanceof Number n)
+                {
+                    double d = n.doubleValue();
+                    return Double.isNaN(d) ? MissingValue.forNaN(d) : null;
+                }
+                return MissingValue.MIS_ERROR;
+            }
+        }
+        case STRING ->
+        {
+            if (FAST_OBJECT_BUFFERS.contains(bufferClass))
+            {
+                // AbstractDataBuffer.createDataValue's STRING case: a MissingValue is itself, a
+                // null MIS (owner ruling 2026-09-18), a boxed NaN forNaN, anything else present
+                // ("" included)
+                Object raw = buffer.getValue(idx);
+                if (raw instanceof MissingValue mv)
+                {
+                    return mv;
+                }
+                if (raw == null)
+                {
+                    return MissingValue.MIS;
+                }
+                if (raw instanceof Number n && Double.isNaN(n.doubleValue()))
+                {
+                    return MissingValue.forNaN(n.doubleValue());
+                }
+                return null;
+            }
+        }
+        default ->
+        {
+            // no fast read for any other declared type
+        }
+        }
+        return GroupKeyPolicy.KEEP_MISSING_KEYS
+                .keyIdentity(getDataValue(aRow)) instanceof MissingValue mv ? mv : null;
+    }
+
+
+    /**
+     * The stored {@code double} of a non-missing cell of a {@link DataValueType#DOUBLE} column,
+     * read without boxing (a numeric buffer's {@code getValueAsDouble}, an object buffer's stored
+     * {@code Number}) — the primitive key read of {@code KeyCellReader} (MO6 (b)).
+     *
+     * <p>
+     * Contract: where {@link #keyMissingValue(long)} is {@code null},
+     * {@code GroupKeyPolicy.numberKeyIdentity(keyDoubleValue(aRow))} equals
+     * {@code KEEP_MISSING_KEYS.keyIdentity(getDataValue(aRow))}. ⚠ Only for a non-missing cell: for
+     * a missing one the result is unspecified (the fast arm answers the stored bits, the fall-back
+     * throws). A buffer class outside the fast sets reads {@code getDataValue}.
+     * </p>
+     *
+     * @param aRow
+     *            the row index.
+     * @return the stored double.
+     * @throws IndexOutOfBoundsException
+     *             if the row is not a valid row of this column.
+     * @throws IllegalStateException
+     *             if the column is not a DOUBLE column, or the fall-back finds no number.
+     */
+    public double keyDoubleValue(long aRow) throws IndexOutOfBoundsException
+    {
+        int idx = Math.toIntExact(ensureValidRow(aRow));
+        requireType(DataValueType.DOUBLE);
+        IDataBuffer buffer = dataBuffer;
+        if (idx < buffer.size())
+        {
+            Class<?> bufferClass = buffer.getClass();
+            if (FAST_NUMERIC_BUFFERS.contains(bufferClass))
+            {
+                return ((IDataBufferNumeric) buffer).getValueAsDouble(idx);
+            }
+            if (FAST_OBJECT_BUFFERS.contains(bufferClass)
+                    && buffer.getValue(idx) instanceof Number n)
+            {
+                return n.doubleValue();
+            }
+        }
+        return presentNumberOf(aRow).doubleValue();
+    }
+
+
+    /**
+     * The exact {@code long} of a non-missing cell of a {@link DataValueType#LONG} column, read
+     * without boxing where the buffer allows — the primitive key read of {@code KeyCellReader} (MO6
+     * (b)); no 2^53 limit.
+     *
+     * <p>
+     * Contract: where {@link #keyMissingValue(long)} is {@code null}, the result is the value of
+     * {@code getDataValue(aRow)} (a {@code DataValueLong}). ⚠ Only for a non-missing cell: for a
+     * missing one the result is unspecified. A buffer class outside the fast sets reads
+     * {@code getDataValue}.
+     * </p>
+     *
+     * @param aRow
+     *            the row index.
+     * @return the exact long.
+     * @throws IndexOutOfBoundsException
+     *             if the row is not a valid row of this column.
+     * @throws IllegalStateException
+     *             if the column is not a LONG column, or the fall-back finds no number.
+     */
+    public long keyLongValue(long aRow) throws IndexOutOfBoundsException
+    {
+        int idx = Math.toIntExact(ensureValidRow(aRow));
+        requireType(DataValueType.LONG);
+        IDataBuffer buffer = dataBuffer;
+        if (idx < buffer.size())
+        {
+            Class<?> bufferClass = buffer.getClass();
+            if (FAST_NUMERIC_BUFFERS.contains(bufferClass))
+            {
+                return ((IDataBufferNumeric) buffer).getValueAsLong(idx);
+            }
+            if (FAST_OBJECT_BUFFERS.contains(bufferClass)
+                    && buffer.getValue(idx) instanceof Number n)
+            {
+                return n.longValue();
+            }
+        }
+        return presentNumberOf(aRow).longValue();
+    }
+
+
+    /**
+     * The text of a non-missing cell of a {@link DataValueType#STRING} column — the buffer's own
+     * {@code String} instance, {@code ""} when empty — the primitive key read of
+     * {@code KeyCellReader} (MO6 (b)).
+     *
+     * <p>
+     * Contract: where {@link #keyMissingValue(long)} is {@code null}, the result equals
+     * {@code KEEP_MISSING_KEYS.keyIdentity(getDataValue(aRow))}. A raw value that is not a
+     * {@code String} and a buffer class outside {@link #FAST_OBJECT_BUFFERS} read
+     * {@code getDataValue} (allocating).
+     * </p>
+     *
+     * @param aRow
+     *            the row index.
+     * @return the cell's text.
+     * @throws IndexOutOfBoundsException
+     *             if the row is not a valid row of this column.
+     * @throws IllegalStateException
+     *             if the column is not a STRING column, or the cell's identity is not text (a
+     *             missing cell).
+     */
+    public String keyStringValue(long aRow) throws IndexOutOfBoundsException
+    {
+        int idx = Math.toIntExact(ensureValidRow(aRow));
+        requireType(DataValueType.STRING);
+        IDataBuffer buffer = dataBuffer;
+        if (idx < buffer.size() && FAST_OBJECT_BUFFERS.contains(buffer.getClass())
+                && buffer.getValue(idx) instanceof String s)
+        {
+            return s;
+        }
+        Object identity = GroupKeyPolicy.KEEP_MISSING_KEYS.keyIdentity(getDataValue(aRow));
+        if (identity instanceof String s)
+        {
+            return s;
+        }
+        throw new IllegalStateException("row " + aRow + " of a STRING column keys as " + identity
+                + ", not as text: read keyMissingValue first");
+    }
+
+
+    /** The present number {@code getDataValue} answers, for the typed reads' fall-back. */
+    private Number presentNumberOf(long aRow)
+    {
+        IDataValue dv = getDataValue(aRow);
+        if (!dv.isMissingOrInvalid() && dv.getValue() instanceof Number n)
+        {
+            return n;
+        }
+        throw new IllegalStateException("row " + aRow + " of a " + type
+                + " column holds no present number (" + dv + "): read keyMissingValue first");
+    }
+
+
+    private void requireType(DataValueType aType)
+    {
+        if (type != aType)
+        {
+            throw new IllegalStateException(
+                    "a " + aType + " read on a " + type + " column (index " + getIndex() + ")");
+        }
     }
 
 }

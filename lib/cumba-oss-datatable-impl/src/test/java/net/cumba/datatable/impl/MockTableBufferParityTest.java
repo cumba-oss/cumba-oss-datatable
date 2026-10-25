@@ -46,12 +46,12 @@ import org.junit.jupiter.api.Test;
  * rendering or storage the product normalises). The second drives the buffers {@code complete()}
  * specialises: an all-integral DOUBLE column ({@code DataBufferIntegralDouble}), a repetitive
  * STRING column ({@code DataBufferFactor}), an all-missing {@code colSasMissing} (a LONG column of
- * nothing but {@code MIS}), and a {@code MissingValue}-payload NaN in a DOUBLE column (a NaN whose
- * payload names NO missing code is rejected by the builder: measured here 2026-10-22, a production
- * double column answers it raw from {@code getValue} and as a missing from {@code getDataValue},
- * review round 1 L2). The third is a 0-row table ({@code NO_ROWS}, and the {@code 0 <= row < 0}
- * bounds text). Byte-identical in both twins; the constructors it uses are public with the same
- * signatures in both impls.
+ * nothing but {@code MIS}), and a {@code MissingValue}-payload NaN and a NaN whose payload names NO
+ * missing code in a DOUBLE column (the latter is {@code MIS_UNKNOWN} on every channel since DL2,
+ * ruling BNM N1; until then a production double column answered it raw from {@code getValue} and as
+ * a missing from {@code getDataValue}, and the builder rejected it). The third is a 0-row table
+ * ({@code NO_ROWS}, and the {@code 0 <= row < 0} bounds text). Byte-identical in both twins; the
+ * constructors it uses are public with the same signatures in both impls.
  * </p>
  */
 class MockTableBufferParityTest
@@ -59,6 +59,9 @@ class MockTableBufferParityTest
 
     /** A NaN carrying a {@link MissingValue} payload, as a SAS special missing is stored. */
     private static final double PAYLOAD_NAN = MissingValue.MIS_A.asDouble();
+
+    /** A NaN whose payload names no missing code: {@code MIS_UNKNOWN} (ruling BNM N1, DL2). */
+    private static final double UNRECOGNISED_NAN = Double.longBitsToDouble(0x7FF8_0000_0000_0123L);
 
     /** One literal: the fixture and the oracle built from the same cells. */
     private record Case(String name, IDataTable fixture, IDataTable oracle)
@@ -93,15 +96,15 @@ class MockTableBufferParityTest
                 .col("F", "a", "a", "b", "a", "b", "b") //
                 .colSasMissing("M", null, null, null, null, null, null) //
                 .colDouble("I", 1.0, 2.0, null, 3.0, 0.0, -4.0) //
-                .colDouble("P", 1.5, PAYLOAD_NAN, 2.5, null, 1.5, Double.NaN) //
+                .colDouble("P", 1.5, PAYLOAD_NAN, 2.5, null, UNRECOGNISED_NAN, Double.NaN) //
                 .build();
         List<CachedDataTableColumn> c2 = new ArrayList<>();
         c2.add(column(0, DataValueType.STRING, "a", "a", "b", "a", "b", "b"));
         c2.add(column(1, DataValueType.LONG, MissingValue.MIS, MissingValue.MIS, MissingValue.MIS,
                 MissingValue.MIS, MissingValue.MIS, MissingValue.MIS));
         c2.add(column(2, DataValueType.DOUBLE, 1.0, 2.0, MissingValue.MIS, 3.0, 0.0, -4.0));
-        c2.add(column(3, DataValueType.DOUBLE, 1.5, PAYLOAD_NAN, 2.5, MissingValue.MIS, 1.5,
-                Double.NaN));
+        c2.add(column(3, DataValueType.DOUBLE, 1.5, PAYLOAD_NAN, 2.5, MissingValue.MIS,
+                UNRECOGNISED_NAN, Double.NaN));
         out.add(new Case("specialised buffers", f2,
                 new ColumnCachedDataTable(f2.getMetaData(), c2)));
 

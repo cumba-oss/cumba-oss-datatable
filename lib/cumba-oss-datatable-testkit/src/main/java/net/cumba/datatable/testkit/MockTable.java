@@ -448,12 +448,12 @@ public final class MockTable
      * A DOUBLE is normalised exactly as {@code DataBufferDouble} stores it
      * ({@link DataValueDouble#normalizeForStore}): {@code -0.0} becomes {@code 0.0}; a bare
      * {@code NaN} is {@code MIS}; a NaN whose payload names a missing code is that
-     * {@link DataValueMissing}. ⛔ A NaN whose payload names <em>no</em> missing code is
-     * <b>rejected</b>: measured 2026-10-22 (review round 1, L2), a production double column answers
-     * the raw {@code NaN} from {@code getValue} but a {@code MISSING}-typed cell from
-     * {@code getDataValue} for it, and no single cell object can model two answers &mdash; a
-     * fixture that picked one would silently pin half of the product. Pass {@code Double.NaN}
-     * (bare, i.e. {@code MIS}) or a {@code MissingValue}'s own payload ({@code mv.asDouble()}).
+     * {@link DataValueMissing}; a NaN whose payload names <em>no</em> missing code is
+     * {@code MIS_UNKNOWN} (ruling BNM N1, {@link MissingValue#forNaN}). ⚑ Until DL2 (PACK J
+     * 2026-10-25) such a NaN was rejected: a production double column answered the raw {@code NaN}
+     * from {@code getValue} but a missing cell from {@code getDataValue}, and no single cell object
+     * could model both. Since DL2 every channel answers {@code MIS_UNKNOWN}, which
+     * {@code MockTableBufferParityTest} measures.
      */
     private static IDataValue numericCell(@Nullable Number aRaw, DataValueType aType)
     {
@@ -470,17 +470,10 @@ public final class MockTable
         {
             return new DataValueDouble(d);
         }
-        MissingValue mv = MissingValue.forValue(d, null);
-        if (mv == null)
-        {
-            throw new IllegalArgumentException("colDouble: the NaN with payload bits 0x"
-                    + Long.toHexString(Double.doubleToRawLongBits(d))
-                    + " names no MissingValue code and is not accepted: a production double"
-                    + " column answers the raw NaN from getValue but a missing cell from"
-                    + " getDataValue for it, so no single cell can model it. Pass Double.NaN"
-                    + " (bare, = MIS) or a MissingValue's own payload (mv.asDouble()).");
-        }
-        return new DataValueMissing(mv);
+        // A NaN is a missing carrier: its marker, MIS for a bare one (already its payload here),
+        // MIS_UNKNOWN for a payload that names none (ruling BNM N1) -- what a production double
+        // column answers on every channel since DL2.
+        return new DataValueMissing(MissingValue.forNaN(d));
     }
 
 

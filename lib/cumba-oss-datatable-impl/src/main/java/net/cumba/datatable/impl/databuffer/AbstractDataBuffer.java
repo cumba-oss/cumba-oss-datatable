@@ -115,7 +115,20 @@ public abstract class AbstractDataBuffer implements IDataBuffer
         {
             if (val instanceof Number num)
             {
-                yield new DataValueDouble(num.doubleValue());
+                double d = num.doubleValue();
+                if (Double.isNaN(d))
+                {
+                    // A boxed NaN is a missing carrier, never a present number: decoded as the LONG
+                    // arm below and AbstractNumericDataBuffer decode it (forNaN: MIS for a bare
+                    // NaN, MIS_UNKNOWN for an unrecognised payload, BNM N1). It answered a present
+                    // DataValueDouble(NaN) until DL2 (PACK J 2026-10-25), which GroupKeyPolicy
+                    // keyed
+                    // as MIS while DataValueSupport.getMissingValue read MIS_UNKNOWN -- one cell,
+                    // two missing values, depending on the buffer that held it. Ported from
+                    // cumba-datatable.
+                    yield new DataValueMissing(MissingValue.forNaN(d));
+                }
+                yield new DataValueDouble(d);
             }
             yield new DataValueMissing(MissingValue.MIS_ERROR);
         }

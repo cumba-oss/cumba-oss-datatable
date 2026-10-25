@@ -28,10 +28,13 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * ⚑ <b>Byte-identical in {@code cumba-oss-datatable}</b> (ruling D3 (a), pinned by the meta repo's
  * {@code check_oss_identity.py datatable-key-identity}). The OSS twin's {@code createDataValue}
- * differs — a {@code NaN} in a {@code LONG} column is a present {@code 0} there, a missing value
- * here — but that is <b>upstream</b> of this classifier: it decides which {@link IDataValue} a cell
- * <em>is</em>, and this type only classifies the value it is handed. ⛔ Do not "fix" that difference
- * in this file; it would fork the one file the two twins share.
+ * differs — it has no factor or bit-packed buffers, and its numeric buffers test {@code isMissing}
+ * before their type switch where the internal twin tests it per type (since PLAN-bare-nan-is-mis
+ * both answer a missing value for a {@code NaN} in a {@code LONG} column, which the OSS twin used
+ * to read as a present {@code 0}) — but that is <b>upstream</b> of this classifier: it decides
+ * which {@link IDataValue} a cell <em>is</em>, and this type only classifies the value it is
+ * handed. ⛔ Do not "fix" such a difference in this file; it would fork the one file the two twins
+ * share.
  * </p>
  *
  * <p>

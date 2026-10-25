@@ -12,7 +12,7 @@ import net.cumba.datatable.DataTableMeta;
 import net.cumba.datatable.IDataTable;
 import net.cumba.datatable.impl.databuffer.DataBufferDouble;
 import net.cumba.datatable.impl.databuffer.DataBufferObject;
-import net.cumba.datatable.values.DataValueDouble;
+import net.cumba.datatable.values.DataValueMissing;
 import net.cumba.datatable.values.DataValueSupport;
 import net.cumba.datatable.values.DataValueType;
 import net.cumba.datatable.values.IDataValue;
@@ -104,18 +104,18 @@ class BareNanIsMisTest
         assertSame(aProbe.marker(), DataValueSupport.getMissingValue(wrapped),
                 aProbe + ": default wrap");
 
+        // the raw channel decodes every NaN since DL2 (PACK J 2026-10-25), an unrecognised payload
+        // included (it handed that one out as the boxed NaN until then)
         Object raw = col.getValue(0);
+        assertSame(aProbe.marker(), raw, aProbe + ": raw value");
+        assertEquals(aProbe.marker().hashCodeStable(), col.hashCodeAt(0), aProbe + ": hash");
         if (aProbe.unrecognised())
         {
-            assertInstanceOf(Double.class, raw, aProbe + ": raw");
+            // store time touches bare NaNs only: the storage keeps a non-bare payload's bits
+            DataBufferDouble buf = (DataBufferDouble) col.getDataBuffer();
             assertEquals(Double.doubleToRawLongBits((Double) aProbe.cell()),
-                    Double.doubleToRawLongBits((Double) raw),
-                    aProbe + ": the raw bits of a non-bare NaN are kept");
-        }
-        else
-        {
-            assertSame(aProbe.marker(), raw, aProbe + ": raw value");
-            assertEquals(aProbe.marker().hashCodeStable(), col.hashCodeAt(0), aProbe + ": hash");
+                    Double.doubleToRawLongBits(buf.getValueAsDouble(0)),
+                    aProbe + ": the stored bits of a non-bare NaN are kept");
         }
     }
 
@@ -274,7 +274,8 @@ class BareNanIsMisTest
     /**
      * The object buffer hands a boxed NaN out undecoded, so its typed arms decode it. Before the
      * port a boxed NaN read back as a PRESENT {@code DataValueLong(0)} on the LONG arm and a
-     * {@code DataValueString("NaN")} on the STRING arm.
+     * {@code DataValueString("NaN")} on the STRING arm; the DOUBLE arm kept a present
+     * {@code DataValueDouble(NaN)} until DL2.
      */
     @Test
     void anObjectBufferDecodesABoxedNaNOnEveryArm()
@@ -292,8 +293,11 @@ class BareNanIsMisTest
             {
                 assertSame(p.marker(), buf.getDataValue(0, type).getValue(), p + " / " + type);
             }
+            // DL2: the DOUBLE arm decodes as the other three (it kept a present
+            // DataValueDouble(NaN) until then)
             IDataValue asDouble = buf.getDataValue(0, DataValueType.DOUBLE);
-            assertInstanceOf(DataValueDouble.class, asDouble, p + ": DOUBLE arm keeps the carrier");
+            assertInstanceOf(DataValueMissing.class, asDouble, p + ": DOUBLE arm decodes it");
+            assertSame(p.marker(), asDouble.getValue(), p + " / DOUBLE");
             assertSame(p.marker(), DataValueSupport.getMissingValue(asDouble), p + " / DOUBLE");
         }
     }

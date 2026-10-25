@@ -11,7 +11,8 @@ import org.jspecify.annotations.Nullable;
  * A numeric data buffer that stores values in an internal {@code double[]}. This is the primary
  * buffer for floating-point data. {@link Double#NaN} is reserved as the missing-value encoding; the
  * specific {@link MissingValue} variant is recovered from the NaN payload via
- * {@link MissingValue#forValue(double, MissingValue)}.
+ * {@link MissingValue#forNaN(double)} (an unrecognised payload is {@link MissingValue#MIS_UNKNOWN},
+ * ruling BNM N1).
  */
 public class DataBufferDouble extends AbstractNumericDataBuffer
 {
@@ -139,17 +140,19 @@ public class DataBufferDouble extends AbstractNumericDataBuffer
     }
 
 
+    /**
+     * The stored value: a {@code Double}, or for a NaN the {@link MissingValue} it carries &mdash;
+     * {@link MissingValue#forNaN(double)}, so a NaN whose payload encodes no marker is
+     * {@link MissingValue#MIS_UNKNOWN} (ruling BNM N1, DL2), exactly what the typed read answers. A
+     * NaN never leaves this method.
+     */
     @Override
     public Object getValue(int aIndex)
     {
         double dblVal = getValueAsDouble(aIndex);
         if (Double.isNaN(dblVal))
         {
-            MissingValue mis = MissingValue.forValue(dblVal, null);
-            if (mis != null)
-            {
-                return mis;
-            }
+            return MissingValue.forNaN(dblVal);
         }
         return dblVal;
     }
@@ -169,11 +172,8 @@ public class DataBufferDouble extends AbstractNumericDataBuffer
         if (Double.isNaN(v))
         {
             int h = MissingValue.hashCodeForNan(v);
-            if (h != 0)
-            {
-                return h;
-            }
-            // unknown NaN payload — fall through to the numeric hash
+            // an unrecognised payload is MIS_UNKNOWN, as getValue answers it (BNM N1, DL2)
+            return h != 0 ? h : MissingValue.forNaN(v).hashCodeStable();
         }
         return Double.hashCode(v);
     }
