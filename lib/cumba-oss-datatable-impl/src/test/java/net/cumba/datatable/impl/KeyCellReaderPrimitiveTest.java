@@ -274,6 +274,16 @@ class KeyCellReaderPrimitiveTest
                 {
                     // exact-class dispatch must NOT treat it as handled
                 }, 1.5, UNRECOGNISED, MissingValue.MIS_C))));
+        g.add(new Case("LONG on an unanalysed subclass",
+                inject(DataValueType.LONG, filled(new DataBufferObject()
+                {
+                    // the typed reads' fall-back answers a present long
+                }, 4L, ABOVE_2_53, UNRECOGNISED, MissingValue.MIS_C))));
+        g.add(new Case("STRING on an unanalysed subclass",
+                inject(DataValueType.STRING, filled(new DataBufferObject()
+                {
+                    // the typed reads' fall-back answers a present string
+                }, "s", "", null, MissingValue.MIS_C))));
 
         // ---- other declared types: isMissing / getMissingValue only -----------------------------
         g.add(new Case("OTHER few-distinct",
@@ -580,6 +590,17 @@ class KeyCellReaderPrimitiveTest
         assertSame(MissingValue.MIS, lr.getMissingValue(3));
         assertSame(MissingValue.MIS_UNKNOWN, lr.getMissingValue(6), "BNM N1 through a member");
         assertEquals(ABOVE_2_53, lr.getLong(1));
+
+        // DOUBLE: an absent cell is MIS, a member's -0.0 keys as 0.0
+        UnionDataTable doubles = new UnionDataTable("LB",
+                table(column(DataValueType.DOUBLE, 1.5, -0.0, MissingValue.MIS_B), "K"), lacksK(),
+                table(inject(DataValueType.DOUBLE,
+                        filled(new DataBufferObject(), 2.5, UNRECOGNISED)), "K"));
+        checkUnion(doubles, DataValueType.DOUBLE);
+        KeyCellReader dr = KeyCellReader.of(doubles, doubles.getMetaData().getColumnIndex("K"));
+        assertEquals(1.5, dr.getDouble(0));
+        assertSame(MissingValue.MIS, dr.getMissingValue(3));
+        assertSame(MissingValue.MIS_UNKNOWN, dr.getMissingValue(6));
     }
 
 
@@ -595,5 +616,188 @@ class KeyCellReaderPrimitiveTest
             checkCell(reader, aType, r, identity, null, "union row " + r);
         }
         assertThrows(IndexOutOfBoundsException.class, () -> reader.isMissing(rows));
+    }
+
+    // ---- the fast arm allocates nothing per cell
+    // ---------------------------------------------------
+
+
+    /** Columns of the fast buffers with ordinary content: present cells and missing ones. */
+    private static List<CachedDataTableColumn> allocationFreeColumns()
+    {
+        List<CachedDataTableColumn> cols = new ArrayList<>();
+        cols.add(column(DataValueType.STRING,
+                concat(repeat(20, "A", "B", ""), MissingValue.MIS, null, "C")));
+        cols.add(inject(DataValueType.STRING, filled(new DataBufferObject(), "x", "", null)));
+        Object[] longs =
+        {
+                1L, -2L, ABOVE_2_53, Long.MAX_VALUE, MissingValue.MIS, MissingValue.MIS_A
+        };
+        cols.add(inject(DataValueType.LONG, filled(new DataBufferLong(), longs)));
+        cols.add(inject(DataValueType.LONG,
+                filled(new DataBufferInt(), 1L, -2L, 17L, MissingValue.MIS, MissingValue.MIS_A)));
+        cols.add(inject(DataValueType.LONG,
+                filled(new DataBufferDouble(), 3.0, 4.0, UNRECOGNISED, MissingValue.MIS)));
+        cols.add(inject(DataValueType.LONG, filled(new DataBufferObject(), longs)));
+        Object[] doubles =
+        {
+                1.5, 2.5, 0.0, UNRECOGNISED, Double.NaN, MissingValue.MIS_B, 1e300
+        };
+        cols.add(column(DataValueType.DOUBLE, concat(repeat(20, 1.5, 2.5), doubles)));
+        cols.add(inject(DataValueType.DOUBLE, filled(new DataBufferObject(), doubles)));
+        cols.add(inject(DataValueType.DOUBLE, filled(new DataBufferLong(), longs)));
+        cols.add(inject(DataValueType.DOUBLE,
+                filled(new DataBufferInt(), 1L, (long) Integer.MIN_VALUE, MissingValue.MIS)));
+        return cols;
+    }
+
+
+    /** One pass of the engine's per-cell feed over every row; returns a checksum. */
+    private static long feed(KeyCellReader aReader, DataValueType aType, long aRows)
+    {
+        long h = 0;
+        for (long r = 0; r < aRows; r++)
+        {
+            if (aReader.isMissing(r))
+            {
+                h += System.identityHashCode(aReader.getMissingValue(r));
+                continue;
+            }
+            h += switch (aType)
+            {
+            case DOUBLE -> Double.doubleToRawLongBits(aReader.getDouble(r));
+            case LONG -> aReader.getLong(r);
+            default -> System.identityHashCode(aReader.getString(r));
+            };
+        }
+        return h;
+    }
+
+
+    /**
+     * ⭐ The point of MO6 (b): on the fast arm the per-cell feed {@code isMissing ? getMissingValue
+     * : getX} allocates NOTHING — no data value, no {@code DataValueMissing}, no boxed number — for
+     * every fast buffer class in each column type it can back (a STRING column on a numeric buffer
+     * reads {@code getDataValue} in this twin and is left out). Measured per thread
+     * ({@code getCurrentThreadAllocatedBytes}) over a second pass, after a warm-up pass has loaded
+     * every class; a fall-back to {@code getDataValue} allocates at least one data value per cell,
+     * so a fast path that silently stops being taken reds here even though every answer stays
+     * right.
+     */
+    @Test
+    void theFastArmAllocatesNothingPerCell()
+    {
+        com.sun.management.ThreadMXBean mx = (com.sun.management.ThreadMXBean) java.lang.management.ManagementFactory
+                .getThreadMXBean();
+        assertTrue(mx.isThreadAllocatedMemorySupported() && mx.isThreadAllocatedMemoryEnabled(),
+                "this JVM cannot measure per-thread allocation: the test would prove nothing");
+        Set<Class<?>> covered = new HashSet<>();
+        long sink = 0;
+        for (CachedDataTableColumn col : allocationFreeColumns())
+        {
+            KeyCellReader reader = KeyCellReader.of(table(col, "K"), 0);
+            assertInstanceOf(KeyCellReader.Direct.class, reader);
+            DataValueType type = col.getType();
+            long rows = col.getRowCount();
+            sink += feed(reader, type, rows); // warm-up: class loading, first-call paths
+            long before = mx.getCurrentThreadAllocatedBytes();
+            sink += feed(reader, type, rows);
+            long allocated = mx.getCurrentThreadAllocatedBytes() - before;
+            String where = type + " on " + col.getDataBuffer().getClass().getSimpleName();
+            assertEquals(0L, allocated, where + ": bytes allocated over " + rows + " cells");
+            covered.add(col.getDataBuffer().getClass());
+        }
+        assertEquals(FAST_POPULATION, covered, "every fast buffer class is measured");
+        assertTrue(sink != 42, "keeps the feed observable");
+    }
+
+    // ---- the slow reader's typed getters over a table that contradicts its declared type
+    // -----------
+
+    /** A one-column table whose LONG / DOUBLE / STRING column answers the given data values. */
+    private record FakeTable(DataTableMeta meta,
+            List<net.cumba.datatable.values.IDataValue> cells) implements IDataTable
+    {
+
+        static FakeTable of(DataValueType aType, net.cumba.datatable.values.IDataValue... aCells)
+        {
+            DataTableColumnMeta cm = DataTableColumnMeta.builder().index(0).name("K").label("K")
+                    .type(aType).build();
+            return new FakeTable(
+                    DataTableMeta.builder().name("F").label("F").columns(new DataTableColumnMeta[]
+                    {
+                            cm
+                    }).rowCount(aCells.length).totalRowCount(aCells.length).build(),
+                    List.of(aCells));
+        }
+
+
+        @Override
+        public DataTableMeta getMetaData()
+        {
+            return meta;
+        }
+
+
+        @Override
+        public long getRowCount()
+        {
+            return cells.size();
+        }
+
+
+        @Override
+        public Object getValue(long aRow, int aColumn)
+        {
+            return cells.get(Math.toIntExact(aRow)).getValue();
+        }
+
+
+        @Override
+        public net.cumba.datatable.values.IDataValue getDataValue(long aRow, int aColumn)
+        {
+            return cells.get(Math.toIntExact(aRow));
+        }
+    }
+
+    /**
+     * {@link KeyCellReader.Slow} answers a typed getter from the cell's key identity, and refuses
+     * (IllegalStateException) a cell whose identity is not of the declared type rather than answer
+     * a key {@code read} would not: a LONG column holding a {@code DataValueDouble} is a long only
+     * when the double is an integer in {@code [-2^63, 2^63)}.
+     */
+    @Test
+    void theSlowReaderRefusesACellThatContradictsTheDeclaredType()
+    {
+        FakeTable longs = FakeTable.of(DataValueType.LONG,
+                new net.cumba.datatable.values.DataValueDouble(2.0),
+                new net.cumba.datatable.values.DataValueDouble(2.5),
+                new net.cumba.datatable.values.DataValueDouble(0x1p63),
+                new net.cumba.datatable.values.DataValueDouble(-0x1p63),
+                new net.cumba.datatable.values.DataValueString("7"), new DataValueLong(ABOVE_2_53));
+        KeyCellReader r = KeyCellReader.of(longs, 0);
+        assertInstanceOf(KeyCellReader.Slow.class, r);
+        assertEquals(DataValueType.LONG, r.type());
+        assertEquals(2L, r.getLong(0));
+        assertThrows(IllegalStateException.class, () -> r.getLong(1), "2.5 is no long");
+        assertThrows(IllegalStateException.class, () -> r.getLong(2), "2^63 is beyond a long");
+        assertEquals(Long.MIN_VALUE, r.getLong(3), "-2^63 is Long.MIN_VALUE, exactly");
+        assertThrows(IllegalStateException.class, () -> r.getLong(4), "text is no long");
+        assertEquals(ABOVE_2_53, r.getLong(5));
+
+        FakeTable doubles = FakeTable.of(DataValueType.DOUBLE, new DataValueLong(ABOVE_2_53),
+                new net.cumba.datatable.values.DataValueString("x"), new DataValueLong(3L));
+        KeyCellReader d = KeyCellReader.of(doubles, 0);
+        assertThrows(IllegalStateException.class, () -> d.getDouble(0),
+                "a long no double holds keys as a Long");
+        assertThrows(IllegalStateException.class, () -> d.getDouble(1), "text is no number");
+        assertEquals(3.0, d.getDouble(2));
+        assertThrows(IllegalStateException.class, () -> d.getMissingValue(2));
+
+        FakeTable strings = FakeTable.of(DataValueType.STRING, new DataValueLong(3L),
+                new net.cumba.datatable.values.DataValueString("t"));
+        KeyCellReader s = KeyCellReader.of(strings, 0);
+        assertThrows(IllegalStateException.class, () -> s.getString(0), "a number is no text");
+        assertEquals("t", s.getString(1));
     }
 }

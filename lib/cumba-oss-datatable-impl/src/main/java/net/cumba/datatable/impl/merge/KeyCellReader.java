@@ -234,12 +234,8 @@ public interface KeyCellReader
         }
 
 
-        /**
-         * The typed-getter guard of every reader: {@code aAsked} must be the reader's declared
-         * type. A static of this nested class, not a private interface method, which SpotBugs reads
-         * as never called.
-         */
-        static void requireType(DataValueType aDeclared, DataValueType aAsked)
+        /** The typed-getter guard: {@code aAsked} must be the reader's declared type. */
+        private static void requireType(DataValueType aDeclared, DataValueType aAsked)
         {
             if (aDeclared != aAsked)
             {
@@ -250,7 +246,9 @@ public interface KeyCellReader
 
 
         /**
-         * The {@code getMissingValue} guard of every reader: a present cell has no missing value.
+         * The {@code getMissingValue} guard of every reader: a present cell has no missing value. A
+         * static of this nested class, not a private interface method, which SpotBugs reads as
+         * never called.
          */
         static IllegalStateException notMissing(long aRow, Object aIdentity)
         {
@@ -352,9 +350,9 @@ public interface KeyCellReader
      * through them from several threads at once (§3.10). The plain counter is therefore only a test
      * instrument read at quiescence — a racing increment may be lost, and no answer depends on it
      * (PACK G fold, G4 review). The primitive key read is the column's
-     * ({@link CachedDataTableColumn#keyMissingValue} and the three typed reads), derived per twin
-     * from its own value creation like the present-value reads {@link #read} uses; it counts no
-     * fall-backs.
+     * ({@link CachedDataTableColumn#keyMissingValue} and the three typed reads, which check the
+     * declared type themselves), derived per twin from its own value creation like the
+     * present-value reads {@link #read} uses; it counts no fall-backs.
      */
     final class Direct implements KeyCellReader
     {
@@ -443,7 +441,6 @@ public interface KeyCellReader
         @Override
         public double getDouble(long aRow)
         {
-            Slow.requireType(type, DataValueType.DOUBLE);
             return column.keyDoubleValue(aRow);
         }
 
@@ -451,7 +448,6 @@ public interface KeyCellReader
         @Override
         public long getLong(long aRow)
         {
-            Slow.requireType(type, DataValueType.LONG);
             return column.keyLongValue(aRow);
         }
 
@@ -459,7 +455,6 @@ public interface KeyCellReader
         @Override
         public String getString(long aRow)
         {
-            Slow.requireType(type, DataValueType.STRING);
             return column.keyStringValue(aRow);
         }
 
@@ -479,7 +474,8 @@ public interface KeyCellReader
      * every other type). Not confined to one thread, like every reader: two concurrent first
      * touches of a member may each build its reader, and the later plain write wins — the readers
      * are equivalent and stateless for the answer, so every probe reads the same cell (PACK G
-     * fold). The primitive key read delegates the same way, after its own type check.
+     * fold). The primitive key read delegates the same way; the reader it delegates to checks the
+     * declared type (a member column has the union column's type, a deferred one reads absent).
      */
     final class Union implements KeyCellReader
     {
@@ -575,7 +571,6 @@ public interface KeyCellReader
         @Override
         public double getDouble(long aRow)
         {
-            Slow.requireType(type(), DataValueType.DOUBLE);
             int m = table.memberOf(aRow);
             int memberColumn = table.memberColumnOf(m, column);
             return readerFor(m, memberColumn).getDouble(memberRow(m, memberColumn, aRow));
@@ -585,7 +580,6 @@ public interface KeyCellReader
         @Override
         public long getLong(long aRow)
         {
-            Slow.requireType(type(), DataValueType.LONG);
             int m = table.memberOf(aRow);
             int memberColumn = table.memberColumnOf(m, column);
             return readerFor(m, memberColumn).getLong(memberRow(m, memberColumn, aRow));
@@ -595,7 +589,6 @@ public interface KeyCellReader
         @Override
         public String getString(long aRow)
         {
-            Slow.requireType(type(), DataValueType.STRING);
             int m = table.memberOf(aRow);
             int memberColumn = table.memberColumnOf(m, column);
             return readerFor(m, memberColumn).getString(memberRow(m, memberColumn, aRow));
