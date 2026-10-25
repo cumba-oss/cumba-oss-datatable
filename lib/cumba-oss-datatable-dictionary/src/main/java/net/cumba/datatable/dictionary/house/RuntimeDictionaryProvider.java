@@ -99,9 +99,9 @@ public final class RuntimeDictionaryProvider
      * @throws IllegalArgumentException
      *             when a dictionary does not serve the {@link ValueMapDictionary.Profile#ENGINE
      *             ENGINE} profile (it is a {@code FORMAT} load): the engine reads every section but
-     *             {@code decodes}, and a FORMAT load would answer membership and then throw on the
-     *             first pair or hierarchy rule mid-run (B-T review lane 1 LOW-7) — so it is refused
-     *             here, at bind time
+     *             {@code decodes} (beyond the pair levels, {@link #pairLevelsOf}), and a FORMAT
+     *             load would answer membership and then throw on the first pair or hierarchy rule
+     *             mid-run (B-T review lane 1 LOW-7) — so it is refused here, at bind time
      */
     public RuntimeDictionaryProvider(Map<String, ValueMapDictionary> byType,
             Map<String, Unavailability> unavailable)
@@ -168,7 +168,8 @@ public final class RuntimeDictionaryProvider
                     // D8: the parse is cached per file, validated against size+mtime, so a
                     // per-request caller (the REST service) does not re-decompress and re-parse
                     // a multi-MB store on every run while an install is still picked up. The
-                    // ENGINE profile: no `decodes` (LANE-dictionary-followup).
+                    // ENGINE profile: `decodes` only at the pair levels (LANE-dictionary-followup;
+                    // PLAN-meddra-code-term-pairs MP-Q3 (a): MedDRA PTCD).
                     ValueMapDictionary dict;
                     try
                     {
@@ -212,6 +213,20 @@ public final class RuntimeDictionaryProvider
                                         + " \u2014 it was converted before this release; its"
                                         + " hierarchy rules will SKIP until it is re-installed ({1})",
                                 key, file);
+                    }
+                    for (String level : pairLevelsOf(key))
+                    {
+                        if (!dict.answersPairAt(level))
+                        {
+                            // PLAN-meddra-code-term-pairs (MED-7): reported like the stale
+                            // hierarchy above, never dropped — only the pair rules at this level
+                            // SKIP (answersPairAt)
+                            LOGGER.log(System.Logger.Level.WARNING,
+                                    "Dictionary {0} has no decodes.{1} — it was converted"
+                                            + " before house format 2; its code↔term pair"
+                                            + " rules will SKIP until it is re-installed ({2})",
+                                    key, level, file);
+                        }
                     }
                 }
             }
@@ -476,6 +491,138 @@ public final class RuntimeDictionaryProvider
     {
         ValueMapDictionary d = get(type);
         return d != null && d.hasDecode(reg, code, caseSensitive);
+    }
+
+
+    /**
+     * Whether {@code type}'s code&harr;term pairs are read LEVEL-SCOPED — at the level the code
+     * column reads, from that level's {@code decodes} only ({@code PLAN-meddra-code-term-pairs},
+     * MP-Q1 (a′)): MedDRA, the one type with {@link ValueMapDictionary#enginePairLevels pair
+     * levels}. Every other type answers {@code valid_external_dictionary_code_term_pair} from the
+     * {@link #codeDecodePair} scan exactly as before.
+     *
+     * @param type
+     *            the dictionary type, or {@code null}
+     * @return {@code true} for {@code meddra} (any case)
+     */
+    public static boolean levelScopedPair(@Nullable String type)
+    {
+        return !pairLevelsOf(type).isEmpty();
+    }
+
+
+    /**
+     * The code levels {@code type} answers level-scoped pairs at ({@code {PTCD}} for MedDRA, MP-Q2
+     * (b)) — the roster the engine's load-time seam checks a call's code column against, so a code
+     * column at another level (an {@code --LLTCD}) is the rule's load error, never a SKIP on every
+     * run.
+     *
+     * @param type
+     *            the dictionary type, or {@code null}
+     * @return the code levels, empty for a type that is not level-scoped
+     */
+    public static java.util.Set<String> pairLevelsOf(@Nullable String type)
+    {
+        return type == null ? java.util.Set.of() : ValueMapDictionary.enginePairLevels(type);
+    }
+
+
+    /**
+     * {@code PLAN-meddra-code-term-pairs} (review MED-7): whether the loaded {@code type}
+     * dictionary can answer a code&harr;term pair whose CODE column reads {@code codeLevel} — the
+     * capability the runner's eager arm reads before any row, as {@link #answersHierarchyAt} is for
+     * the hierarchy. A level-scoped type ({@link #levelScopedPair}) answers when its house file
+     * carries {@code decodes.<codeLevel>} at a pair level
+     * ({@link ValueMapDictionary#answersPairAt}): a house-format-1 install does not, and its pair
+     * rules SKIP with {@link #pairGapDetail}. Every other type answers whenever it is loaded (its
+     * scan, as before). A type that is not loaded answers {@code false}, but its own unavailability
+     * arms answer first.
+     *
+     * @param type
+     *            the dictionary type
+     * @param codeLevel
+     *            the level the code column reads, or {@code null} (no level: {@code false} for a
+     *            level-scoped type)
+     * @return whether the pair lookup can be answered
+     */
+    public boolean answersPairAt(@Nullable String type, @Nullable String codeLevel)
+    {
+        ValueMapDictionary d = get(type);
+        if (!levelScopedPair(type))
+        {
+            return d != null;
+        }
+        return d != null && codeLevel != null && d.answersPairAt(codeLevel);
+    }
+
+
+    /**
+     * The predicate, continuing "external dictionary {@code <type>} cannot answer the
+     * code&harr;term pair: ...", that says why a loaded dictionary cannot answer at
+     * {@code codeLevel} — shared by the runner's SKIP reason and the loud arm, so the two never
+     * disagree.
+     *
+     * @param type
+     *            the dictionary type (loaded)
+     * @param codeLevel
+     *            the level the code column reads
+     * @return the reason
+     */
+    public String pairGapDetail(@Nullable String type, String codeLevel)
+    {
+        java.util.Set<String> levels = pairLevelsOf(type);
+        if (!levels.contains(codeLevel))
+        {
+            return "its code↔term pairs are built at " + new java.util.TreeSet<>(levels)
+                    + " only, not at " + codeLevel;
+        }
+        return "its house file has no decodes." + codeLevel + " section — it was converted"
+                + " before house format 2; re-install " + type + " to re-convert it";
+    }
+
+
+    /**
+     * Code&harr;term pairing for {@code valid_external_dictionary_code_term_pair}: for a
+     * level-scoped type ({@link #levelScopedPair}) at {@code codeLevel} only
+     * ({@link ValueMapDictionary#codeDecodePairAt}); for every other type the
+     * {@link #codeDecodePair} scan with the type as the preferred registry, exactly as the engine
+     * asked before ({@code codeLevel} unread).
+     *
+     * @param type
+     *            the dictionary type
+     * @param codeLevel
+     *            the level the code column reads (level-scoped types), or {@code null}
+     * @param code
+     *            the code
+     * @param decode
+     *            the term
+     * @param caseSensitive
+     *            verbatim (D-TA-3 default) or case-folded
+     * @return whether the pair is the dictionary's; {@code false} when the type is not loaded
+     * @throws IllegalStateException
+     *             for a level-scoped type that cannot answer at {@code codeLevel}
+     *             ({@link #answersPairAt} {@code false}, a {@code null} level included): the
+     *             capability gate was bypassed, and "no pair" on every row would be a silent
+     *             finding
+     */
+    public boolean codeDecodePairAt(@Nullable String type, @Nullable String codeLevel,
+            @Nullable String code, @Nullable String decode, boolean caseSensitive)
+    {
+        ValueMapDictionary d = get(type);
+        if (d == null)
+        {
+            return false;
+        }
+        if (!levelScopedPair(type))
+        {
+            return d.codeDecodePair(type, code, decode, caseSensitive);
+        }
+        if (codeLevel == null)
+        {
+            throw new IllegalStateException(
+                    "a " + type + " code↔term pair needs the code column's level");
+        }
+        return d.codeDecodePairAt(codeLevel, code, decode, caseSensitive);
     }
 
 }

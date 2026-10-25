@@ -37,9 +37,14 @@ class EngineDictionaryWarningsTest
     private static final String LOINC = "{\"type\":\"loinc\",\"version\":\"2.80\","
             + "\"levels\":{\"LOINC\":{\"1-8\":\"1-8\"}}}";
 
-    private static final String MEDDRA_WITH_HBL = "{\"type\":\"meddra\",\"levels\":{\"PT\":"
-            + "{\"HEADACHE\":\"Headache\"}},\"hierarchy_by_level\":{\"PT\":{\"Headache\":{\"SOC\":"
-            + "[\"Nervous system disorders\"]}}}}";
+    /**
+     * A current MedDRA file: the level-scoped hierarchy and (house format 2) the
+     * {@code decodes.PTCD} the code&harr;term pairs read ({@code PLAN-meddra-code-term-pairs}).
+     */
+    private static final String MEDDRA_WITH_HBL = "{\"type\":\"meddra\",\"house_format\":2,"
+            + "\"levels\":{\"PT\":{\"HEADACHE\":\"Headache\"},\"PTCD\":{\"10019211\":\"10019211\"}},"
+            + "\"hierarchy_by_level\":{\"PT\":{\"Headache\":{\"SOC\":"
+            + "[\"Nervous system disorders\"]}}},\"decodes\":{\"PTCD\":{\"10019211\":\"Headache\"}}}";
 
     private static final String MEDDRA_WITHOUT_HBL = "{\"type\":\"meddra\",\"levels\":{\"PT\":"
             + "{\"HEADACHE\":\"Headache\"}}}";
@@ -238,13 +243,16 @@ class EngineDictionaryWarningsTest
         RuntimeDictionaryProvider p = RuntimeDictionaryProvider.loadDirectory(dir);
 
         List<String> w = warnings();
-        assertEquals(4, w.size(), w.toString());
+        assertEquals(5, w.size(), w.toString());
         assertTrue(w.stream().anyMatch(m -> m.contains("bad.json could not be read")),
                 w.toString());
         assertTrue(w.stream().anyMatch(m -> m.contains("unii carries no usable terms")),
                 w.toString());
         assertTrue(w.stream().anyMatch(m -> m.contains("meddra has no level-scoped hierarchy")),
                 w.toString());
+        // PLAN-meddra-code-term-pairs (MED-7): a house-format-1 MedDRA file cannot answer a pair
+        assertTrue(w.stream().anyMatch(m -> m.contains("meddra has no decodes.PTCD")
+                && m.contains("pair rules will SKIP")), w.toString());
         assertTrue(p.isAvailable("meddra"), "a stale file is reported, never dropped");
         assertTrue(p.isAvailable("loinc"));
         assertNotNull(p.unavailabilityOf("bad"));
@@ -263,6 +271,7 @@ class EngineDictionaryWarningsTest
         RuntimeDictionaryProvider p = RuntimeDictionaryProvider.loadDirectory(dir);
         assertEquals(List.of(), warnings());
         assertTrue(p.hasHierarchyByLevel("meddra"));
+        assertTrue(p.answersPairAt("meddra", "PTCD"));
         assertFalse(p.hasHierarchyByLevel("loinc"));
     }
 

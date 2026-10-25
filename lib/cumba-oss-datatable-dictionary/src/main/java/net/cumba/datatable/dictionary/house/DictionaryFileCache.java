@@ -62,11 +62,12 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * <b>One cache, three load profiles</b> (PLAN-dictionary-backed-formats B1, plan D-B0-2;
  * LANE-dictionary-followup). Since the engine's dictionary code moved into this module, the
- * conformance engine ({@link ValueMapDictionary.Profile#ENGINE ENGINE}: no {@code decodes}) and the
- * data browser's dictionary formats ({@link ValueMapDictionary.Profile#FORMAT FORMAT}) share this
- * cache. An entry remembers the profile it was parsed with and serves a request only when its
- * profile {@link ValueMapDictionary.Profile#serves serves} the requested one — never a stronger
- * one: a {@link ValueMapDictionary.Profile#FULL FULL} entry serves all three, an {@code ENGINE} or
+ * conformance engine ({@link ValueMapDictionary.Profile#ENGINE ENGINE}: {@code decodes} only at the
+ * pair levels, {@link ValueMapDictionary#enginePairLevels}) and the data browser's dictionary
+ * formats ({@link ValueMapDictionary.Profile#FORMAT FORMAT}) share this cache. An entry remembers
+ * the profile it was parsed with and serves a request only when its profile
+ * {@link ValueMapDictionary.Profile#serves serves} the requested one — never a stronger one: a
+ * {@link ValueMapDictionary.Profile#FULL FULL} entry serves all three, an {@code ENGINE} or
  * {@code FORMAT} entry only its own. A request the fresh entry does not serve re-parses the file
  * once in the {@link ValueMapDictionary.Profile#join join} of the two profiles — {@code FULL} for
  * an {@code ENGINE} entry and a {@code FORMAT} request or the reverse — and replaces the entry, so

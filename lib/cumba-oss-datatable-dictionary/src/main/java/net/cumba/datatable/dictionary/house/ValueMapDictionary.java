@@ -34,7 +34,9 @@ import org.jspecify.annotations.Nullable;
  * every other type answers from it as before W4 ({@link #onHierarchyPathAsBefore}, W4 fold R5
  * P3-L3);</li>
  * <li><b>code&harr;decode pair</b> — some registry / attribute map carries {@code map[code] ==
- * decode};</li>
+ * decode}; for a type with pair levels (MedDRA, {@link #enginePairLevels}) at the code column's
+ * level only: {@code decodes[codeLevel][code] == decode} ({@link #codeDecodePairAt},
+ * {@code PLAN-meddra-code-term-pairs});</li>
  * <li><b>per-term attribute</b> — {@code attributes[attr][upper(term)]}.</li>
  * </ul>
  *
@@ -51,10 +53,11 @@ import org.jspecify.annotations.Nullable;
  * ({@code cumba-corej-core}, PLAN-dictionary-backed-formats B1, DF26) and shared by the engine and
  * the dictionary formats of the data browser — in three load {@link Profile profiles}:
  * {@link Profile#FULL} parses the whole file as a tree ({@link #load}, {@link #parse});
- * {@link Profile#ENGINE} parses it the same way but skips the {@value #DECODES} section no engine
- * lookup reads (LANE-dictionary-followup, owner 2026-10-10); {@link Profile#FORMAT} is streamed by
- * {@link HouseDictionaryReader} and holds only what the format path reads (DF25 as amended by owner
- * ruling OQ2, 2026-10-10). Besides, the engine's
+ * {@link Profile#ENGINE} parses it the same way but keeps of the {@value #DECODES} section only the
+ * engine's pair levels (LANE-dictionary-followup, owner 2026-10-10; since
+ * {@code PLAN-meddra-code-term-pairs} MP-Q3 (a) MedDRA's {@code PTCD}); {@link Profile#FORMAT} is
+ * streamed by {@link HouseDictionaryReader} and holds only what the format path reads (DF25 as
+ * amended by owner ruling OQ2, 2026-10-10). Besides, the engine's
  * {@code DictionaryValidationTest.caseContractViolations} walks the same four sections
  * independently to audit the preferred-case contract of the engine's dummy files.
  * </p>
@@ -136,6 +139,26 @@ public final class ValueMapDictionary
     static final Set<String> V1_REGISTRY_NAMES = Set.copyOf(V1_DECODE_REGISTRIES.values());
 
     /**
+     * The code levels a type answers code&harr;term pairs at, <b>level-scoped</b>, from its
+     * {@value #DECODES} section — keyed by the lower-cased type
+     * ({@code PLAN-meddra-code-term-pairs}, engine gap G-28). The engine's load holds the
+     * {@code decodes} of exactly these levels (MP-Q3 (a): the levels a rule needs, nothing else —
+     * {@code LLTCD} is the bulk); a type absent here reads no {@code decodes} in the engine's load
+     * and answers its pairs from the {@code pairs} / {@code attributes} scan of
+     * {@link #codeDecodePair}, as before.
+     *
+     * <p>
+     * MedDRA: {@code PTCD} only (MP-Q2 (b) — {@code COREJ-SDTM-0108}, {@code AEPTCD} &harr;
+     * {@code AEDECOD}, is the one rule waiting). Each further level is one more entry here, and its
+     * memory one more code &rarr; name map. ⛔ Never a scan across levels: an LLT code with that
+     * LLT's name in {@code AEPTCD} / {@code AEDECOD} is a mis-coded PT, and only the code column's
+     * own level tells it apart.
+     * </p>
+     */
+    private static final Map<String, Set<String>> ENGINE_PAIR_LEVELS = Map.of("meddra",
+            Set.of("PTCD"));
+
+    /**
      * What a load holds (plan D-B0-2: one model class, load profiles, one cache). {@link #FULL} is
      * the union of {@link #ENGINE} and {@link #FORMAT}: the one load serving both, which
      * {@link DictionaryFileCache} builds when the engine and the format path share a file.
@@ -151,12 +174,15 @@ public final class ValueMapDictionary
 
         /**
          * The conformance engine's load (LANE-dictionary-followup, owner 2026-10-10): every section
-         * of {@link #FULL} with its folded twins, <b>except</b> {@value #DECODES} — read by no
-         * engine lookup ({@code decodes} are no content either, so {@link #hasContent} is
-         * unchanged). Answers every engine lookup exactly as a {@link #FULL} load does; the
-         * format-path decode API ({@link #decode}, {@link #decodes}) refuses. ⚠ Every
-         * {@code levels} entry stays — {@code levels.DRUGCD} too: a rule's
-         * {@code dictionary_term_type} names any level, and a blank one scans them all.
+         * of {@link #FULL} with its folded twins, <b>except</b> {@value #DECODES} beyond the type's
+         * pair levels ({@link #enginePairLevels}: MedDRA's {@code PTCD}, owner ruling MP-Q3 (a) of
+         * {@code PLAN-meddra-code-term-pairs}, 2026-10-24 — the one level a pair rule reads; every
+         * other type and level is read by no engine lookup). {@code decodes} are no content, so
+         * {@link #hasContent} is unchanged. Answers every engine lookup exactly as a {@link #FULL}
+         * load does; the format-path decode API ({@link #decode}, {@link #decodes}) refuses — it
+         * would answer "no decode" at a level the load does not hold. ⚠ Every {@code levels} entry
+         * stays — {@code levels.DRUGCD} too: a rule's {@code dictionary_term_type} names any level,
+         * and a blank one scans them all.
          */
         ENGINE,
 
@@ -240,8 +266,20 @@ public final class ValueMapDictionary
 
     private final int houseFormat;
 
-    /** House format 2: code level &rarr; code (verbatim) &rarr; decode (verbatim), interned. */
+    /**
+     * House format 2: code level &rarr; code (verbatim) &rarr; decode (verbatim), interned — every
+     * level in a {@link Profile#FULL} / {@link Profile#FORMAT} load, the type's
+     * {@link #enginePairLevels} only in an {@link Profile#ENGINE} load.
+     */
     private final Map<String, Map<String, String>> decodes;
+
+    /**
+     * The case-folded twins of the {@link #decodes} at the type's {@link #enginePairLevels} (code
+     * keys upper-cased, decodes verbatim) for {@code case_sensitive: false} — the verbatim map
+     * itself when no code changes under folding (every MedDRA code is numeric), so it costs no
+     * memory there. Empty for a {@link Profile#FORMAT} load.
+     */
+    private final Map<String, Map<String, String>> pairDecodesFolded;
 
     /**
      * {@link Profile#FORMAT} only: whether a section the load skipped held an entry the full load
@@ -295,7 +333,10 @@ public final class ValueMapDictionary
     {
     }
 
-    /** A {@link Profile#FULL} or {@link Profile#ENGINE} load (the latter with no decodes). */
+    /**
+     * A {@link Profile#FULL} or {@link Profile#ENGINE} load (the latter with the decodes of the
+     * pair levels only).
+     */
     private ValueMapDictionary(Header header, Profile profile,
             Map<String, Map<String, String>> levels, Map<String, List<String>> hierarchy,
             LevelScopedHierarchy hierarchyByLevel, Map<String, Map<String, String>> pairs,
@@ -319,6 +360,7 @@ public final class ValueMapDictionary
         this.attributes = attributes;
         this.attributesFolded = foldKeys(attributes);
         this.decodes = decodes;
+        this.pairDecodesFolded = foldPairDecodes(decodes, enginePairLevels(registryType));
         this.skippedContent = false;
     }
 
@@ -345,6 +387,7 @@ public final class ValueMapDictionary
         this.attributes = Map.of();
         this.attributesFolded = Map.of();
         this.decodes = decodes;
+        this.pairDecodesFolded = Map.of();
         this.skippedContent = skippedContent;
     }
 
@@ -439,8 +482,11 @@ public final class ValueMapDictionary
         // The hierarchy check mirrors anyEntry: a key mapping to an empty ancestor list answers
         // no hierarchy probe, so {"hierarchy":{"X":[]}} is no more content than {"levels":{"X":{}}}
         // — counting it would register the dictionary as available and bypass the SKIP arm.
-        // ⚠ decodes do NOT count (B-T review lane 1 MED-1): decode() asks isMember first and no
-        // engine lookup reads them, so a decodes-only file answers nothing in either profile.
+        // ⚠ decodes do NOT count (B-T review lane 1 MED-1): decode() asks isMember first, so a
+        // decodes-only file decodes nothing; the engine's level-scoped pair lookup (MedDRA PTCD,
+        // codeDecodePairAt) is the one reader that would answer from one, and a file this test
+        // refuses is never loaded (RuntimeDictionaryProvider.loadDirectory) — a converted file
+        // always carries the levels its decodes pair.
         return anyEntry(levels) || bareHierarchyContent || !hierarchyByLevel.isEmpty()
                 || anyEntry(pairs) || anyEntry(attributes) || skippedContent;
     }
@@ -545,8 +591,10 @@ public final class ValueMapDictionary
 
 
     /**
-     * {@link Profile#FULL}: every section; {@link Profile#ENGINE}: the {@value #DECODES} section is
-     * never read (it is the last one read, so the interning of the others is unchanged).
+     * {@link Profile#FULL}: every section; {@link Profile#ENGINE}: of the {@value #DECODES} section
+     * only the type's {@link #enginePairLevels} are read, none for a type without any (it is the
+     * last section read, so the interning of the others is unchanged; a pair level's codes and
+     * names are the {@code levels} instances).
      */
     private static ValueMapDictionary parse(JsonNode root, String fileStem, Profile aProfile)
     {
@@ -565,12 +613,26 @@ public final class ValueMapDictionary
         Header header = new Header(t, t.isEmpty() ? fileStem : t, readProvenance(root),
                 text(root, "source"), text(root, "retrieved"),
                 readHouseFormat(root.get(HOUSE_FORMAT)));
-        return new ValueMapDictionary(header, aProfile, readLevels(root.get("levels"), canonical),
-                readNestedStringList(root.get("hierarchy")),
-                LevelScopedHierarchy.read(root.get(HIERARCHY_BY_LEVEL), canonical),
-                readNestedStringMap(root.get("pairs"), canonical),
-                readNestedStringMap(root.get("attributes"), canonical),
-                aProfile == Profile.ENGINE ? Map.of() : readDecodes(root.get(DECODES), canonical));
+        Map<String, Map<String, String>> levels = readLevels(root.get("levels"), canonical);
+        Map<String, List<String>> hierarchy = readNestedStringList(root.get("hierarchy"));
+        LevelScopedHierarchy byLevel = LevelScopedHierarchy.read(root.get(HIERARCHY_BY_LEVEL),
+                canonical);
+        Map<String, Map<String, String>> pairs = readNestedStringMap(root.get("pairs"), canonical);
+        Map<String, Map<String, String>> attributes = readNestedStringMap(root.get("attributes"),
+                canonical);
+        Map<String, Map<String, String>> decodes;
+        if (aProfile == Profile.ENGINE)
+        {
+            Set<String> pairLevels = enginePairLevels(header.registryType());
+            decodes = pairLevels.isEmpty() ? Map.of()
+                    : readDecodes(root.get(DECODES), canonical, pairLevels);
+        }
+        else
+        {
+            decodes = readDecodes(root.get(DECODES), canonical, null);
+        }
+        return new ValueMapDictionary(header, aProfile, levels, hierarchy, byLevel, pairs,
+                attributes, decodes);
     }
 
 
@@ -607,9 +669,17 @@ public final class ValueMapDictionary
     /**
      * The {@value #DECODES} section, verbatim, interned through {@code canonical}; a non-string
      * decode is no entry (PS-D4-T; the streaming reader skips it too).
+     *
+     * @param node
+     *            the section, or {@code null}
+     * @param canonical
+     *            the load's intern map
+     * @param onlyLevels
+     *            the code levels to read, the others skipped unread; {@code null}: every level
+     * @return code level &rarr; code &rarr; decode
      */
     private static Map<String, Map<String, String>> readDecodes(@Nullable JsonNode node,
-            Map<String, String> canonical)
+            Map<String, String> canonical, @Nullable Set<String> onlyLevels)
     {
         Map<String, Map<String, String>> out = new LinkedHashMap<>();
         if (node == null || !node.isObject())
@@ -618,6 +688,10 @@ public final class ValueMapDictionary
         }
         for (Map.Entry<String, JsonNode> outer : node.properties())
         {
+            if (onlyLevels != null && !onlyLevels.contains(outer.getKey()))
+            {
+                continue;
+            }
             Map<String, String> inner = new HashMap<>();
             JsonNode innerNode = outer.getValue();
             if (innerNode.isObject())
@@ -783,6 +857,44 @@ public final class ValueMapDictionary
             out.put(outer.getKey(), inner);
         }
         return out;
+    }
+
+
+    /**
+     * The folded twins of the decodes at {@code aPairLevels}: per level the code keys upper-cased
+     * (decodes verbatim), or the verbatim map itself when no code changes under folding. A
+     * folded-key collision keeps one of the two decodes — unreachable for MedDRA, whose codes are
+     * digits.
+     */
+    private static Map<String, Map<String, String>> foldPairDecodes(
+            Map<String, Map<String, String>> aDecodes, Set<String> aPairLevels)
+    {
+        Map<String, Map<String, String>> out = new HashMap<>();
+        for (String level : aPairLevels)
+        {
+            Map<String, String> exact = aDecodes.get(level);
+            if (exact != null)
+            {
+                out.put(level, foldOrShare(exact));
+            }
+        }
+        return out;
+    }
+
+
+    /** {@code aExact} with its keys upper-cased — {@code aExact} itself when folding is a no-op. */
+    private static Map<String, String> foldOrShare(Map<String, String> aExact)
+    {
+        for (String key : aExact.keySet())
+        {
+            if (!key.equals(upper(key)))
+            {
+                Map<String, String> folded = new HashMap<>();
+                aExact.forEach((code, decode) -> folded.put(upper(code), decode));
+                return folded;
+            }
+        }
+        return aExact;
     }
 
 
@@ -1202,6 +1314,129 @@ public final class ValueMapDictionary
             }
         }
         return false;
+    }
+
+
+    /**
+     * The code levels a type answers code&harr;term pairs at, level-scoped from its
+     * {@value #DECODES} ({@code PLAN-meddra-code-term-pairs}): {@code {PTCD}} for MedDRA, empty for
+     * every other type (its pairs are the {@link #codeDecodePair} scan's). These are also the only
+     * {@code decodes} an {@link Profile#ENGINE} load holds.
+     *
+     * @param aType
+     *            the dictionary type, any case
+     * @return the code levels, empty when the type has none
+     */
+    public static Set<String> enginePairLevels(String aType)
+    {
+        return ENGINE_PAIR_LEVELS.getOrDefault(aType.toLowerCase(Locale.ROOT), Set.of());
+    }
+
+
+    /**
+     * Whether a code&harr;term pair whose CODE column reads {@code aCodeLevel} can be answered
+     * level-scoped ({@code PLAN-meddra-code-term-pairs}, the capability the rule runner's SKIP arm
+     * reads, as {@link #answersHierarchyAt} is for the hierarchy): the level is one of the type's
+     * {@link #enginePairLevels} and the file's {@value #DECODES} section carries it with at least
+     * one entry. {@code false} for a house-format-1 file (no {@code decodes}; re-installing
+     * re-converts it), and for any level outside the pair table (MP-Q2 (b): PT only) —
+     * {@link Profile#FULL} and {@link Profile#ENGINE} answer alike.
+     *
+     * @param aCodeLevel
+     *            the house-format level the code column reads ({@code PTCD})
+     * @return whether {@link #codeDecodePairAt} can answer at that level
+     */
+    public boolean answersPairAt(String aCodeLevel)
+    {
+        requireEngineSections("answersPairAt");
+        if (!enginePairLevels(registryType).contains(aCodeLevel))
+        {
+            return false;
+        }
+        Map<String, String> m = decodes.get(aCodeLevel);
+        return m != null && !m.isEmpty();
+    }
+
+
+    /**
+     * The decode of a code at a pair level ({@link #enginePairLevels}), read from that level's
+     * {@value #DECODES} map only — never another level's, never {@code pairs} / {@code attributes}:
+     * an LLT code is no PT code even where the LLT's name is a PT name.
+     *
+     * @param aCodeLevel
+     *            the code level ({@code PTCD})
+     * @param aCode
+     *            the code as it appears in the data, or {@code null}
+     * @param aCaseSensitive
+     *            the code verbatim (the D-TA-3 default), or case-folded
+     * @return the decode exactly as stored, or {@code null} when the level holds no such code
+     * @throws IllegalStateException
+     *             when the level cannot be answered ({@link #answersPairAt} is {@code false}) — an
+     *             answer would read as "not a pair" on every row, so a caller reaching here past
+     *             the capability gate fails loudly; also on a {@link Profile#FORMAT} load
+     */
+    public @Nullable String codeDecodeAtLevel(String aCodeLevel, @Nullable String aCode,
+            boolean aCaseSensitive)
+    {
+        if (!answersPairAt(aCodeLevel))
+        {
+            throw new IllegalStateException(
+                    this + " cannot answer a code↔term pair at " + aCodeLevel + ": pair levels "
+                            + enginePairLevels(registryType) + ", decodes held " + decodes.keySet()
+                            + " (gate on answersPairAt before the lookup)");
+        }
+        if (aCode == null)
+        {
+            return null;
+        }
+        Map<String, String> m = aCaseSensitive ? decodes.get(aCodeLevel)
+                : pairDecodesFolded.get(aCodeLevel);
+        return m != null ? m.get(aCaseSensitive ? aCode : upper(aCode)) : null;
+    }
+
+
+    /**
+     * Code&harr;term pairing at the code column's level ({@code PLAN-meddra-code-term-pairs}, MP-Q1
+     * (a′)): {@code aCode} decodes to {@code aDecode} in {@code decodes[aCodeLevel]}. Both compare
+     * verbatim when {@code aCaseSensitive} (the D-TA-3 default), both case-folded otherwise — the
+     * semantics of {@link #codeDecodePair}, at one level.
+     *
+     * @param aCodeLevel
+     *            the code level ({@code PTCD})
+     * @param aCode
+     *            the code, or {@code null}
+     * @param aDecode
+     *            the term, or {@code null}
+     * @param aCaseSensitive
+     *            verbatim (default) or folded
+     * @return whether the pair is the level's; {@code false} for a {@code null} side
+     * @throws IllegalStateException
+     *             as {@link #codeDecodeAtLevel}: the level cannot be answered
+     */
+    public boolean codeDecodePairAt(String aCodeLevel, @Nullable String aCode,
+            @Nullable String aDecode, boolean aCaseSensitive)
+    {
+        String stored = codeDecodeAtLevel(aCodeLevel, aCode, aCaseSensitive);
+        return aDecode != null && decodeMatches(aDecode, stored, aCaseSensitive);
+    }
+
+
+    /** The {@value #DECODES} levels this load holds (tests pin the engine's subset with it). */
+    Set<String> heldDecodeLevels()
+    {
+        return java.util.Collections.unmodifiableSet(decodes.keySet());
+    }
+
+
+    /**
+     * A pair level's map as held — the verbatim one, or its folded twin (tests pin that a numeric
+     * level's twin is the verbatim instance); {@code null} when not held.
+     */
+    @Nullable
+    Map<String, String> pairDecodes(String aLevel, boolean aFolded)
+    {
+        return aFolded ? pairDecodesFolded.get(aLevel)
+                : enginePairLevels(registryType).contains(aLevel) ? decodes.get(aLevel) : null;
     }
 
 }

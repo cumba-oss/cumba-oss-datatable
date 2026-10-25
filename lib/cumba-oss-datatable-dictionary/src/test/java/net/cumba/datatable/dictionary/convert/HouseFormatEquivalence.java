@@ -68,9 +68,9 @@ final class HouseFormatEquivalence
 
     /**
      * LANE-dictionary-followup: every engine lookup that differs between the document read FULL and
-     * read in the engine's profile ({@code ENGINE}, no {@code decodes}) — the same probes as
-     * {@link #differences(ObjectNode, long[])}, at every level of the document ({@code DRUGCD}
-     * included).
+     * read in the engine's profile ({@code ENGINE}, {@code decodes} only at the pair levels) — the
+     * same probes as {@link #differences(ObjectNode, long[])}, at every level of the document
+     * ({@code DRUGCD} included), and the level-scoped pair lookup ({@link #pairDifferences}).
      *
      * @param aV2
      *            the house-format-2 document.
@@ -80,9 +80,61 @@ final class HouseFormatEquivalence
      */
     static Set<String> engineDifferences(ObjectNode aV2, long[] aProbes)
     {
-        return differences(ValueMapDictionary.parse(aV2),
-                ValueMapDictionary.parse(aV2, ValueMapDictionary.Profile.ENGINE), aV2, aV2,
-                aProbes);
+        ValueMapDictionary full = ValueMapDictionary.parse(aV2);
+        ValueMapDictionary engine = ValueMapDictionary.parse(aV2,
+                ValueMapDictionary.Profile.ENGINE);
+        Set<String> out = differences(full, engine, aV2, aV2, aProbes);
+        aProbes[0] += pairDifferences(full, engine, aV2, out);
+        return out;
+    }
+
+
+    /**
+     * PLAN-meddra-code-term-pairs: the level-scoped pair lookup over every code level of the
+     * {@code decodes} section — {@code answersPairAt}, and at an answered level
+     * {@code codeDecodePairAt} for every (code, decode) of every level in both case modes, so a
+     * code of another level probes the cross-level answer too.
+     *
+     * @return the number of probes
+     */
+    private static long pairDifferences(ValueMapDictionary aFull, ValueMapDictionary aEngine,
+            ObjectNode aV2, Set<String> aOut)
+    {
+        long probes = 0;
+        for (Map.Entry<String, JsonNode> level : aV2.path(ValueMapDictionary.DECODES).properties())
+        {
+            String codeLevel = level.getKey();
+            boolean answers = aFull.answersPairAt(codeLevel);
+            check(aOut, "answersPairAt(" + codeLevel + ")", answers,
+                    aEngine.answersPairAt(codeLevel));
+            probes++;
+            if (!answers)
+            {
+                continue;
+            }
+            for (Map.Entry<String, JsonNode> other : aV2.path(ValueMapDictionary.DECODES)
+                    .properties())
+            {
+                for (Map.Entry<String, JsonNode> e : other.getValue().properties())
+                {
+                    for (boolean cs : new boolean[]
+                    {
+                            true, false
+                    })
+                    {
+                        String code = e.getKey();
+                        String decode = e.getValue().asText();
+                        check(aOut,
+                                "codeDecodePairAt(" + codeLevel + "," + code + "," + decode + ","
+                                        + cs + ")",
+                                aFull.codeDecodePairAt(codeLevel, code, decode, cs),
+                                aEngine.codeDecodePairAt(codeLevel, code, decode, cs));
+                        probes++;
+                    }
+                }
+            }
+        }
+        return probes;
     }
 
 

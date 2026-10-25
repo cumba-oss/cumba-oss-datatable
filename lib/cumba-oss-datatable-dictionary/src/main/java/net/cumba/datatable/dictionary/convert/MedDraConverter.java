@@ -106,10 +106,20 @@ import org.jspecify.annotations.Nullable;
  * {@code *CD} level's preferred form, i.e. the code itself) &rarr; name (exactly as the name level
  * publishes it — the within-level case contract above guarantees one spelling), so a code column
  * shows its term (PLAN-dictionary-backed-formats B2). ⛔ The maps go into {@code decodes}, never
- * into {@code pairs}: the engine's pair lookups fall through every {@code pairs} registry
- * ({@code ValueMapDictionary.codeDecodePair} / {@code hasDecode}), so a MedDRA code registry there
- * would answer every pair rule of every type; {@code decodes} is out of their reach by
- * construction.
+ * into {@code pairs}: the engine's scanning pair lookups ({@code ValueMapDictionary.codeDecodePair}
+ * / {@code hasDecode}) fall through every {@code pairs} registry of the type, so a MedDRA code
+ * registry there would answer a pair <b>across levels</b> — an LLT code with that LLT's name in
+ * {@code AEPTCD} / {@code AEDECOD} (a mis-coded PT) would pass as a PT pair; {@code decodes} is out
+ * of their reach by construction.
+ * </p>
+ *
+ * <p>
+ * The engine reads MedDRA's code&harr;term pairs <b>level-scoped</b> from these maps instead
+ * ({@code PLAN-meddra-code-term-pairs}, owner rulings MP-Q1 (a′) / MP-Q2 (b) / MP-Q3 (a),
+ * 2026-10-24): {@code ValueMapDictionary.codeDecodePairAt} reads {@code decodes.<codeLevel>} only,
+ * the level bound from the code column's name, and the engine's load holds {@code decodes.PTCD}
+ * alone ({@code ValueMapDictionary.enginePairLevels}) — PT is the one level a pair rule reads. A
+ * file without {@code decodes} (house format 1) answers no MedDRA pair until it is re-installed.
  * </p>
  *
  * <h2>Version</h2>

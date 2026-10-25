@@ -32,10 +32,11 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * LANE-dictionary-followup (owner 2026-10-10): the conformance engine's load
- * ({@link ValueMapDictionary.Profile#ENGINE}) skips the one section no engine lookup reads — the
- * house-format-2 {@code decodes} — so the CLI / REST engine (dictionary formats off) no longer
- * holds it; it answers every engine lookup exactly as the {@code FULL} load, and the format path
- * keeps decoding.
+ * ({@link ValueMapDictionary.Profile#ENGINE}) skips the house-format-2 {@code decodes} no engine
+ * lookup reads — every level but the pair levels ({@code PLAN-meddra-code-term-pairs} MP-Q3 (a):
+ * MedDRA's {@code PTCD}) — so the CLI / REST engine (dictionary formats off) holds no more of it
+ * than a pair rule reads; it answers every engine lookup exactly as the {@code FULL} load, and the
+ * format path keeps decoding.
  */
 class EngineProfileTest
 {
@@ -81,11 +82,14 @@ class EngineProfileTest
         assertThrows(IllegalStateException.class, () -> aDict.decode("PTCD", "10019211"),
                 "a load without decodes refuses decode instead of answering \"no decode\"");
         assertThrows(IllegalStateException.class, () -> aDict.decodes("PTCD"));
+        // PLAN-meddra-code-term-pairs: the pair level's decodes are the engine's, and only they
+        assertEquals(Set.of("PTCD"), aDict.heldDecodeLevels());
+        assertTrue(aDict.codeDecodePairAt("PTCD", "10019211", "Headache", true));
     }
 
 
     @Test
-    void theEnginesFlatAndVersionedLoadsHoldNoDecodes() throws IOException
+    void theEnginesFlatAndVersionedLoadsHoldOnlyThePairLevelsDecodes() throws IOException
     {
         v2MedDra(tmp.resolve("flat").resolve("meddra.json"));
         assertHoldsNoDecodes(RuntimeDictionaryProvider.loadDirectory(tmp.resolve("flat"))
@@ -225,6 +229,7 @@ class EngineProfileTest
                 ValueMapDictionary.load(whodrug).decode("DRUGCD", "00000101002"));
         assertFalse(engine.hasDecode(null, "00000101002", true),
                 "decode presence never read the decodes section");
+        assertEquals(Set.of(), engine.heldDecodeLevels(), "WHODrug has no pair level");
     }
 
 
@@ -283,6 +288,9 @@ class EngineProfileTest
                 same(full.hasLevel(level), engine.hasLevel(level), f, "hasLevel", level);
                 same(full.answersHierarchyAt(level), engine.answersHierarchyAt(level), f,
                         "answersHierarchyAt", level);
+                same(full.answersPairAt(level), engine.answersPairAt(level), f, "answersPairAt",
+                        level);
+                probes += comparePairs(full, engine, f, level, terms, parents);
             }
             for (String term : terms)
             {
@@ -348,6 +356,43 @@ class EngineProfileTest
                                 "codeDecodePair", registry, code, decode);
                         probes++;
                     }
+                }
+            }
+        }
+        return probes;
+    }
+
+
+    /**
+     * The level-scoped pair lookup at one level (PLAN-meddra-code-term-pairs): both loads answer
+     * every (code, term) probe alike, or both refuse the level.
+     */
+    private static long comparePairs(ValueMapDictionary aFull, ValueMapDictionary aEngine,
+            String aFile, String aLevel, List<String> aCodes, List<String> aTerms)
+    {
+        if (!aFull.answersPairAt(aLevel))
+        {
+            assertThrows(IllegalStateException.class,
+                    () -> aEngine.codeDecodeAtLevel(aLevel, "x", true), aFile + " " + aLevel);
+            return 1;
+        }
+        long probes = 0;
+        for (String code : aCodes)
+        {
+            for (boolean cs : new boolean[]
+            {
+                    true, false
+            })
+            {
+                assertEquals(aFull.codeDecodeAtLevel(aLevel, code, cs),
+                        aEngine.codeDecodeAtLevel(aLevel, code, cs),
+                        aFile + " codeDecodeAtLevel " + aLevel + " " + code);
+                for (String term : aTerms)
+                {
+                    same(aFull.codeDecodePairAt(aLevel, code, term, cs),
+                            aEngine.codeDecodePairAt(aLevel, code, term, cs), aFile,
+                            "codeDecodePairAt", aLevel, code, term);
+                    probes++;
                 }
             }
         }
