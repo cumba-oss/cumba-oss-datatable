@@ -213,25 +213,6 @@ public interface KeyCellReader
         return readers;
     }
 
-
-    /** The typed-getter guard: {@code aAsked} must be the reader's declared type. */
-    private static void requireType(DataValueType aDeclared, DataValueType aAsked)
-    {
-        if (aDeclared != aAsked)
-        {
-            throw new IllegalStateException(
-                    "a " + aAsked + " key read on a " + aDeclared + " key column");
-        }
-    }
-
-
-    /** The {@link #getMissingValue} guard: a present cell has no missing value. */
-    private static IllegalStateException notMissing(long aRow, Object aIdentity)
-    {
-        return new IllegalStateException("row " + aRow + " is not missing (it keys as " + aIdentity
-                + "): ask isMissing first");
-    }
-
     /**
      * The old path, for any table or column class this interface does not know: a data value per
      * cell, classified by {@code keyIdentity} — correct, allocating, and {@code getColumn} per row.
@@ -250,6 +231,31 @@ public interface KeyCellReader
         {
             table = aTable;
             column = aColumn;
+        }
+
+
+        /**
+         * The typed-getter guard of every reader: {@code aAsked} must be the reader's declared
+         * type. A static of this nested class, not a private interface method, which SpotBugs reads
+         * as never called.
+         */
+        static void requireType(DataValueType aDeclared, DataValueType aAsked)
+        {
+            if (aDeclared != aAsked)
+            {
+                throw new IllegalStateException(
+                        "a " + aAsked + " key read on a " + aDeclared + " key column");
+            }
+        }
+
+
+        /**
+         * The {@code getMissingValue} guard of every reader: a present cell has no missing value.
+         */
+        static IllegalStateException notMissing(long aRow, Object aIdentity)
+        {
+            return new IllegalStateException("row " + aRow + " is not missing (it keys as "
+                    + aIdentity + "): ask isMissing first");
         }
 
 
@@ -312,7 +318,8 @@ public interface KeyCellReader
                 return l;
             }
             // a long a double holds exactly keys as its canonical Double
-            if (identity instanceof Double d && d >= -0x1p63 && d < 0x1p63 && d == Math.rint(d))
+            if (identity instanceof Double d && d >= -0x1p63 && d < 0x1p63
+                    && Double.compare(Math.rint(d), d) == 0)
             {
                 return (long) d.doubleValue();
             }
@@ -427,7 +434,7 @@ public interface KeyCellReader
             MissingValue mv = column.keyMissingValue(aRow);
             if (mv == null)
             {
-                throw notMissing(aRow, read(aRow));
+                throw Slow.notMissing(aRow, read(aRow));
             }
             return mv;
         }
@@ -436,7 +443,7 @@ public interface KeyCellReader
         @Override
         public double getDouble(long aRow)
         {
-            requireType(type, DataValueType.DOUBLE);
+            Slow.requireType(type, DataValueType.DOUBLE);
             return column.keyDoubleValue(aRow);
         }
 
@@ -444,7 +451,7 @@ public interface KeyCellReader
         @Override
         public long getLong(long aRow)
         {
-            requireType(type, DataValueType.LONG);
+            Slow.requireType(type, DataValueType.LONG);
             return column.keyLongValue(aRow);
         }
 
@@ -452,7 +459,7 @@ public interface KeyCellReader
         @Override
         public String getString(long aRow)
         {
-            requireType(type, DataValueType.STRING);
+            Slow.requireType(type, DataValueType.STRING);
             return column.keyStringValue(aRow);
         }
 
@@ -568,7 +575,7 @@ public interface KeyCellReader
         @Override
         public double getDouble(long aRow)
         {
-            requireType(type(), DataValueType.DOUBLE);
+            Slow.requireType(type(), DataValueType.DOUBLE);
             int m = table.memberOf(aRow);
             int memberColumn = table.memberColumnOf(m, column);
             return readerFor(m, memberColumn).getDouble(memberRow(m, memberColumn, aRow));
@@ -578,7 +585,7 @@ public interface KeyCellReader
         @Override
         public long getLong(long aRow)
         {
-            requireType(type(), DataValueType.LONG);
+            Slow.requireType(type(), DataValueType.LONG);
             int m = table.memberOf(aRow);
             int memberColumn = table.memberColumnOf(m, column);
             return readerFor(m, memberColumn).getLong(memberRow(m, memberColumn, aRow));
@@ -588,7 +595,7 @@ public interface KeyCellReader
         @Override
         public String getString(long aRow)
         {
-            requireType(type(), DataValueType.STRING);
+            Slow.requireType(type(), DataValueType.STRING);
             int m = table.memberOf(aRow);
             int memberColumn = table.memberColumnOf(m, column);
             return readerFor(m, memberColumn).getString(memberRow(m, memberColumn, aRow));
