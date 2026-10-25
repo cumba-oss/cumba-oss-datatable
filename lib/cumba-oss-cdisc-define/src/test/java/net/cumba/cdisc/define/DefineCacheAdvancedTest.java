@@ -290,13 +290,13 @@ class DefineCacheAdvancedTest
                 {
                     if (!release.await(10, TimeUnit.SECONDS))
                     {
-                        throw new java.io.IOException("released too late");
+                        throw new IOException("released too late");
                     }
                 }
                 catch (InterruptedException e)
                 {
                     Thread.currentThread().interrupt();
-                    throw new java.io.IOException(e);
+                    throw new IOException(e);
                 }
             }
             return new DefineSupport(uri, ODM.builder().fileOID(uri.toString()).build());
@@ -307,7 +307,7 @@ class DefineCacheAdvancedTest
             {
                 cache.getOrLoad(slow);
             }
-            catch (java.io.IOException e)
+            catch (IOException e)
             {
                 throw new IllegalStateException(e);
             }
@@ -323,7 +323,7 @@ class DefineCacheAdvancedTest
                         {
                             return cache.getOrLoad(fast);
                         }
-                        catch (java.io.IOException e)
+                        catch (IOException e)
                         {
                             throw new IllegalStateException(e);
                         }

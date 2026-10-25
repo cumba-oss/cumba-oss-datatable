@@ -633,8 +633,7 @@ class DefineSupportTest
         assertTrue(ds.getCodeListByOid(null).isEmpty());
         assertTrue(ds.getItemGroupDefByOid(null).isEmpty());
         assertTrue(ds.getItemGroupDefByURI(null).isEmpty());
-        assertTrue(DefineSupport.filterByName(java.util.stream.Stream.of(noName), null, true)
-                .isEmpty());
+        assertTrue(DefineSupport.filterByName(Stream.of(noName), null, true).isEmpty());
         // the control: a real key still finds its element
         assertTrue(ds.getItemGroupDefByOid("IG.X").isPresent());
     }
@@ -657,11 +656,8 @@ class DefineSupportTest
         {
             assertSame(first, ds.getItemDefByOid("IT.DUP").orElseThrow());
             assertSame(first, ds.getItemDefByName("dup").orElseThrow());
-            assertSame(second,
-                    DefineSupport
-                            .filterByName(java.util.stream.Stream.of(second, first), "DUP", false)
-                            .orElseThrow(),
-                    "the stream's own order decides");
+            assertSame(second, DefineSupport.filterByName(Stream.of(second, first), "DUP", false)
+                    .orElseThrow(), "the stream's own order decides");
         }
     }
 
