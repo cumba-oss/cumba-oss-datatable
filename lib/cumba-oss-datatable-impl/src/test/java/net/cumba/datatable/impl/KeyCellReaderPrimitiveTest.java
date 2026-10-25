@@ -510,7 +510,8 @@ class KeyCellReaderPrimitiveTest
                 0);
         assertEquals(GroupKeyPolicy.numberKeyIdentity(dbl.getDouble(0)), dbl.read(0),
                 "an object buffer's -0.0 keys as 0.0");
-        assertEquals(Double.valueOf(0.0), dbl.read(0));
+        Double zero = assertInstanceOf(Double.class, dbl.read(0));
+        assertEquals(0L, Double.doubleToRawLongBits(zero), "+0.0, not -0.0");
 
         KeyCellReader lng = KeyCellReader.of(table(column(DataValueType.LONG, ABOVE_2_53,
                 -ABOVE_2_53, Long.MAX_VALUE, Long.MIN_VALUE + 1), "K"), 0);
@@ -518,7 +519,8 @@ class KeyCellReaderPrimitiveTest
         assertEquals(-ABOVE_2_53, lng.getLong(1));
         assertEquals(Long.MAX_VALUE, lng.getLong(2));
         assertEquals(Long.MIN_VALUE + 1, lng.getLong(3));
-        assertEquals(Long.valueOf(ABOVE_2_53), lng.read(0), "the identity is the exact Long");
+        assertEquals(ABOVE_2_53, assertInstanceOf(Long.class, lng.read(0)).longValue(),
+                "the identity is the exact Long");
     }
 
 
