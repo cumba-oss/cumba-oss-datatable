@@ -3,6 +3,14 @@ package net.cumba.datatable.impl.databuffer;
 /**
  * A {@link IDataBuffer} for numeric values. This defines some extra conversion methods and allows
  * to set and restore values without boxing.
+ *
+ * <p>
+ * Every reader of a numeric buffer — the primitive reads here and {@link #getValue(int)},
+ * {@link #isMissing(int)}, {@link #hashCodeAt(int)} — throws an {@link IndexOutOfBoundsException}
+ * for an index at or past {@link #size()}: the storage behind a buffer may be longer than its
+ * element count (growth by {@code addValue}, bit packing), and what lies there is padding, not a
+ * value (owner ruling DL-Q1 (a), 2026-10-24; both twins).
+ * </p>
  */
 public interface IDataBufferNumeric extends IDataBuffer
 {
@@ -61,6 +69,9 @@ public interface IDataBufferNumeric extends IDataBuffer
      * @param aIndex
      *            the index to retrieve the value from.
      * @return the value currently stored at the given position as a primitive double.
+     * @throws IndexOutOfBoundsException
+     *             if {@code aIndex} is negative or not below {@link #size()}: a read past the last
+     *             element is a caller bug, never a value (owner ruling DL-Q1 (a), 2026-10-24).
      */
     double getValueAsDouble(int aIndex);
 
@@ -71,6 +82,9 @@ public interface IDataBufferNumeric extends IDataBuffer
      * @param aIndex
      *            the index to retrieve the value from.
      * @return the value currently stored at the given position as a primitive long.
+     * @throws IndexOutOfBoundsException
+     *             if {@code aIndex} is negative or not below {@link #size()}: a read past the last
+     *             element is a caller bug, never a value (owner ruling DL-Q1 (a), 2026-10-24).
      */
     long getValueAsLong(int aIndex);
 
@@ -81,6 +95,9 @@ public interface IDataBufferNumeric extends IDataBuffer
      * @param aIndex
      *            the index to retrieve the value from.
      * @return the value currently stored at the given position as a primitive int.
+     * @throws IndexOutOfBoundsException
+     *             if {@code aIndex} is negative or not below {@link #size()}: a read past the last
+     *             element is a caller bug, never a value (owner ruling DL-Q1 (a), 2026-10-24).
      */
     default int getValueAsInt(int aIndex)
     {
@@ -94,6 +111,9 @@ public interface IDataBufferNumeric extends IDataBuffer
      * @param aIndex
      *            the index to retrieve the value from.
      * @return the value currently stored at the given position as a primitive short.
+     * @throws IndexOutOfBoundsException
+     *             if {@code aIndex} is negative or not below {@link #size()}: a read past the last
+     *             element is a caller bug, never a value (owner ruling DL-Q1 (a), 2026-10-24).
      */
     default short getValueAsShort(int aIndex)
     {
@@ -107,6 +127,9 @@ public interface IDataBufferNumeric extends IDataBuffer
      * @param aIndex
      *            the index to retrieve the value from.
      * @return the value currently stored at the given position as a primitive byte.
+     * @throws IndexOutOfBoundsException
+     *             if {@code aIndex} is negative or not below {@link #size()}: a read past the last
+     *             element is a caller bug, never a value (owner ruling DL-Q1 (a), 2026-10-24).
      */
     default byte getValueAsByte(int aIndex)
     {

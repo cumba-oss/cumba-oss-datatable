@@ -6,6 +6,7 @@ package net.cumba.datatable.impl.databuffer;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.Arrays;
+import java.util.Objects;
 
 import net.cumba.datatable.values.MissingValue;
 import org.jspecify.annotations.Nullable;
@@ -161,7 +162,7 @@ public class DataBufferLong extends AbstractNumericDataBuffer
     @Override
     public Object getValue(int aIndex)
     {
-        long v = values[aIndex];
+        long v = values[Objects.checkIndex(aIndex, size)];
         if (v == MISSING_SENTINEL)
         {
             byte code = codes.get(aIndex);
@@ -178,42 +179,42 @@ public class DataBufferLong extends AbstractNumericDataBuffer
     @Override
     public double getValueAsDouble(int aIndex)
     {
-        return values[aIndex];
+        return values[Objects.checkIndex(aIndex, size)];
     }
 
 
     @Override
     public long getValueAsLong(int aIndex)
     {
-        return values[aIndex];
+        return values[Objects.checkIndex(aIndex, size)];
     }
 
 
     @Override
     public int getValueAsInt(int aIndex)
     {
-        return (int) values[aIndex];
+        return (int) values[Objects.checkIndex(aIndex, size)];
     }
 
 
     @Override
     public byte getValueAsByte(int aIndex)
     {
-        return (byte) values[aIndex];
+        return (byte) values[Objects.checkIndex(aIndex, size)];
     }
 
 
     @Override
     public short getValueAsShort(int aIndex)
     {
-        return (short) values[aIndex];
+        return (short) values[Objects.checkIndex(aIndex, size)];
     }
 
 
     @Override
     public boolean isMissing(int aIndex)
     {
-        return values[aIndex] == MISSING_SENTINEL
+        return values[Objects.checkIndex(aIndex, size)] == MISSING_SENTINEL
                 && codes.get(aIndex) != NumericMissingCodes.PRESENT_MIN;
     }
 
@@ -249,7 +250,7 @@ public class DataBufferLong extends AbstractNumericDataBuffer
     @Override
     public int hashCodeAt(int aIndex)
     {
-        long v = values[aIndex];
+        long v = values[Objects.checkIndex(aIndex, size)];
         if (v == MISSING_SENTINEL)
         {
             byte code = codes.get(aIndex);

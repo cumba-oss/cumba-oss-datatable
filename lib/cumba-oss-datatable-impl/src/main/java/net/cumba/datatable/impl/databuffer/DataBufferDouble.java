@@ -1,6 +1,7 @@
 package net.cumba.datatable.impl.databuffer;
 
 import java.util.Arrays;
+import java.util.Objects;
 
 import net.cumba.datatable.values.DataValueDouble;
 import net.cumba.datatable.values.MissingValue;
@@ -157,14 +158,14 @@ public class DataBufferDouble extends AbstractNumericDataBuffer
     @Override
     public boolean isMissing(int aIndex)
     {
-        return Double.isNaN(values[aIndex]);
+        return Double.isNaN(values[Objects.checkIndex(aIndex, size)]);
     }
 
 
     @Override
     public int hashCodeAt(int aIndex)
     {
-        double v = values[aIndex];
+        double v = values[Objects.checkIndex(aIndex, size)];
         if (Double.isNaN(v))
         {
             int h = MissingValue.hashCodeForNan(v);
@@ -181,35 +182,35 @@ public class DataBufferDouble extends AbstractNumericDataBuffer
     @Override
     public double getValueAsDouble(int aIndex)
     {
-        return values[aIndex];
+        return values[Objects.checkIndex(aIndex, size)];
     }
 
 
     @Override
     public long getValueAsLong(int aIndex)
     {
-        return (long) values[aIndex];
+        return (long) values[Objects.checkIndex(aIndex, size)];
     }
 
 
     @Override
     public int getValueAsInt(int aIndex)
     {
-        return (int) values[aIndex];
+        return (int) values[Objects.checkIndex(aIndex, size)];
     }
 
 
     @Override
     public byte getValueAsByte(int aIndex)
     {
-        return (byte) values[aIndex];
+        return (byte) values[Objects.checkIndex(aIndex, size)];
     }
 
 
     @Override
     public short getValueAsShort(int aIndex)
     {
-        return (short) values[aIndex];
+        return (short) values[Objects.checkIndex(aIndex, size)];
     }
 
 
