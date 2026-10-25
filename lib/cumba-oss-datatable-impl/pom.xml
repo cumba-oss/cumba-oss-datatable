@@ -51,6 +51,12 @@
         <pitest.mutation.target>85</pitest.mutation.target>
         <pitest.coverage.target>93</pitest.coverage.target>
         <pitest.test.strength.target>87</pitest.test.strength.target>
+        <!--
+            KeyCellReaderAllocationTest measures per-thread allocation, which Pitest's own
+            line-coverage instrumentation adds to: Pitest cannot run it (the suite would not be
+            green without mutation). Surefire runs it on every build.
+        -->
+        <pitest.excludedTestClasses>net.cumba.datatable.impl.KeyCellReaderAllocationTest</pitest.excludedTestClasses>
         <!-- JaCoCo line floor of this module (test-strength programme, TS-Q1): the measured
              line ratio minus 0.02, truncated to two decimals; never lowered. -->
         <jacoco.line.coverage>0.93</jacoco.line.coverage>

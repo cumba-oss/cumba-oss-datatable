@@ -69,13 +69,13 @@ class KeyCellReaderPrimitiveTest
     /** The NaN x86 arithmetic produces: bare, with the sign bit. */
     static final double NEGATIVE_BARE = Double.longBitsToDouble(0xFFF8_0000_0000_0000L);
 
-    private static final long ABOVE_2_53 = (1L << 53) + 1L;
+    static final long ABOVE_2_53 = (1L << 53) + 1L;
 
     /** The buffer classes outside the fast sets that the grid covers on purpose (fall-back arm). */
     private static final Set<String> SLOW_LABELS = Set.of("unanalysed subclass");
 
     /** The fast population of this twin, written out: a change to the sets must change it. */
-    private static final Set<Class<?>> FAST_POPULATION = Set.of(DataBufferObject.class,
+    static final Set<Class<?>> FAST_POPULATION = Set.of(DataBufferObject.class,
             DataBufferDouble.class, DataBufferLong.class, DataBufferInt.class);
 
     /** The buffers that can hold a NaN: each must carry the unrecognised payload. */
@@ -88,7 +88,7 @@ class KeyCellReaderPrimitiveTest
 
     // ---- construction ------------------------------------------------------------------------
 
-    private static CachedDataTableColumn column(DataValueType aType, @Nullable Object... aValues)
+    static CachedDataTableColumn column(DataValueType aType, @Nullable Object... aValues)
     {
         CachedDataTableColumn col = new CachedDataTableColumn(0, aType);
         for (Object v : aValues)
@@ -100,7 +100,7 @@ class KeyCellReaderPrimitiveTest
     }
 
 
-    private static CachedDataTableColumn inject(DataValueType aType, IDataBuffer aBuffer)
+    static CachedDataTableColumn inject(DataValueType aType, IDataBuffer aBuffer)
     {
         CachedDataTableColumn col = new CachedDataTableColumn(0, aType);
         col.dataBuffer = aBuffer;
@@ -109,7 +109,7 @@ class KeyCellReaderPrimitiveTest
     }
 
 
-    private static IDataBuffer filled(IDataBuffer aBuffer, @Nullable Object... aValues)
+    static IDataBuffer filled(IDataBuffer aBuffer, @Nullable Object... aValues)
     {
         for (int i = 0; i < aValues.length; i++)
         {
@@ -119,7 +119,7 @@ class KeyCellReaderPrimitiveTest
     }
 
 
-    private static Object[] concat(Object[] aFirst, @Nullable Object... aSecond)
+    static Object[] concat(Object[] aFirst, @Nullable Object... aSecond)
     {
         Object[] out = Arrays.copyOf(aFirst, aFirst.length + aSecond.length);
         System.arraycopy(aSecond, 0, out, aFirst.length, aSecond.length);
@@ -127,7 +127,7 @@ class KeyCellReaderPrimitiveTest
     }
 
 
-    private static Object[] repeat(int aTimes, Object... aValues)
+    static Object[] repeat(int aTimes, Object... aValues)
     {
         List<Object> out = new ArrayList<>();
         for (int i = 0; i < aTimes; i++)
@@ -616,99 +616,6 @@ class KeyCellReaderPrimitiveTest
             checkCell(reader, aType, r, identity, null, "union row " + r);
         }
         assertThrows(IndexOutOfBoundsException.class, () -> reader.isMissing(rows));
-    }
-
-    // ---- the fast arm allocates nothing per cell
-    // ---------------------------------------------------
-
-
-    /** Columns of the fast buffers with ordinary content: present cells and missing ones. */
-    private static List<CachedDataTableColumn> allocationFreeColumns()
-    {
-        List<CachedDataTableColumn> cols = new ArrayList<>();
-        cols.add(column(DataValueType.STRING,
-                concat(repeat(20, "A", "B", ""), MissingValue.MIS, null, "C")));
-        cols.add(inject(DataValueType.STRING, filled(new DataBufferObject(), "x", "", null)));
-        Object[] longs =
-        {
-                1L, -2L, ABOVE_2_53, Long.MAX_VALUE, MissingValue.MIS, MissingValue.MIS_A
-        };
-        cols.add(inject(DataValueType.LONG, filled(new DataBufferLong(), longs)));
-        cols.add(inject(DataValueType.LONG,
-                filled(new DataBufferInt(), 1L, -2L, 17L, MissingValue.MIS, MissingValue.MIS_A)));
-        cols.add(inject(DataValueType.LONG,
-                filled(new DataBufferDouble(), 3.0, 4.0, UNRECOGNISED, MissingValue.MIS)));
-        cols.add(inject(DataValueType.LONG, filled(new DataBufferObject(), longs)));
-        Object[] doubles =
-        {
-                1.5, 2.5, 0.0, UNRECOGNISED, Double.NaN, MissingValue.MIS_B, 1e300
-        };
-        cols.add(column(DataValueType.DOUBLE, concat(repeat(20, 1.5, 2.5), doubles)));
-        cols.add(inject(DataValueType.DOUBLE, filled(new DataBufferObject(), doubles)));
-        cols.add(inject(DataValueType.DOUBLE, filled(new DataBufferLong(), longs)));
-        cols.add(inject(DataValueType.DOUBLE,
-                filled(new DataBufferInt(), 1L, (long) Integer.MIN_VALUE, MissingValue.MIS)));
-        return cols;
-    }
-
-
-    /** One pass of the engine's per-cell feed over every row; returns a checksum. */
-    private static long feed(KeyCellReader aReader, DataValueType aType, long aRows)
-    {
-        long h = 0;
-        for (long r = 0; r < aRows; r++)
-        {
-            if (aReader.isMissing(r))
-            {
-                h += System.identityHashCode(aReader.getMissingValue(r));
-                continue;
-            }
-            h += switch (aType)
-            {
-            case DOUBLE -> Double.doubleToRawLongBits(aReader.getDouble(r));
-            case LONG -> aReader.getLong(r);
-            default -> System.identityHashCode(aReader.getString(r));
-            };
-        }
-        return h;
-    }
-
-
-    /**
-     * ⭐ The point of MO6 (b): on the fast arm the per-cell feed {@code isMissing ? getMissingValue
-     * : getX} allocates NOTHING — no data value, no {@code DataValueMissing}, no boxed number — for
-     * every fast buffer class in each column type it can back (a STRING column on a numeric buffer
-     * reads {@code getDataValue} in this twin and is left out). Measured per thread
-     * ({@code getCurrentThreadAllocatedBytes}) over a second pass, after a warm-up pass has loaded
-     * every class; a fall-back to {@code getDataValue} allocates at least one data value per cell,
-     * so a fast path that silently stops being taken reds here even though every answer stays
-     * right.
-     */
-    @Test
-    void theFastArmAllocatesNothingPerCell()
-    {
-        com.sun.management.ThreadMXBean mx = (com.sun.management.ThreadMXBean) java.lang.management.ManagementFactory
-                .getThreadMXBean();
-        assertTrue(mx.isThreadAllocatedMemorySupported() && mx.isThreadAllocatedMemoryEnabled(),
-                "this JVM cannot measure per-thread allocation: the test would prove nothing");
-        Set<Class<?>> covered = new HashSet<>();
-        long sink = 0;
-        for (CachedDataTableColumn col : allocationFreeColumns())
-        {
-            KeyCellReader reader = KeyCellReader.of(table(col, "K"), 0);
-            assertInstanceOf(KeyCellReader.Direct.class, reader);
-            DataValueType type = col.getType();
-            long rows = col.getRowCount();
-            sink += feed(reader, type, rows); // warm-up: class loading, first-call paths
-            long before = mx.getCurrentThreadAllocatedBytes();
-            sink += feed(reader, type, rows);
-            long allocated = mx.getCurrentThreadAllocatedBytes() - before;
-            String where = type + " on " + col.getDataBuffer().getClass().getSimpleName();
-            assertEquals(0L, allocated, where + ": bytes allocated over " + rows + " cells");
-            covered.add(col.getDataBuffer().getClass());
-        }
-        assertEquals(FAST_POPULATION, covered, "every fast buffer class is measured");
-        assertTrue(sink != 42, "keeps the feed observable");
     }
 
     // ---- the slow reader's typed getters over a table that contradicts its declared type
