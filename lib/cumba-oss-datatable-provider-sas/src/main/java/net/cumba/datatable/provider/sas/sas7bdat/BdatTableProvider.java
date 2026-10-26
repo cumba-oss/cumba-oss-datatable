@@ -213,6 +213,19 @@ public class BdatTableProvider extends AbstractDataTableProvider
     }
 
     /**
+     * Creates the provider, which names and describes itself: {@code getName()} and
+     * {@code getDescription()} are non-null by the {@code IGenericProvider} contract (RB1 #3).
+     */
+    // this-escape: the base's setters are final and only assign their field
+    @SuppressWarnings("this-escape")
+    public BdatTableProvider()
+    {
+        setName("BdatTableProvider");
+        setDescription("Provides SAS sas7bdat files as data tables (sas-utils reader).");
+    }
+
+
+    /**
      * Adds an encoding-id → charset-name entry to the given map, failing fast with an
      * {@link IllegalStateException} when the id was already mapped. The current entries contain no
      * duplicates — the guard protects future edits of the table above.

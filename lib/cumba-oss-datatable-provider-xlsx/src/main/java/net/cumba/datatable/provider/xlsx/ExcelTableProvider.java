@@ -78,6 +78,19 @@ public class ExcelTableProvider extends AbstractDataTableProvider
     @Setter
     private int guessingRowCount = DEFAULT_GUESS_ROW_COUNT;
 
+    /**
+     * Creates the provider, which names and describes itself: {@code getName()} and
+     * {@code getDescription()} are non-null by the {@code IGenericProvider} contract (RB1 #3).
+     */
+    // this-escape: the base's setters are final and only assign their field
+    @SuppressWarnings("this-escape")
+    public ExcelTableProvider()
+    {
+        setName("ExcelTableProvider");
+        setDescription("Provides an Excel workbook sheet as a data table.");
+    }
+
+
     @Override
     public List<FileInfo> getSupportedFileInfos()
     {

@@ -93,6 +93,19 @@ public class DsjTableProvider extends AbstractDataTableProvider
     @Setter
     private @Nullable Long minBytesForParallel;
 
+    /**
+     * Creates the provider, which names and describes itself: {@code getName()} and
+     * {@code getDescription()} are non-null by the {@code IGenericProvider} contract (RB1 #3).
+     */
+    // this-escape: the base's setters are final and only assign their field
+    @SuppressWarnings("this-escape")
+    public DsjTableProvider()
+    {
+        setName("DsjTableProvider");
+        setDescription("Provides CDISC Dataset-JSON files as data tables.");
+    }
+
+
     /** {@inheritDoc} */
     @Override
     public List<FileInfo> getSupportedFileInfos()

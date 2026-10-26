@@ -99,6 +99,19 @@ public class ParquetTableProvider extends AbstractDataTableProvider
     static final String SAS_DATETIME_FORMAT = "E8601DT.";
 
     /**
+     * Creates the provider, which names and describes itself: {@code getName()} and
+     * {@code getDescription()} are non-null by the {@code IGenericProvider} contract (RB1 #3).
+     */
+    // this-escape: the base's setters are final and only assign their field
+    @SuppressWarnings("this-escape")
+    public ParquetTableProvider()
+    {
+        setName("ParquetTableProvider");
+        setDescription("Provides Apache Parquet files as data tables.");
+    }
+
+
+    /**
      * Converts an instant to SAS datetime seconds (seconds since 1960-01-01T00:00:00 UTC,
      * fractional).
      *

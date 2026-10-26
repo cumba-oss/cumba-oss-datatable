@@ -103,6 +103,19 @@ public class XptTableProvider extends AbstractDataTableProvider
     private Charset charset = ObservationIteratorXpt.DEFAULT_CHARSET;
 
     /**
+     * Creates the provider, which names and describes itself: {@code getName()} and
+     * {@code getDescription()} are non-null by the {@code IGenericProvider} contract (RB1 #3).
+     */
+    // this-escape: the base's setters are final and only assign their field
+    @SuppressWarnings("this-escape")
+    public XptTableProvider()
+    {
+        setName("XptTableProvider");
+        setDescription("Provides SAS v5 XPORT files as data tables.");
+    }
+
+
+    /**
      * Resolve a {@link Charset} from the given property map, falling back to
      * {@link ObservationIteratorXpt#DEFAULT_CHARSET} if unset or unparseable.
      */

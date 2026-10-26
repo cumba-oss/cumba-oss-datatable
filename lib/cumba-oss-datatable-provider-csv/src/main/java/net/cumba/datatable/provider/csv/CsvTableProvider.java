@@ -139,6 +139,19 @@ public class CsvTableProvider extends AbstractDataTableProvider
     private char quoteEscape = '"';
 
     /**
+     * Creates the provider, which names and describes itself: {@code getName()} and
+     * {@code getDescription()} are non-null by the {@code IGenericProvider} contract (RB1 #3).
+     */
+    // this-escape: the base's setters are final and only assign their field
+    @SuppressWarnings("this-escape")
+    public CsvTableProvider()
+    {
+        setName("CsvTableProvider");
+        setDescription("Provides CSV files as data tables.");
+    }
+
+
+    /**
      * Resolve a {@link Charset} from the given property map, falling back to UTF-8 if unset or
      * unparseable.
      */

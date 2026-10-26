@@ -44,6 +44,20 @@ import org.jspecify.annotations.Nullable;
 public class DataBrowserLibraryProvider extends AbstractLibraryProvider
 {
 
+    /**
+     * Creates the provider, which names and describes itself: {@code getName()} and
+     * {@code getDescription()} are non-null by the {@code IGenericProvider} contract (RB1 #3).
+     */
+    // this-escape: javac sees the base's setters through the module; they are final and only
+    // assign their field, so nothing can observe the half-built provider.
+    @SuppressWarnings("this-escape")
+    public DataBrowserLibraryProvider()
+    {
+        setName("DataBrowserLibraryProvider");
+        setDescription("Provides a data browser library (.dblib) file as a library.");
+    }
+
+
     @Override
     public List<FileInfo> getSupportedFileInfos()
     {
