@@ -51,7 +51,7 @@ class GroupKeyPolicyIdentityTest
 
     private static final GroupKeyPolicy KEEP = GroupKeyPolicy.KEEP_MISSING_KEYS;
 
-    /** A NaN whose payload decodes to no marker: the {@code forValue(..., MIS)} arm. */
+    /** The bare NaN: no payload, the generic {@code MIS} (BNM E5; {@code MissingValue.forNaN}). */
     private static final double BARE_NAN = Double.NaN;
 
     private static final List<GroupKeyPolicy> POLICIES = List.of(GroupKeyPolicy.KEEP_MISSING_KEYS,

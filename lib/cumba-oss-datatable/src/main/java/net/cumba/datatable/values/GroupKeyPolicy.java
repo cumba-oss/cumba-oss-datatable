@@ -3,8 +3,6 @@ package net.cumba.datatable.values;
 // OSS-IDENTITY datatable-key-identity: byte-identical in cumba-datatable and cumba-oss-datatable.
 // Edit in cumba-datatable, then copy; check_oss_identity.py fails on any divergence.
 
-import java.util.Objects;
-
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -955,10 +953,12 @@ public record GroupKeyPolicy(boolean keepMissings, Blankness blankness)
      * The missing marker a blank cell keys under — the ONE place a blank cell's missing identity is
      * decided, so {@link #keyPart(IDataValue)} and {@link #textKeyIdentity(IDataValue)} cannot
      * disagree: the stored {@link MissingValue}; for a missing cell that carries none (a
-     * {@code NaN} double) the marker its payload encodes, {@link MissingValue#MIS} when it encodes
-     * none (a bare {@code NaN} is {@code MIS}, ruling {@code BNM E5}); {@code null} for a blank
-     * cell that is not missing ({@code ""}, or a whitespace-only value under
-     * {@link Blankness#MISSING_OR_WHITESPACE}).
+     * {@code NaN} double) the marker the NaN carries, {@link MissingValue#forNaN(double)}: the one
+     * its payload encodes, {@code MIS} for a bare {@code NaN} (ruling {@code BNM E5}),
+     * {@code MIS_UNKNOWN} for any other payload (ruling {@code BNM N1}, RB1 #7: this used to say
+     * {@code MIS}); {@code MIS_UNKNOWN} too for a missing cell that carries neither (an unexpected
+     * state; no loader's cell does); {@code null} for a blank cell that is not missing ({@code ""},
+     * or a whitespace-only value under {@link Blankness#MISSING_OR_WHITESPACE}).
      */
     private static @Nullable MissingValue missingMarker(IDataValue dv)
     {
@@ -969,10 +969,9 @@ public record GroupKeyPolicy(boolean keepMissings, Blankness blankness)
         if (dv.isMissingOrInvalid())
         {
             // A numeric cell that is missing without carrying a MissingValue object — a NaN
-            // double. Decode the NaN payload; a payload-less NaN is the generic numeric missing,
-            // i.e. MIS.
-            return Objects
-                    .requireNonNull(MissingValue.forValue(dv.getValueAsDouble(), MissingValue.MIS));
+            // double: the marker it carries (bare: MIS; unrecognised payload: MIS_UNKNOWN, BNM N1)
+            double d = dv.getValueAsDouble();
+            return Double.isNaN(d) ? MissingValue.forNaN(d) : MissingValue.MIS_UNKNOWN;
         }
         return null;
     }
