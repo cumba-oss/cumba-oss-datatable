@@ -126,6 +126,43 @@
 
     </dependencies>
 
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <!--
+                    KeyCellReaderAllocationTest measures per-thread allocation, so it runs in a
+                    fork of its own: once Mockito's inline mock maker has mocked a class in a JVM,
+                    the allocation-free read path allocates in that JVM. Surefire's class order
+                    differs between machines, so a shared fork made the guard red on one runner
+                    and green on another.
+                -->
+                <executions>
+                    <execution>
+                        <id>default-test</id>
+                        <configuration>
+                            <excludes>
+                                <exclude>**/KeyCellReaderAllocationTest.java</exclude>
+                            </excludes>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>allocation-test</id>
+                        <goals>
+                            <goal>test</goal>
+                        </goals>
+                        <configuration>
+                            <includes>
+                                <include>**/KeyCellReaderAllocationTest.java</include>
+                            </includes>
+                            <reuseForks>false</reuseForks>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
 
     <reporting>
     </reporting>
