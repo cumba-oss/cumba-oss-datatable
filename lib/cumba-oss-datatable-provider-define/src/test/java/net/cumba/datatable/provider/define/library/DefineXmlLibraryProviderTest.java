@@ -94,21 +94,26 @@ class DefineXmlLibraryProviderTest
     // ==================== Name and Description ====================
 
 
+    /**
+     * {@code getName()} / {@code getDescription()} are non-null by the {@code ILibraryProvider}
+     * contract; these tests used to pin the null the provider answered (RB1 #3 hand-over, PACK J
+     * J-b).
+     */
     @Test
-    void testNameInitiallyNull()
+    void theProviderNamesItself()
     {
         DefineXmlLibraryProvider provider = new DefineXmlLibraryProvider();
 
-        assertNull(provider.getName());
+        assertEquals("DefineXmlLibraryProvider", provider.getName());
     }
 
 
     @Test
-    void testDescriptionInitiallyNull()
+    void theProviderDescribesItself()
     {
         DefineXmlLibraryProvider provider = new DefineXmlLibraryProvider();
 
-        assertNull(provider.getDescription());
+        assertEquals("Provides a Define-XML document as a library.", provider.getDescription());
     }
 
     // ==================== F-E7: narrowed catch in computeStudyDefaultName ====================

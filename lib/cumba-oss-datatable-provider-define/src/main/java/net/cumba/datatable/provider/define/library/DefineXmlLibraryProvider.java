@@ -44,6 +44,19 @@ import org.jspecify.annotations.Nullable;
 public class DefineXmlLibraryProvider extends AbstractLibraryProvider
 {
 
+    /**
+     * Creates the provider, which names and describes itself: {@code getName()} and
+     * {@code getDescription()} are non-null by the {@code ILibraryProvider} contract (RB1 #3).
+     */
+    // this-escape: the base's setters are final and only assign their field
+    @SuppressWarnings("this-escape")
+    public DefineXmlLibraryProvider()
+    {
+        setName("DefineXmlLibraryProvider");
+        setDescription("Provides a Define-XML document as a library.");
+    }
+
+
     @Override
     public List<FileInfo> getSupportedFileInfos()
     {
