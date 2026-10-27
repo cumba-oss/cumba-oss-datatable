@@ -229,9 +229,10 @@ public final class CdtWriter
      * label equal to the name write nothing (the loader's default — the name — reproduces both); a
      * blank label writes {@code label=""} (left out, the loader would default it to the name, and a
      * whitespace-only label reads back as {@code ""} anyway); any other label is written quoted as
-     * needed. A label made only of CR / LF is blank too, but it is not the empty label — it is text
-     * a {@code .cdt} line cannot carry, so it meets {@link #quoteIfNeeded}'s refusal (terminal
-     * review R-DT L1 of {@code PLAN-corej-landing-engine-gaps}).
+     * needed. A label made only of line breaks is blank too, but it is not the empty label — it is
+     * text a {@code .cdt} line cannot carry (the parser splits on {@code \R}), so it meets
+     * {@link #quoteIfNeeded}'s refusal (terminal review R-DT L1 / LOW-2 of
+     * {@code PLAN-corej-landing-engine-gaps}).
      */
     private static void appendLabel(Appendable aOut, @Nullable String aLabel,
             @Nullable String aName)
@@ -241,8 +242,7 @@ public final class CdtWriter
         {
             return;
         }
-        boolean emptyLabel = aLabel.isBlank() && aLabel.indexOf('\r') < 0
-                && aLabel.indexOf('\n') < 0;
+        boolean emptyLabel = aLabel.isBlank() && aLabel.chars().noneMatch(CdtWriter::isLineBreak);
         aOut.append(" label=").append(emptyLabel ? "\"\"" : quoteIfNeeded(aLabel));
     }
 
@@ -730,6 +730,16 @@ public final class CdtWriter
     // ---- quoting / identifiers ----------------------------------------------------
 
 
+    /**
+     * {@link CdtDocument#isLineBreak}, for an {@code int} code unit (an {@code IntStream} of
+     * chars).
+     */
+    private static boolean isLineBreak(int aCh)
+    {
+        return CdtDocument.isLineBreak((char) aCh);
+    }
+
+
     private static String quoteIfNeeded(String aValue) throws IOException
     {
         if (aValue.isEmpty())
@@ -740,12 +750,14 @@ public final class CdtWriter
         for (int i = 0; i < aValue.length(); i++)
         {
             char ch = aValue.charAt(i);
-            // CDT header attributes are line-oriented; CR/LF would break out of the line
-            // and produce an unparseable file. Reject rather than silently corrupt.
-            if (ch == '\r' || ch == '\n')
+            // CDT header attributes are line-oriented; a line break of any kind the parser
+            // splits on (\R: CR, LF, VT, FF, NEL, LS, PS — CdtDocument.isLineBreak) would break
+            // out of the line and produce an unparseable file. Reject rather than silently corrupt.
+            if (isLineBreak(ch))
             {
-                throw new IOException(
-                        "CDT export: header attribute value contains unsupported control character (CR or LF). CDT format does not support multiline labels, formats, or metadata.");
+                throw new IOException("CDT export: header attribute value contains a line break (U+"
+                        + String.format(Locale.ROOT, "%04X", (int) ch)
+                        + "). CDT format does not support multiline labels, formats, or metadata.");
             }
             if (Character.isWhitespace(ch) || ch == '=' || ch == '"' || ch == '\'')
             {

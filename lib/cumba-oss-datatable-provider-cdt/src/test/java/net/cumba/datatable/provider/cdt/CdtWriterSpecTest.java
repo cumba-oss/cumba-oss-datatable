@@ -341,20 +341,56 @@ class CdtWriterSpecTest
 
 
     /**
-     * Terminal review R-DT L1 (PLAN-corej-landing-engine-gaps fold 1): a label made only of line
-     * breaks is {@code isBlank()}, but it is not the empty label — it is text the parser cannot
-     * read back, so it meets {@code quoteIfNeeded}'s refusal instead of being written
-     * {@code label=""}. Red-first: before the fold {@code "\n"} was written as {@code label=""}.
+     * Terminal review R-DT L1 (PLAN-corej-landing-engine-gaps fold 1) and LOW-2 (fold 2): a label
+     * made only of line breaks is {@code isBlank()}, but it is not the empty label — it is text the
+     * parser cannot read back (it splits the file on {@code \R}: CR, LF, VT, FF, NEL, LS, PS), so
+     * it meets {@code quoteIfNeeded}'s refusal instead of being written {@code label=""}; a label
+     * of plain spaces still writes {@code label=""}. Red-first: before fold 1 {@code "\n"} was
+     * written {@code label=""}; before fold 2 {@code "\u0085"} (NEL) still was.
      */
     @Test
     void aLineBreakOnlyLabelIsRefusedNotWrittenEmpty()
     {
-        IllegalStateException ex = assertThrows(IllegalStateException.class,
-                () -> CdtWriter.toString(labelledTable("\n")));
-        assertTrue(
-                ex.getCause() instanceof IOException
-                        && ex.getCause().getMessage().contains("CR or LF"),
-                String.valueOf(ex.getCause()));
+        for (String breaks : new String[]
+        {
+                "\n", "\r\n", "\u0085", "\u2028", "\f"
+        })
+        {
+            IllegalStateException ex = assertThrows(IllegalStateException.class,
+                    () -> CdtWriter.toString(labelledTable(breaks)), "[" + breaks + "]");
+            assertTrue(
+                    ex.getCause() instanceof IOException
+                            && ex.getCause().getMessage().contains("line break"),
+                    String.valueOf(ex.getCause()));
+        }
+        assertEquals("dataset LB label=\"\"",
+                CdtWriter.toString(labelledTable(" ")).split("\n", -1)[0],
+                "a space-only label is the empty label");
+    }
+
+
+    /**
+     * LOW-2 (fold 2): {@code quoteIfNeeded} refuses EVERY line break the parser splits on, not CR /
+     * LF only — {@code "A\u0085B"} used to be written quoted, a header the parser reads as two
+     * lines. Red-first: no refusal for NEL before the fold.
+     */
+    @Test
+    void aHeaderAttributeHoldingAnyLineBreakIsRefused()
+    {
+        for (String label : new String[]
+        {
+                "A\nB", "A\u0085B", "A\u2028B", "A\u000BB"
+        })
+        {
+            IllegalStateException ex = assertThrows(IllegalStateException.class,
+                    () -> CdtWriter.toString(labelledTable(label)), "[" + label + "]");
+            assertTrue(
+                    ex.getCause() instanceof IOException
+                            && ex.getCause().getMessage().contains("line break"),
+                    String.valueOf(ex.getCause()));
+        }
+        assertTrue(CdtWriter.toString(labelledTable("A B")).startsWith("dataset LB label=\"A B\""),
+                "a plain space only needs quotes");
     }
 
 
