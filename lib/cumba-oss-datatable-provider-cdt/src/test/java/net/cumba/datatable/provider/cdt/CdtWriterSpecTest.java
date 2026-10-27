@@ -2,6 +2,7 @@ package net.cumba.datatable.provider.cdt;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -336,6 +337,24 @@ class CdtWriterSpecTest
             assertEquals("dataset LB label=Override", sb.toString().split("\n", -1)[0],
                     "a non-blank override still wins:\n" + sb);
         }
+    }
+
+
+    /**
+     * Terminal review R-DT L1 (PLAN-corej-landing-engine-gaps fold 1): a label made only of line
+     * breaks is {@code isBlank()}, but it is not the empty label — it is text the parser cannot
+     * read back, so it meets {@code quoteIfNeeded}'s refusal instead of being written
+     * {@code label=""}. Red-first: before the fold {@code "\n"} was written as {@code label=""}.
+     */
+    @Test
+    void aLineBreakOnlyLabelIsRefusedNotWrittenEmpty()
+    {
+        IllegalStateException ex = assertThrows(IllegalStateException.class,
+                () -> CdtWriter.toString(labelledTable("\n")));
+        assertTrue(
+                ex.getCause() instanceof IOException
+                        && ex.getCause().getMessage().contains("CR or LF"),
+                String.valueOf(ex.getCause()));
     }
 
 
@@ -867,8 +886,7 @@ class CdtWriterSpecTest
                 .type(DataValueType.DOUBLE).displayFormat("DATE9.").build();
         IDataTable t = oneColumnTable("T", cm, 1.0e18);
         Path out = tmp.resolve("d.cdt");
-        IOException ex = org.junit.jupiter.api.Assertions.assertThrows(IOException.class,
-                () -> CdtWriter.write(t, out));
+        IOException ex = assertThrows(IOException.class, () -> CdtWriter.write(t, out));
         assertTrue(ex.getMessage().contains("D"), ex.getMessage());
     }
 
@@ -881,8 +899,7 @@ class CdtWriterSpecTest
                 .type(DataValueType.DOUBLE).displayFormat("DATETIME20.").build();
         IDataTable t = oneColumnTable("T", cm, 1.0e18);
         Path out = tmp.resolve("dt.cdt");
-        IOException ex = org.junit.jupiter.api.Assertions.assertThrows(IOException.class,
-                () -> CdtWriter.write(t, out));
+        IOException ex = assertThrows(IOException.class, () -> CdtWriter.write(t, out));
         assertTrue(ex.getMessage().contains("DT"), ex.getMessage());
     }
 

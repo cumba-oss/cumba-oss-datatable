@@ -76,7 +76,8 @@ public final class CdtWriter
      * @param aDatasetName
      *            the dataset name; {@code null} falls back to the table's name.
      * @param aDatasetLabel
-     *            the dataset label; {@code null} falls back to the table's label.
+     *            the dataset label; {@code null} or blank falls back to the table's label (written
+     *            {@code label=""} when it is itself blank).
      * @param aDatasetClass
      *            the dataset class attribute; {@code null} to omit.
      * @param aPath
@@ -228,7 +229,9 @@ public final class CdtWriter
      * label equal to the name write nothing (the loader's default — the name — reproduces both); a
      * blank label writes {@code label=""} (left out, the loader would default it to the name, and a
      * whitespace-only label reads back as {@code ""} anyway); any other label is written quoted as
-     * needed.
+     * needed. A label made only of CR / LF is blank too, but it is not the empty label — it is text
+     * a {@code .cdt} line cannot carry, so it meets {@link #quoteIfNeeded}'s refusal (terminal
+     * review R-DT L1 of {@code PLAN-corej-landing-engine-gaps}).
      */
     private static void appendLabel(Appendable aOut, @Nullable String aLabel,
             @Nullable String aName)
@@ -238,7 +241,9 @@ public final class CdtWriter
         {
             return;
         }
-        aOut.append(" label=").append(aLabel.isBlank() ? "\"\"" : quoteIfNeeded(aLabel));
+        boolean emptyLabel = aLabel.isBlank() && aLabel.indexOf('\r') < 0
+                && aLabel.indexOf('\n') < 0;
+        aOut.append(" label=").append(emptyLabel ? "\"\"" : quoteIfNeeded(aLabel));
     }
 
 

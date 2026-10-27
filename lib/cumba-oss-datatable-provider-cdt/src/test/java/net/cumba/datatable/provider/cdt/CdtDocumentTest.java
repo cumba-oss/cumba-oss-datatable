@@ -344,6 +344,23 @@ class CdtDocumentTest
     }
 
 
+    /**
+     * Terminal review R-DT L1 (PLAN-corej-landing-engine-gaps fold 1): a label made only of line
+     * breaks is {@code isBlank()}, but it is not the author's empty label — a {@code .cdt} line
+     * cannot carry it, so the line-break half of {@code requireWritable} refuses it before
+     * {@code label=""} is written (the trailing-whitespace half is not run: {@code "  "} still
+     * writes {@code label=""}). Red-first: before the fold {@code "\n"} was written
+     * {@code label=""}.
+     */
+    @Test
+    void aLineBreakOnlyLabelIsRefused()
+    {
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, () -> CdtDocument
+                .columnLine(CdtColumn.builder().name("A").type(CdtType.NUM).label("\n").build()));
+        assertTrue(ex.getMessage().contains("line break"), ex.getMessage());
+    }
+
+
     @Test
     void anUnsetOrZeroAttributeIsNotWritten()
     {

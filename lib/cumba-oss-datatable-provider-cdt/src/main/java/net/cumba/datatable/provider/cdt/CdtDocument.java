@@ -259,7 +259,11 @@ public final class CdtDocument
             // G-208 (DL14's shape): an explicit label="" is the author's "no label"; left out, the
             // loader defaults the label to the column name and the rewrite would have changed what
             // the author wrote. A whitespace-only label reads back as "" (the tokenizer strips a
-            // token's trailing whitespace), so "" is its faithful spelling too.
+            // token's trailing whitespace), so "" is its faithful spelling too — but a label made
+            // of line breaks is not the empty label: a .cdt line cannot carry it, so it is refused
+            // (terminal review R-DT L1; only the line-break half of requireWritable, since " "
+            // legitimately becomes "").
+            requireNoLineBreak(label, "column label");
             sb.append(" label=\"\"");
         }
         if (aColumn.getLength() != null && aColumn.getLength() > 0)
@@ -424,12 +428,8 @@ public final class CdtDocument
     }
 
 
-    /**
-     * A refusal for text the parser cannot read back exactly: a line break of any kind (the parser
-     * splits the file on {@code \R} before it looks at quotes) or trailing whitespace (the parser
-     * strips it, inside quotes too).
-     */
-    private static void requireWritable(String aText, String aWhat)
+    /** The line-break half of {@link #requireWritable}: a {@code .cdt} line cannot carry one. */
+    private static void requireNoLineBreak(String aText, String aWhat)
     {
         for (int i = 0; i < aText.length(); i++)
         {
@@ -440,6 +440,17 @@ public final class CdtDocument
                         + "), which a .cdt line cannot carry: " + aText.strip());
             }
         }
+    }
+
+
+    /**
+     * A refusal for text the parser cannot read back exactly: a line break of any kind (the parser
+     * splits the file on {@code \R} before it looks at quotes) or trailing whitespace (the parser
+     * strips it, inside quotes too).
+     */
+    private static void requireWritable(String aText, String aWhat)
+    {
+        requireNoLineBreak(aText, aWhat);
         if (!aText.isEmpty() && Character.isWhitespace(aText.charAt(aText.length() - 1)))
         {
             throw new IllegalArgumentException(aWhat + " ends in trailing whitespace, which the"
