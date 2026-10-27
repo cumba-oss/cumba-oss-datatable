@@ -279,6 +279,117 @@ class CdtWriterSpecTest
 
 
     /**
+     * G-208: a dataset whose metadata label is blank is written {@code label=""}. Left out, the
+     * loader would default the label to the dataset name (it defaults only an ABSENT label), so the
+     * export would change the table's label. A whitespace-only label has no spelling of its own
+     * (the parser strips trailing whitespace from a token), so it is written as the empty label it
+     * reads back as.
+     */
+    @Test
+    void aBlankDatasetLabelIsWrittenAsEmptyQuotes()
+    {
+        for (String blank : new String[]
+        {
+                "", "  "
+        })
+        {
+            String text = CdtWriter.toString(labelledTable(blank));
+            assertEquals("dataset LB label=\"\"", text.split("\n", -1)[0],
+                    "blank [" + blank + "]:\n" + text);
+            // the fidelity claim the spelling exists for: the re-import keeps the empty label
+            // instead of defaulting it to the name
+            IDataTable back = CdtTableBuilder.build(CdtParser.parseFirst(text, "t"),
+                    java.net.URI.create("test:t"));
+            assertEquals("", back.getMetaData().getLabel(), text);
+        }
+    }
+
+
+    /**
+     * G-208: {@code writeDataset}'s {@code aDatasetLabel} override keeps "blank = no override" —
+     * only the metadata label's blankness is preserved. A blank override over a real label writes
+     * the real label; a blank override over a blank metadata label writes {@code label=""}.
+     */
+    @Test
+    void aBlankDatasetLabelOverrideIsNoOverride() throws IOException
+    {
+        for (String metaLabel : new String[]
+        {
+                "Laboratory", ""
+        })
+        {
+            IDataTable t = labelledTable(metaLabel);
+            String expected = metaLabel.isEmpty() ? "dataset LB label=\"\""
+                    : "dataset LB label=" + metaLabel;
+            for (String override : new String[]
+            {
+                    "", " "
+            })
+            {
+                StringBuilder sb = new StringBuilder();
+                CdtWriter.writeDataset(t, null, override, null, sb);
+                assertEquals(expected, sb.toString().split("\n", -1)[0],
+                        "override [" + override + "] over [" + metaLabel + "]:\n" + sb);
+            }
+            StringBuilder sb = new StringBuilder();
+            CdtWriter.writeDataset(t, null, "Override", null, sb);
+            assertEquals("dataset LB label=Override", sb.toString().split("\n", -1)[0],
+                    "a non-blank override still wins:\n" + sb);
+        }
+    }
+
+
+    /** A one-column, one-row table {@code LB} whose metadata carries the given label. */
+    private static IDataTable labelledTable(String aLabel)
+    {
+        DataTableMeta md = DataTableMeta.builder().name("LB").label(aLabel).rowCount(1)
+                .totalRowCount(1).setColumns(charColumn("X")).build();
+        CachedDataTableColumn col = new CachedDataTableColumn(0, DataValueType.STRING);
+        col.addElement("v");
+        col.complete();
+        return new ColumnCachedDataTable(md, col);
+    }
+
+
+    /**
+     * G-208: a column whose label is blank is written {@code label=""} and re-imports as
+     * {@code ""}, not as the column name; the absent-label and label-equals-name arms keep writing
+     * nothing (the loader's default reproduces both).
+     */
+    @Test
+    void aBlankColumnLabelIsWrittenAsEmptyQuotesAndReimportsEmpty()
+    {
+        for (String blank : new String[]
+        {
+                "", "   "
+        })
+        {
+            DataTableColumnMeta cm = DataTableColumnMeta.builder().index(0).name("LBORRES")
+                    .label(blank).type(DataValueType.STRING).build();
+            String text = CdtWriter.toString(oneColumnTable("LB", cm, "v"));
+            assertEquals("col LBORRES type=Char label=\"\"", colLineOf(text, 0),
+                    "blank [" + blank + "]:\n" + text);
+            IDataTable back = CdtTableBuilder.build(CdtParser.parseFirst(text, "t"),
+                    java.net.URI.create("test:t"));
+            assertEquals("", back.getMetaData().getColumn(0).getLabel(), text);
+        }
+
+        // the controls: no label and a label equal to the name write no label token; a real
+        // label is written
+        String unset = CdtWriter.toString(oneColumnTable("LB", charColumn("LBORRES"), "v"));
+        assertEquals("col LBORRES type=Char", colLineOf(unset, 0), unset);
+        DataTableColumnMeta named = DataTableColumnMeta.builder().index(0).name("LBORRES")
+                .label("LBORRES").type(DataValueType.STRING).build();
+        String same = CdtWriter.toString(oneColumnTable("LB", named, "v"));
+        assertEquals("col LBORRES type=Char", colLineOf(same, 0), same);
+        DataTableColumnMeta real = DataTableColumnMeta.builder().index(0).name("LBORRES")
+                .label("Result").type(DataValueType.STRING).build();
+        String labelled = CdtWriter.toString(oneColumnTable("LB", real, "v"));
+        assertEquals("col LBORRES type=Char label=Result", colLineOf(labelled, 0), labelled);
+    }
+
+
+    /**
      * Exercises the whole generic dataset-attribute filter in one pass: {@code class} is emitted
      * once via its own dedicated path (not doubled through the generic loop), a plain lowercase key
      * is emitted, and {@code dataset_class} / a dotted (column-qualified) key / an uppercase
@@ -379,10 +490,9 @@ class CdtWriterSpecTest
 
 
     /**
-     * The positive case the other two {@code label} tests don't cover: a label that is both
-     * non-blank AND distinct from the name must actually be emitted. Together the three pin all
-     * three sub-conditions of the
-     * {@code aLabel != null && !aLabel.isBlank() && !aLabel.equals(aName)} guard.
+     * The positive case the other {@code label} tests don't cover: a label that is both non-blank
+     * AND distinct from the name must actually be emitted. Together with the absent, equals-name
+     * and blank (G-208) arms above they pin every arm of the header's label guard.
      */
     @Test
     void datasetLabelIsEmittedWhenPresentAndDistinctFromName()

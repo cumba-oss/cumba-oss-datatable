@@ -155,7 +155,10 @@ public final class CdtWriter
     {
         DataTableMeta meta = aTable.getMetaData();
         String name = firstNonBlank(aDatasetName, meta.getName(), "DATA");
-        String label = firstNonBlank(aDatasetLabel, meta.getLabel());
+        // G-208: a blank override means "no override" (CdtTableExporter passes nullIfBlank), but a
+        // blank METADATA label is kept, so the header can write it label="".
+        String label = aDatasetLabel != null && !aDatasetLabel.isBlank() ? aDatasetLabel
+                : meta.getLabel();
         String klass = firstNonBlank(aDatasetClass, asString(meta.getMetaData("class")));
 
         CdtKind[] kinds = columnKinds(aTable, meta);
@@ -174,10 +177,7 @@ public final class CdtWriter
         throws IOException
     {
         aOut.append("dataset ").append(safeIdent(aName));
-        if (aLabel != null && !aLabel.isBlank() && !aLabel.equals(aName))
-        {
-            aOut.append(" label=").append(quoteIfNeeded(aLabel));
-        }
+        appendLabel(aOut, aLabel, aName);
         if (aClass != null && !aClass.isBlank())
         {
             aOut.append(" class=").append(quoteIfNeeded(aClass));
@@ -223,6 +223,25 @@ public final class CdtWriter
     }
 
 
+    /**
+     * The {@code label=} attribute of a dataset or column header (G-208): an absent label and a
+     * label equal to the name write nothing (the loader's default — the name — reproduces both); a
+     * blank label writes {@code label=""} (left out, the loader would default it to the name, and a
+     * whitespace-only label reads back as {@code ""} anyway); any other label is written quoted as
+     * needed.
+     */
+    private static void appendLabel(Appendable aOut, @Nullable String aLabel,
+            @Nullable String aName)
+        throws IOException
+    {
+        if (aLabel == null || aLabel.equals(aName))
+        {
+            return;
+        }
+        aOut.append(" label=").append(aLabel.isBlank() ? "\"\"" : quoteIfNeeded(aLabel));
+    }
+
+
     private static void writeColumns(Appendable aOut, DataTableMeta aMeta, CdtKind[] aKinds)
         throws IOException
     {
@@ -238,11 +257,7 @@ public final class CdtWriter
                 aOut.append(" type=").append(kind.token());
             }
 
-            String label = c.getLabel();
-            if (label != null && !label.isBlank() && !label.equals(c.getName()))
-            {
-                aOut.append(" label=").append(quoteIfNeeded(label));
-            }
+            appendLabel(aOut, c.getLabel(), c.getName());
 
             int length = c.getLength();
             if (length > 0)

@@ -349,10 +349,11 @@ class CdtDocumentTest
     {
         assertEquals("col A type=Num",
                 CdtDocument.columnLine(CdtColumn.builder().name("A").type(CdtType.NUM).build()));
-        assertEquals("col A type=Num",
+        assertEquals("col A type=Num label=\"\"",
                 CdtDocument.columnLine(CdtColumn.builder().name("A").type(CdtType.NUM).label(" ")
                         .length(0).format("").codelist(" ").build()),
-                "a zero length means unset, a blank label / format / codelist is not written");
+                "a zero length means unset, a blank Num format / codelist is not written; a blank"
+                        + " label is the author's explicit \"no label\" (G-208), written label=\"\"");
         assertEquals("col A type=Num length=1",
                 CdtDocument.columnLine(
                         CdtColumn.builder().name("A").type(CdtType.NUM).length(1).build()),

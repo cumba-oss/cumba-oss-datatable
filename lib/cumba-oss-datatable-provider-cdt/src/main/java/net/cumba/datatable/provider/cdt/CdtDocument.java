@@ -249,9 +249,18 @@ public final class CdtDocument
         {
             sb.append(" type=").append(aColumn.getType().token());
         }
-        if (aColumn.getLabel() != null && !aColumn.getLabel().isBlank())
+        String label = aColumn.getLabel();
+        if (label != null && !label.isBlank())
         {
-            sb.append(" label=").append(quoteAttribute(aColumn.getLabel()));
+            sb.append(" label=").append(quoteAttribute(label));
+        }
+        else if (label != null)
+        {
+            // G-208 (DL14's shape): an explicit label="" is the author's "no label"; left out, the
+            // loader defaults the label to the column name and the rewrite would have changed what
+            // the author wrote. A whitespace-only label reads back as "" (the tokenizer strips a
+            // token's trailing whitespace), so "" is its faithful spelling too.
+            sb.append(" label=\"\"");
         }
         if (aColumn.getLength() != null && aColumn.getLength() > 0)
         {
