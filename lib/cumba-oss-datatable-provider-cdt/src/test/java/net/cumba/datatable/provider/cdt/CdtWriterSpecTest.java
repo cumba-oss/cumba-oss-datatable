@@ -209,6 +209,37 @@ class CdtWriterSpecTest
         assertEquals(".a", dataLineOf(CdtWriter.toString(oneCharColumnTable("T", "X", ".a"))));
     }
 
+
+    /**
+     * LOW-A (PLAN-corej-landing-engine-gaps fold 3): a CHAR cell holding ANY line break the parser
+     * splits on ({@code \R}: CR, LF, VT, FF, NEL, LS, PS) is refused, not only CR / LF — written
+     * raw, a single-column cell {@code "A\u2028B"} read back as TWO rows (silently) and a
+     * multi-column one as a parse error. The refusal names the code point. Red-first: no refusal
+     * for LS / NEL before the fold.
+     */
+    @Test
+    void aCellHoldingAnyLineBreakIsRefused()
+    {
+        for (String cell : new String[]
+        {
+                "A\u2028B", "A\u0085B", "A\u000BB", "A\fB", "A\nB", "A\r\nB"
+        })
+        {
+            IllegalStateException ex = assertThrows(IllegalStateException.class,
+                    () -> CdtWriter.toString(oneColumnTable("T", charColumn("X"), cell)),
+                    "[" + cell + "]");
+            String message = String
+                    .valueOf(ex.getCause() == null ? null : ex.getCause().getMessage());
+            assertTrue(message.contains("line break (U+")
+                    && message.contains(
+                            String.format(java.util.Locale.ROOT, "%04X", (int) cell.charAt(1)))
+                    && message.contains("column X"), message);
+        }
+        assertEquals("A B",
+                dataLineOf(CdtWriter.toString(oneColumnTable("T", charColumn("X"), "A B"))),
+                "a plain space is an ordinary cell");
+    }
+
     // ---- quoteIfNeeded (header attribute quoting) ------------------------------------------
 
 
@@ -346,7 +377,9 @@ class CdtWriterSpecTest
      * parser cannot read back (it splits the file on {@code \R}: CR, LF, VT, FF, NEL, LS, PS), so
      * it meets {@code quoteIfNeeded}'s refusal instead of being written {@code label=""}; a label
      * of plain spaces still writes {@code label=""}. Red-first: before fold 1 {@code "\n"} was
-     * written {@code label=""}; before fold 2 {@code "\u0085"} (NEL) still was.
+     * written {@code label=""}; before fold 2 {@code "\u2028"} / {@code "\f"} (blank to Java) still
+     * were, and {@code "\u0085"} (NEL — not blank to Java, not CR / LF) was written raw and
+     * unquoted after {@code label=}.
      */
     @Test
     void aLineBreakOnlyLabelIsRefusedNotWrittenEmpty()
@@ -371,8 +404,9 @@ class CdtWriterSpecTest
 
     /**
      * LOW-2 (fold 2): {@code quoteIfNeeded} refuses EVERY line break the parser splits on, not CR /
-     * LF only — {@code "A\u0085B"} used to be written quoted, a header the parser reads as two
-     * lines. Red-first: no refusal for NEL before the fold.
+     * LF only — {@code "A\u0085B"} used to be written raw and unquoted (NEL is no whitespace to
+     * Java), {@code "A\u2028B"} quoted; either way a header the parser reads as two lines.
+     * Red-first: no refusal for NEL before the fold.
      */
     @Test
     void aHeaderAttributeHoldingAnyLineBreakIsRefused()

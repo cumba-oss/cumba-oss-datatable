@@ -569,7 +569,9 @@ class CdtWriterTest
         IDataTable t = directTable(meta, List.of(List.of((Object) "line1\nline2")));
         IOException ex = assertThrows(IOException.class,
                 () -> CdtWriter.writeDataset(t, null, null, null, new StringBuilder()));
-        assertTrue(ex.getMessage().contains("control character"), ex.getMessage());
+        // engine-gaps fold 3 (LOW-A): the refusal names the code point of any line break the
+        // parser splits on, not "control character (CR or LF)"
+        assertTrue(ex.getMessage().contains("line break (U+000A)"), ex.getMessage());
     }
 
 

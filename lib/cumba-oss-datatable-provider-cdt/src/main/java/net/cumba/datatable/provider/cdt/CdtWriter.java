@@ -481,9 +481,11 @@ public final class CdtWriter
 
 
     /**
-     * CDT is a line-oriented format: row terminators are line breaks. A CHAR field that contains an
-     * embedded CR or LF cannot round-trip, so the writer rejects it rather than silently producing
-     * corrupt output.
+     * CDT is a line-oriented format: row terminators are line breaks, and the parser splits the
+     * file on {@code \R} (CR, LF, VT, FF, NEL, LS, PS — {@link CdtDocument#isLineBreak}). A CHAR
+     * field holding any of them cannot round-trip — a single-column cell would read back as two
+     * rows, silently — so the writer rejects it rather than producing corrupt output (fold 3 LOW-A
+     * of {@code PLAN-corej-landing-engine-gaps}: CR / LF only before).
      */
     private static String checkNoControlChars(String aValue, long aRowIdx, String aColName)
         throws IOException
@@ -491,11 +493,11 @@ public final class CdtWriter
         for (int i = 0; i < aValue.length(); i++)
         {
             char ch = aValue.charAt(i);
-            if (ch == '\r' || ch == '\n')
+            if (isLineBreak(ch))
             {
                 throw new IOException(
-                        "CDT export: row %d column %s contains unsupported control character (CR or LF). CDT format does not support multiline cells."
-                                .formatted(aRowIdx, aColName));
+                        "CDT export: row %d column %s contains a line break (U+%04X). CDT format does not support multiline cells."
+                                .formatted(aRowIdx, aColName, (int) ch));
             }
         }
         return aValue;
