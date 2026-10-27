@@ -137,7 +137,7 @@ public final class CdtWriter
         {
             // NOT unreachable: StringBuilder.append itself never throws, but writeDataset also
             // raises IOException from its own validation (checkNoControlChars, the date range
-            // checks, the header CR/LF check) independent of the Appendable. toString() has no
+            // checks, the header line-break check) independent of the Appendable. toString() has no
             // checked-exception outlet, so those deliberate export failures surface here as an
             // unchecked wrapper instead.
             throw new IllegalStateException(ex);
