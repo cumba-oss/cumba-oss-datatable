@@ -567,7 +567,10 @@ public final class DictionaryInstaller
                     "dictionary type, rewritten on that type's next install and otherwise",
                     "left untouched.", ""));
         }
-        Files.write(file, withSectionReplaced(lines, "## " + aType, section),
+        // LF on every platform: Files.write(lines) would end lines with CRLF on Windows and so
+        // rewrite every sibling section too
+        Files.writeString(file,
+                String.join("\n", withSectionReplaced(lines, "## " + aType, section)) + "\n",
                 StandardCharsets.UTF_8);
     }
 
