@@ -71,6 +71,8 @@ class DsjTableProviderScriptedChunkTest
 
         private final List<Integer> parallelismCalls = new ArrayList<>();
 
+        private final List<Long> minBytesCalls = new ArrayList<>();
+
         ScriptedParallelParser(DsjTable aTable, List<Batch> aBatches)
         {
             this.table = aTable;
@@ -83,6 +85,14 @@ class DsjTableProviderScriptedChunkTest
         {
             parallelismCalls.add(aParallelism);
             super.setParallelism(aParallelism);
+        }
+
+
+        @Override
+        public void setMinBytesForParallel(long aMinBytes)
+        {
+            minBytesCalls.add(aMinBytes);
+            super.setMinBytesForParallel(aMinBytes);
         }
 
 
@@ -191,6 +201,71 @@ class DsjTableProviderScriptedChunkTest
         assertEquals(2, result.getRowCount());
         assertEquals(List.of(3), parser.parallelismCalls,
                 "provider.setParallelism(3) must be forwarded to the parser exactly once");
+    }
+
+
+    @Test
+    void configuredMinBytesForParallelIsForwardedToTheParser(@TempDir Path tmp) throws IOException
+    {
+        ScriptedParallelParser parser = new ScriptedParallelParser(table(2, stringColumn(0, "A")),
+                List.of(new Batch(0, stringRows("r", 2))));
+        ScriptedProvider provider = new ScriptedProvider(parser);
+        provider.setMinBytesForParallel(12_345L);
+
+        assertEquals(2,
+                provider.provide(scriptUri(tmp), DsjProviderSupplier.FI_DSJ_NDJSON).getRowCount());
+        assertEquals(List.of(12_345L), parser.minBytesCalls,
+                "provider.setMinBytesForParallel must be forwarded to the parser exactly once");
+
+        // left unset, the parser keeps its own default: no call at all
+        ScriptedParallelParser untouched = new ScriptedParallelParser(
+                table(2, stringColumn(0, "A")), List.of(new Batch(0, stringRows("r", 2))));
+        new ScriptedProvider(untouched).provide(scriptUri(tmp), DsjProviderSupplier.FI_DSJ_NDJSON);
+        assertEquals(List.of(), untouched.minBytesCalls);
+    }
+
+    // ---- mergeChunkParsers / reconcileMergedLengths — the cross-chunk STRING length ----------
+
+
+    @Test
+    void mergedStringLengthsAreReconciledAcrossChunks(@TempDir Path tmp) throws IOException
+    {
+        // WIDE declares 5 but its longest value (40) arrives in the LAST chunk only, so only the
+        // cross-chunk maximum widens it; ROOMY declares 10 and holds at most 3, so it keeps 10
+        // (reconciliation widens, it never shrinks).
+        DsjTableColumn wide = DsjTableColumn.builder().index(0).itemOID("IT.WIDE").name("WIDE")
+                .label("WIDE").dataType("string").length(5).build();
+        DsjTableColumn roomy = DsjTableColumn.builder().index(1).itemOID("IT.ROOMY").name("ROOMY")
+                .label("ROOMY").dataType("string").length(10).build();
+        String longest = "X".repeat(40);
+        ScriptedParallelParser parser = new ScriptedParallelParser(table(4, wide, roomy),
+                List.of(new Batch(0, new Object[][]
+                {
+                        {
+                                "ab", "abc"
+                        },
+                        {
+                                "cd", "de"
+                        }
+                }), new Batch(1, new Object[][]
+                {
+                        {
+                                "ef", "f"
+                        },
+                        {
+                                longest, "gh"
+                        }
+                })));
+        ScriptedProvider provider = new ScriptedProvider(parser);
+
+        IDataTable result = provider.provide(scriptUri(tmp), DsjProviderSupplier.FI_DSJ_NDJSON);
+
+        assertEquals(4, result.getRowCount());
+        assertEquals(longest, result.getValue(3, 0));
+        assertEquals(40, result.getMetaData().getColumn(0).getLength(),
+                "the merged STRING length widens to the cross-chunk maximum");
+        assertEquals(10, result.getMetaData().getColumn(1).getLength(),
+                "a declared length above every value is kept");
     }
 
     // ---- provide:357 — the delivery-vs-assembly row check ----------------------------------
