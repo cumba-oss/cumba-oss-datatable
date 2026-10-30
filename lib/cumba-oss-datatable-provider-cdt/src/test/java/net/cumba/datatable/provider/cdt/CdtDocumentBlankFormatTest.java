@@ -81,4 +81,20 @@ class CdtDocumentBlankFormatTest
         assertNull(CdtParser.parseNamed("dataset X\ncol A type=Num\n---\n1\n---\n", "doc", "X")
                 .getColumns().get(0).getFormat());
     }
+
+
+    /**
+     * A column without a type derives no default format, so its blank format is nothing to say
+     * either: no token. A typed Date column with the same blank format is the DL14 case and keeps
+     * its {@code format=""}.
+     */
+    @Test
+    void aTypelessColumnsBlankFormatIsNotWrittenBack()
+    {
+        assertEquals("col C",
+                CdtDocument.columnLine(CdtColumn.builder().name("C").format("").build()),
+                "a column without a type derives no default; its blank format stays out");
+        assertEquals("col C type=Date format=\"\"", CdtDocument
+                .columnLine(CdtColumn.builder().name("C").type(CdtType.DATE).format("").build()));
+    }
 }
