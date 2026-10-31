@@ -113,6 +113,24 @@ class SasTextDecodingTest
     }
 
 
+    /**
+     * x-JISAutoDetect decodes the 0x00-0x7F bytes one by one as ASCII, but an all-ASCII value can
+     * be ISO-2022-JP text (ESC $ B ... ESC ( B): it must take the strict path, never the fast one.
+     */
+    @Test
+    void anAutoDetectingCharsetNeverTakesTheFastPath()
+    {
+        Charset auto = Charset.forName("x-JISAutoDetect");
+        byte[] iso2022 =
+        {
+                0x1B, '$', 'B', '0', '!', 0x1B, '(', 'B'
+        };
+
+        assertFalse(SasTextDecoding.isAsciiCompatible(auto));
+        assertEquals("\u4E9C", decode(iso2022, auto));
+    }
+
+
     @Test
     void aSequenceCutOffAtTheEndSaysSoAndOneInTheMiddleDoesNot()
     {

@@ -32,7 +32,7 @@ public final class SasTextDecoding
 
     /**
      * Tells whether {@code aCharset} decodes every byte 0x00-0x7F as the ASCII character of that
-     * code, so an all-ASCII value may take the fast path.
+     * code, so an all-ASCII value may take the fast path. An auto-detecting charset never does.
      *
      * @param aCharset
      *            the charset
@@ -40,6 +40,13 @@ public final class SasTextDecoding
      */
     public static boolean isAsciiCompatible(Charset aCharset)
     {
+        if (aCharset.newDecoder().isAutoDetecting())
+        {
+            // An auto-detecting charset (x-JISAutoDetect) picks its real charset from the bytes:
+            // ASCII escape sequences (ESC $ B) switch it to ISO-2022, so an all-ASCII value is
+            // not necessarily ASCII text -- the fast path would return the raw escape text.
+            return false;
+        }
         byte[] ascii = new byte[0x80];
         for (int i = 0; i < ascii.length; i++)
         {
