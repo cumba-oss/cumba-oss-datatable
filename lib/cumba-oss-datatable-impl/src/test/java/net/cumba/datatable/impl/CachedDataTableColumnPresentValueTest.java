@@ -157,8 +157,8 @@ class CachedDataTableColumnPresentValueTest
     /**
      * The whole grid: every declared type crossed with every buffer class it can sit on. This
      * repository's factory picks the buffer by declared type alone (STRING and OTHER:
-     * DataBufferObject, LONG: DataBufferLong, DOUBLE: DataBufferDouble, BOOLEAN: DataBufferInt) and
-     * complete() never swaps it, so the other pairings are injected.
+     * DataBufferObject, LONG: DataBufferLong, DOUBLE: DataBufferDouble, BOOLEAN: DataBufferObject)
+     * and complete() never swaps it, so the other pairings are injected.
      */
     private static List<Case> grid()
     {
@@ -392,7 +392,9 @@ class CachedDataTableColumnPresentValueTest
                 "grid misses buffer classes: " + minus(expected, obs.buffersSeen));
 
         // The classes the production path CAN build must be reached through it, not injected
-        // (every injected case is labelled "<TYPE> on <buffer>").
+        // (every injected case is labelled "<TYPE> on <buffer>"). DataBufferInt is no longer one
+        // of them: BOOLEAN is backed by DataBufferObject (FL-b W1 A6-5), so it is reached by
+        // injection only.
         Set<Class<?>> built = new HashSet<>();
         for (Case c : grid())
         {
@@ -401,8 +403,8 @@ class CachedDataTableColumnPresentValueTest
                 built.add(c.column().getDataBuffer().getClass());
             }
         }
-        assertEquals(Set.of(DataBufferObject.class, DataBufferLong.class, DataBufferDouble.class,
-                DataBufferInt.class), built);
+        assertEquals(Set.of(DataBufferObject.class, DataBufferLong.class, DataBufferDouble.class),
+                built);
     }
 
 

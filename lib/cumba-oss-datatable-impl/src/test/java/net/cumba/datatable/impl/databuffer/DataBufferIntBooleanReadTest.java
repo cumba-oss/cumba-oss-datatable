@@ -14,7 +14,8 @@ import org.junit.jupiter.api.Test;
  * The BOOLEAN read of a {@link DataBufferInt}. Kept apart from {@code DataBufferIntTest}, which is
  * byte-identical in {@code cumba-datatable} and {@code cumba-oss-datatable}: the BOOLEAN arm is
  * this repository's {@code AbstractNumericDataBuffer.createDataValue}, which the internal twin does
- * not have (there a BOOLEAN column is never backed by a {@code DataBufferInt}).
+ * not have. The factory no longer backs a BOOLEAN column by a {@code DataBufferInt} (in either
+ * twin), so the arm is reached only by a directly built buffer, as here.
  */
 class DataBufferIntBooleanReadTest
 {

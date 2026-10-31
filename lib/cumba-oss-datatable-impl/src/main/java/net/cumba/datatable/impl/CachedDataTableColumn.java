@@ -481,13 +481,13 @@ public class CachedDataTableColumn extends AbstractDataTableColumn
      * <p>
      * ⚠ <b>The {@code isMissing} arm trusts the numeric buffers only.</b> It is sound for the
      * buffers {@code DefaultDataBufferFactory} creates for those types: {@code DataBufferLong}
-     * (LONG) and {@code DataBufferInt} (BOOLEAN) refuse a NaN at write ({@code canStore}), so no
-     * boxed NaN can reach them, and {@code DataBufferDouble.isMissing} is {@code Double.isNaN}. A
-     * {@code DataBufferObject} behind one of these types (a custom factory) inherits
-     * {@code IDataBuffer.isMissing}'s default, which calls a boxed NaN present while
-     * {@code getDataValue} decodes it to a missing value, so it takes the general path (DL2, PACK J
-     * 2026-10-25; before, the arm asked every buffer). A new {@code IDataBufferNumeric} must keep
-     * its {@code isMissing} blankness-correct.
+     * (LONG) refuses a NaN at write ({@code canStore}), so no boxed NaN can reach it, and
+     * {@code DataBufferDouble.isMissing} is {@code Double.isNaN}; a BOOLEAN column is backed by a
+     * {@code DataBufferObject} and takes the general path. A {@code DataBufferObject} behind one of
+     * these types (a custom factory) inherits {@code IDataBuffer.isMissing}'s default, which calls
+     * a boxed NaN present while {@code getDataValue} decodes it to a missing value, so it takes the
+     * general path (DL2, PACK J 2026-10-25; before, the arm asked every buffer). A new
+     * {@code IDataBufferNumeric} must keep its {@code isMissing} blankness-correct.
      * </p>
      */
     @Override

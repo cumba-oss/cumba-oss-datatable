@@ -28,7 +28,8 @@ class DefaultDataBufferFactoryTest
     @Test
     void testCreateColumnBufferBoolean()
     {
-        assertTrue(FACTORY.createColumnBuffer(DataValueType.BOOLEAN) instanceof DataBufferInt);
+        // FL-b W1 A6-5: an any-object buffer that answers the Boolean it was given, as internal
+        assertTrue(FACTORY.createColumnBuffer(DataValueType.BOOLEAN) instanceof DataBufferObject);
     }
 
 

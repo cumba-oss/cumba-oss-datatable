@@ -175,8 +175,8 @@ class KeyCellReaderPrimitiveTest
     /**
      * Every declared type crossed with every buffer class it can sit on, with awkward rows. This
      * twin's factory picks the buffer by declared type alone (STRING and OTHER: DataBufferObject,
-     * LONG: DataBufferLong, DOUBLE: DataBufferDouble, BOOLEAN: DataBufferInt) and never compresses,
-     * so the other pairings are injected.
+     * LONG: DataBufferLong, DOUBLE: DataBufferDouble, BOOLEAN: DataBufferObject) and never
+     * compresses, so the other pairings are injected.
      */
     private static List<Case> grid()
     {

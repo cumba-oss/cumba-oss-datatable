@@ -44,9 +44,9 @@ Concrete implementations on top of the `cumba-oss-datatable` contract:
   - `DataBufferDouble` for `DOUBLE` value columns (NaN = missing)
   - `DataBufferLong` for `LONG` value columns (`Long.MIN_VALUE` =
     missing)
-  - `DataBufferInt` for `BOOLEAN` value columns and small indexes
-    (`Integer.MIN_VALUE` = missing)
-  - `DataBufferObject` for `STRING` / `OTHER`
+  - `DataBufferInt` for small indexes (range-backed;
+    `Integer.MIN_VALUE` = missing)
+  - `DataBufferObject` for `STRING` / `OTHER` / `BOOLEAN`
   - `IDataBufferNumeric createForRange(long min, long max)` picks int
     vs long backing.
 - **Per-module JaCoCo override**: `jacoco.line.coverage` is `0.70` (vs

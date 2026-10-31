@@ -170,7 +170,7 @@ class DsjTableProviderNumericAndMalformedValueTest
         IDataTable table = new DsjTableProvider().provide(uri, DsjProviderSupplier.FI_DSJ_JSON);
 
         assertEquals(5, table.getRowCount());
-        assertEquals(1L, table.getValue(0, 0));
+        assertEquals(true, table.getValue(0, 0));
         // 1e400 overflows to Infinity: a present value that cannot be represented.
         assertEquals(MissingValue.MIS_ERROR, table.getValue(1, 0));
         // A nested array is outside the spec's row types: the defensive fallback.
@@ -223,6 +223,8 @@ class DsjTableProviderNumericAndMalformedValueTest
             assertEquals(MissingValue.MIS_ERROR, table.getValue(row, 0), "row " + row);
         }
         assertEquals(true, table.getDataValue(5, 0).getValue());
+        // the native value is the Boolean itself (FL-b W1 A6-5: the OSS twin answered Long 1)
+        assertEquals(true, table.getValue(5, 0));
         assertEquals(MissingValue.MIS, table.getValue(6, 0));
     }
 

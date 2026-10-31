@@ -858,15 +858,8 @@ class CdtWriterSpecTest
     @Test
     void nonNumericNonStringColumnTypeClassifiesAsChar()
     {
-        // ⛔ ADAPTED for this repository: the internal twin uses DataValueType.BOOLEAN here.
-        // It cannot be used downstream, and the reason is the buffer design rather than this
-        // writer -- DefaultDataBufferFactory maps BOOLEAN to DataBufferInt (int[], MIN_VALUE
-        // missing), which rejects a non-numeric cell outright ("Invalid value: Y"), whereas the
-        // internal factor-backed buffer accepts it. OTHER is equally non-numeric and
-        // non-STRING, maps to DataBufferObject, and exercises exactly the classification arm
-        // this test is about, so the claim under test is unchanged.
         DataTableColumnMeta cm = DataTableColumnMeta.builder().index(0).name("FLAG")
-                .type(DataValueType.OTHER).build();
+                .type(DataValueType.BOOLEAN).build();
         IDataTable t = oneColumnTable("T", cm, "Y");
         String text = CdtWriter.toString(t);
         assertTrue(colLineOf(text, 0).contains("type=Char"), colLineOf(text, 0));

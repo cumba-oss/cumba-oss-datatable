@@ -9,9 +9,11 @@ import net.cumba.datatable.values.DataValueType;
  * <li>{@link DataValueType#DOUBLE} → {@link DataBufferDouble} (double[], NaN missing)</li>
  * <li>{@link DataValueType#LONG} → {@link DataBufferLong} (long[], MIN_VALUE sentinel plus a lazy
  * per-row code table)</li>
- * <li>{@link DataValueType#BOOLEAN} → {@link DataBufferInt} (int[], MIN_VALUE sentinel plus a lazy
- * per-row code table)</li>
- * <li>everything else → {@link DataBufferObject} (Object[], null missing)</li>
+ * <li>everything else → {@link DataBufferObject} (Object[], null missing) —
+ * {@link DataValueType#BOOLEAN} included: it stores the {@code Boolean} it is given (and the
+ * {@code MissingValue} of a missing cell), so {@code getValue} answers the {@code Boolean} and
+ * {@code hashCodeAt} its hash, as the internal twin's factor buffer does (FL-b W1 A6-5; a
+ * {@code DataBufferInt} answered {@code Long} 1 / 0)</li>
  * </ul>
  * Range-backed buffers ({@link #createForRange(long, long)}) pick int- vs long-backed storage from
  * the value range.
@@ -37,7 +39,6 @@ public final class DefaultDataBufferFactory implements DataBufferFactory
         {
         case DOUBLE -> new DataBufferDouble();
         case LONG -> new DataBufferLong();
-        case BOOLEAN -> new DataBufferInt();
         default -> new DataBufferObject();
         };
     }
