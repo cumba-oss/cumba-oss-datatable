@@ -78,11 +78,12 @@ class XptNumberArmNaNTest
         Class<?> parserCls = Class.forName(
                 "net.cumba.datatable.provider.sas.xpt.XptTableProvider$XptTableDataParser");
         Constructor<?> ctor = parserCls.getDeclaredConstructor(IDataTableProvider.class,
-                DataTableMeta.class);
+                DataTableMeta.class, String.class, String.class, String.class);
         ctor.setAccessible(true);
-        Object parser = ctor.newInstance(new XptTableProvider(), tableMeta);
+        Object parser = ctor.newInstance(new XptTableProvider(), tableMeta, "test.xpt",
+                "the \"Charset\" option", XptTableProvider.REMEDY_FILE);
 
-        XptObservation obs = new XptObservation(Collections.emptyList(), new byte[0])
+        XptObservation obs = new XptObservation(Collections.emptyList(), new byte[0], 1)
         {
 
             @Override

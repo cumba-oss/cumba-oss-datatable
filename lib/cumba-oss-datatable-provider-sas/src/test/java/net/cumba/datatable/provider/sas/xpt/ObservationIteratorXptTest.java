@@ -449,4 +449,34 @@ class ObservationIteratorXptTest
 
         return ds;
     }
+
+
+    /** The iterator numbers the observations it delivers 1..n, in order (D3, XU-P2). */
+    @Test
+    void theObservationsCarryTheirOneBasedRows(
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path aTmp)
+        throws IOException
+    {
+        List<byte[]> rows = new ArrayList<>();
+        for (int i = 1; i <= 3; i++)
+        {
+            rows.add(("v" + i + "      ").getBytes(StandardCharsets.US_ASCII));
+        }
+        File file = aTmp.resolve("rows.xpt").toFile();
+        java.nio.file.Files.write(file.toPath(),
+                XptCharsetReachesTheDecoderTest.xptBytes(8, "", rows));
+        LibraryXpt library = new net.cumba.sasutils.xpt.ParserXpt().parseLibrary(file, true,
+                StandardCharsets.UTF_8);
+        try (InputStream in = java.nio.file.Files.newInputStream(file.toPath()))
+        {
+            ObservationIteratorXpt it = new ObservationIteratorXpt(library.getDatasets().get(0),
+                    StandardCharsets.UTF_8, in);
+            List<Long> seen = new ArrayList<>();
+            while (it.hasNext())
+            {
+                seen.add(it.next().getRow());
+            }
+            assertEquals(List.of(1L, 2L, 3L), seen);
+        }
+    }
 }

@@ -30,7 +30,6 @@ import net.cumba.datatable.IDataTable;
 import net.cumba.datatable.io.FileInfo;
 import net.cumba.datatable.io.Property;
 import net.cumba.datatable.provider.sas.xpt.library.XptLibraryMember;
-import net.cumba.datatable.testkit.LoggerCapture;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -53,8 +52,6 @@ class XptTableProviderPathsTest
 
     /** Disambiguates provide(URI, FileInfo) from provide(URI, File) for a null argument. */
     private static final FileInfo NO_FILE_INFO = null;
-
-    private static final String LOGGER_NAME = XptTableProvider.class.getName();
 
     private static final String SINGLE = "testdata/xpt/01_plain/adsl.xpt";
 
@@ -311,37 +308,30 @@ class XptTableProviderPathsTest
 
 
     @Test
-    void anIllegalCharsetNameFallsBackAndSaysSo()
+    void anIllegalCharsetNameFailsTheLoadNamingIt()
     {
         // isSupported() itself throws IllegalCharsetNameException for a malformed name, so this is
         // a different path from "legal name, no such charset" — and it is reachable from the UI,
-        // where the charset property is free text.
-        try (LoggerCapture log = LoggerCapture.attach(LOGGER_NAME))
-        {
-            Map<Property, String> props = Map.of(XptTableProvider.PROP_CHARSET, "not a name!");
-            assertEquals(ObservationIteratorXpt.DEFAULT_CHARSET,
-                    XptTableProvider.resolveCharset(props));
-            assertTrue(log.containsMessageContaining("is not a legal charset name"),
-                    "the rejected name must reach the log, or round-trip mojibake is undiagnosable:"
-                            + " " + log.messages());
-        }
+        // where the charset property is free text. XU-Q2: it fails, naming the name (it used to
+        // fall back to UTF-8 with a WARNING).
+        Map<Property, String> props = Map.of(XptTableProvider.PROP_CHARSET, "not a name!");
+        IOException e = assertThrows(IOException.class,
+                () -> XptTableProvider.resolveCharset(props));
+        assertTrue(e.getMessage().contains("'not a name!'")
+                && e.getMessage().contains("not a legal charset name"), e.getMessage());
     }
 
 
     @Test
-    void anUnsupportedCharsetNameFallsBackAndSaysSo()
+    void anUnsupportedCharsetNameFailsTheLoadNamingIt()
     {
-        try (LoggerCapture log = LoggerCapture.attach(LOGGER_NAME))
-        {
-            Map<Property, String> props = Map.of(XptTableProvider.PROP_CHARSET,
-                    "NoSuchCharsetX-99");
-            assertEquals(ObservationIteratorXpt.DEFAULT_CHARSET,
-                    XptTableProvider.resolveCharset(props));
-            assertTrue(log.containsMessageContaining("is not supported by the JVM"),
-                    log.messages().toString());
-            assertFalse(log.containsMessageContaining("is not a legal charset name"),
-                    "a legal-but-unknown name must not be reported as malformed");
-        }
+        Map<Property, String> props = Map.of(XptTableProvider.PROP_CHARSET, "NoSuchCharsetX-99");
+        IOException e = assertThrows(IOException.class,
+                () -> XptTableProvider.resolveCharset(props));
+        assertTrue(e.getMessage().contains("'NoSuchCharsetX-99'")
+                && e.getMessage().contains("does not support"), e.getMessage());
+        assertFalse(e.getMessage().contains("not a legal charset name"),
+                "a legal-but-unknown name must not be reported as malformed");
     }
 
     // ==================== a truncated file fails loudly ====================
@@ -417,7 +407,8 @@ class XptTableProviderPathsTest
     {
             "<none>|UTF-8|DEFAULT", //
             "UTF-8|UTF-8|DEFAULT", //
-            "no-such-charset|UTF-8|DEFAULT", //
+            // an unsupported name no longer falls back to UTF-8 (XU-Q2): it fails, pinned by
+            // anUnsupportedCharsetNameFailsTheLoadNamingIt
             "ISO-8859-1|ISO-8859-1|CONFIGURED"
     })
     void theEncodingPairNamesTheCharsetTheLoadAndTheMetadataReadDecodedWith(String aRequested,

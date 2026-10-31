@@ -5,6 +5,7 @@ import java.lang.System.Logger.Level;
 import java.nio.ByteOrder;
 import java.nio.charset.Charset;
 import lombok.Getter;
+import net.cumba.datatable.provider.sas.SasTextDecoding;
 import net.cumba.datatable.values.MissingValue;
 import net.cumba.sasutils.VariableType;
 import net.cumba.sasutils.bdat.VariableBdat;
@@ -41,6 +42,9 @@ public class BdatVarParser
 
     private final Charset charset;
 
+    /** {@link SasTextDecoding#isAsciiCompatible(Charset)} of {@link #charset}, computed once. */
+    private final boolean asciiCompatible;
+
     private final ByteOrder byteOrder;
 
     /**
@@ -60,6 +64,8 @@ public class BdatVarParser
         length = aVar.getLength();
         offset = aVar.getOffset().intValue();
         charset = aCharset;
+        asciiCompatible = type == VariableType.CHARACTER
+                && SasTextDecoding.isAsciiCompatible(aCharset);
         byteOrder = aByteOrder;
     }
 
@@ -214,15 +220,19 @@ public class BdatVarParser
 
 
     /**
-     * Parse a character value from the observation buffer.
+     * Parse a character value from the observation buffer, decoding it strictly with the parser's
+     * charset ({@link SasTextDecoding}).
      *
      * @param aBuffer
      *            the observation byte buffer.
      * @return the decoded string value.
+     * @throws SasTextDecoding.UndecodableTextException
+     *             if the charset cannot decode the value's bytes; the provider adds the column and
+     *             the row
      */
     public String parseString(byte[] aBuffer)
     {
-        return new String(aBuffer, offset, length, charset);
+        return SasTextDecoding.decode(aBuffer, offset, length, charset, asciiCompatible);
     }
 
 }

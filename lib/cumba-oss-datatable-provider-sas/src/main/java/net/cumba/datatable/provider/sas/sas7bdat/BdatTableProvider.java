@@ -8,6 +8,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
 import java.lang.foreign.Arena;
@@ -43,10 +44,15 @@ import net.cumba.datatable.impl.provider.AbstractDataTableProvider;
 import net.cumba.datatable.impl.provider.AbstractTableDataParser;
 import net.cumba.datatable.impl.provider.DataTableMetaSupport;
 import net.cumba.datatable.io.FileInfo;
+import net.cumba.datatable.io.Property;
+import net.cumba.datatable.library.ILibraryMember;
 import net.cumba.datatable.provider.sas.SasFormatSpelling;
+import net.cumba.datatable.provider.sas.SasTextDecoding;
+import net.cumba.datatable.provider.sas.SasTextDecoding.UndecodableTextException;
 import net.cumba.datatable.values.DataValueType;
 import net.cumba.datatable.values.MissingValue;
 import net.cumba.sasutils.PositionAwareInputStream;
+import net.cumba.sasutils.TextDecodingException;
 import net.cumba.sasutils.VariableType;
 import net.cumba.sasutils.bdat.DatasetBdat;
 import net.cumba.sasutils.bdat.FormatAndLabelSubHeader;
@@ -224,6 +230,54 @@ public class BdatTableProvider extends AbstractDataTableProvider
         setDescription("Provides SAS sas7bdat files as data tables (sas-utils reader).");
     }
 
+    /**
+     * The value of {@link #PROP_CHARSET} that keeps the encoding the file declares (its default; a
+     * blank value means the same).
+     */
+    public static final String DECLARED_CHARSET = "(declared by the file)";
+
+    /**
+     * Charset override for the character values and the metadata text (names, labels, formats, the
+     * dataset label) of a SAS7BDAT file (owner ruling XU-Q3). The file declares its encoding; this
+     * property's default keeps it.
+     */
+    public static final Property PROP_CHARSET = Property.forOneOfOrCustom(//
+            "Charset", //
+            "Character set used to decode string variables and labels in the SAS7BDAT file."
+                    + " SAS7BDAT records its encoding; this overrides it. A value the charset"
+                    + " cannot decode fails the load and names the variable and row. A single-byte"
+                    + " charset (ISO-8859-1, windows-1252, ...) decodes every byte, so a wrong"
+                    + " choice there shows as wrong characters, not as an error. The list is a set"
+                    + " of common suggestions; any JVM-supported charset name may be entered.", //
+            DECLARED_CHARSET, //
+            DECLARED_CHARSET, //
+            StandardCharsets.UTF_8.name(), //
+            "US-ASCII", //
+            "ISO-8859-1", //
+            "windows-1252", //
+            "windows-1250", //
+            "windows-1251", //
+            "Shift_JIS", //
+            "GB2312", //
+            "Big5", //
+            "EUC-JP", //
+            "EUC-KR");
+
+    private static final List<Property> FILE_PROPERTIES = List.of(PROP_CHARSET);
+
+    /** The remedy when the user chose the charset (XU-P4). */
+    static final String REMEDY_OVERRIDE = "Choose the file's charset in the \"Charset\" option"
+            + " (Open With Properties...).";
+
+    /** The remedy when the charset is the file's own (XU-P4). */
+    static final String REMEDY_DECLARED = "Choose a Charset to override the declared encoding"
+            + " (Open With Properties...).";
+
+    /**
+     * The charset the user chose to override the declared encoding with ({@link #PROP_CHARSET}), or
+     * {@code null} to use the declared one; set by the overloads that take properties.
+     */
+    private @Nullable Charset charsetOverride;
 
     /**
      * Adds an encoding-id → charset-name entry to the given map, failing fast with an
@@ -298,33 +352,25 @@ public class BdatTableProvider extends AbstractDataTableProvider
 
 
     /**
-     * Resolve the BDAT-header encoding byte to a {@link Charset}. F-D21:
+     * Resolve the BDAT-header encoding byte to a {@link Charset}:
      * <ul>
-     * <li>known byte + JVM-supported → that charset</li>
-     * <li>known byte but unsupported by the JVM → WARN naming both, fall back to ISO-8859-1</li>
-     * <li>unmapped byte → ERROR naming the raw byte, fall back to ISO-8859-1</li>
+     * <li>known byte + JVM-supported → that charset, decoded strictly (XU-Q3)</li>
+     * <li>unmapped byte, or a known one the JVM cannot supply → US-ASCII, decoded strictly: an
+     * all-ASCII file reads as before, the first byte of 0x80 or above fails naming the encoding
+     * byte (owner ruling XU-Q9 Ⓑ, 2026-10-31: <em>"SAS7BDAT has an encoding set, if the files does
+     * not match this encoding, loading should fail."</em>) — never a guessed charset</li>
      * </ul>
-     * The user can then diagnose round-trip mojibake by inspecting the log.
      */
     static Charset resolveCharset(int aEncodingByte)
     {
         String encodingName = getEncodingName(aEncodingByte);
-        if (encodingName == null)
+        if (encodingName == null || !Charset.isSupported(encodingName))
         {
-            LOGGER.log(Level.ERROR,
-                    "BDAT encoding byte 0x{0} is not in the SAS encoding table; "
-                            + "falling back to ISO-8859-1. Character columns may not "
-                            + "decode correctly.",
-                    Integer.toHexString(aEncodingByte));
-            return StandardCharsets.ISO_8859_1;
-        }
-        if (!Charset.isSupported(encodingName))
-        {
-            LOGGER.log(Level.WARNING,
-                    "BDAT encoding {0} (id=0x{1}) not supported by the JVM; falling back to"
-                            + " ISO-8859-1. Character columns may not decode correctly.",
-                    encodingName, Integer.toHexString(aEncodingByte));
-            return StandardCharsets.ISO_8859_1;
+            LOGGER.log(Level.DEBUG,
+                    "BDAT encoding byte 0x{0} ({1}) names no charset this runtime supports;"
+                            + " reading the text as strict US-ASCII.",
+                    Integer.toHexString(aEncodingByte), encodingName);
+            return StandardCharsets.US_ASCII;
         }
         return Charset.forName(encodingName);
     }
@@ -333,7 +379,7 @@ public class BdatTableProvider extends AbstractDataTableProvider
     /**
      * The {@code EncodingSource} of the charset {@link #resolveCharset(int)} answers for a header
      * byte (E5, PLAN-provider-encoding-metadata): {@code DECLARED} when the byte maps to a charset
-     * the JVM supports, else {@code DEFAULT} — the ISO-8859-1 fallback was never declared.
+     * the JVM supports, else {@code DEFAULT} — the strict US-ASCII reading was never declared.
      */
     static String resolveEncodingSource(int aEncodingByte)
     {
@@ -345,13 +391,191 @@ public class BdatTableProvider extends AbstractDataTableProvider
 
 
     /**
+     * The charset override a property map asks for: {@code null} for an absent or blank value or
+     * {@link #DECLARED_CHARSET}; else a charset the JVM supports (owner ruling XU-Q2: the user's
+     * choice is never silently replaced).
+     *
+     * @throws IOException
+     *             if the value is not a legal charset name or the JVM does not support it; the
+     *             message names the value and the "Charset" option
+     */
+    static @Nullable Charset resolveOverride(@Nullable Map<Property, String> aProperties)
+        throws IOException
+    {
+        String requested = aProperties == null ? null : aProperties.get(PROP_CHARSET);
+        if (requested == null || requested.isBlank() || DECLARED_CHARSET.equals(requested.trim()))
+        {
+            return null;
+        }
+        String name = requested.trim();
+        boolean supported;
+        try
+        {
+            supported = Charset.isSupported(name);
+        }
+        catch (IllegalArgumentException ex)
+        {
+            throw new IOException("The \"Charset\" option names '" + name
+                    + "', which is not a legal charset name.", ex);
+        }
+        if (!supported)
+        {
+            throw new IOException("The \"Charset\" option names '" + name
+                    + "', which this Java runtime does not support.");
+        }
+        return Charset.forName(name);
+    }
+
+
+    /**
+     * The charset the file is read with: the override, else the declared one
+     * ({@link #resolveCharset(int)}). It is also set on the dataset for its metadata text, so
+     * names, labels and values decode alike; the parse decoded none (F6).
+     */
+    private Charset applyCharset(DatasetBdat aDataSet)
+    {
+        Charset override = charsetOverride;
+        Charset charset = override != null ? override
+                : resolveCharset(aDataSet.getHeader2().encoding & 0xFF);
+        aDataSet.setTextCharset(charset);
+        return charset;
+    }
+
+
+    /** {@code EncodingSource}: {@code DECLARED} when the effective charset is the declared one. */
+    private String encodingSource(DatasetBdat aDataSet, Charset aCharset)
+    {
+        int encoding = aDataSet.getHeader2().encoding & 0xFF;
+        String declaredSource = resolveEncodingSource(encoding);
+        if (charsetOverride == null)
+        {
+            return declaredSource;
+        }
+        boolean declared = DataTableMetaSupport.ENCODING_SOURCE_DECLARED.equals(declaredSource)
+                && resolveCharset(encoding).equals(aCharset);
+        return declared ? DataTableMetaSupport.ENCODING_SOURCE_DECLARED
+                : DataTableMetaSupport.ENCODING_SOURCE_CONFIGURED;
+    }
+
+
+    /** Where the charset came from, for an undecodable text's message (XU-P4, XU-Q9). */
+    private String charsetOrigin(DatasetBdat aDataSet)
+    {
+        if (charsetOverride != null)
+        {
+            return "the \"Charset\" option";
+        }
+        int encoding = aDataSet.getHeader2().encoding & 0xFF;
+        if (DataTableMetaSupport.ENCODING_SOURCE_DECLARED.equals(resolveEncodingSource(encoding)))
+        {
+            return "the file's declared encoding";
+        }
+        return "the file's encoding byte 0x" + String.format(Locale.ROOT, "%02X", encoding)
+                + " names no supported charset, so the text is read as US-ASCII";
+    }
+
+
+    private String remedy()
+    {
+        return charsetOverride != null ? REMEDY_OVERRIDE : REMEDY_DECLARED;
+    }
+
+
+    /** The file name of a URI, for messages. */
+    static String sourceLabel(URI aUri)
+    {
+        String path = aUri.getPath();
+        return CDT.isBlankOrNull(path) ? aUri.toString()
+                : path.substring(path.lastIndexOf('/') + 1);
+    }
+
+
+    /**
+     * The failure of a load whose metadata text does not decode: the column (its number when the
+     * name is the text that fails), the field, the charset, where it came from and the remedy.
+     */
+    private IOException metadataFailure(URI aUri, DatasetBdat aDataSet, @Nullable String aColumn,
+            String aField, UncheckedIOException aFailure)
+    {
+        if (aFailure.getCause() instanceof TextDecodingException tde)
+        {
+            return new IOException(
+                    SasTextDecoding.message(sourceLabel(aUri), aColumn, aField, 0,
+                            new UndecodableTextException(tde), charsetOrigin(aDataSet), remedy()),
+                    tde);
+        }
+        IOException cause = aFailure.getCause();
+        return cause != null ? cause : new IOException(aFailure.getMessage(), aFailure);
+    }
+
+
+    @Override
+    public List<Property> getProviderProperties(URI aUri, @Nullable FileInfo aFileInfo)
+    {
+        return FILE_PROPERTIES;
+    }
+
+
+    @Override
+    public List<Property> getProviderProperties(ILibraryMember aMember,
+            @Nullable FileInfo aFileInfo)
+    {
+        return FILE_PROPERTIES;
+    }
+
+
+    @Override
+    public IDataTable provide(URI aUri, @Nullable FileInfo aFileInfo,
+            Map<Property, String> aProperties)
+        throws IOException
+    {
+        charsetOverride = resolveOverride(aProperties);
+        return provide(aUri, aFileInfo);
+    }
+
+
+    @Override
+    public DataTableMeta provideMetaData(URI aUri, @Nullable FileInfo aFileInfo,
+            Map<Property, String> aProperties)
+        throws IOException
+    {
+        charsetOverride = resolveOverride(aProperties);
+        return provideMetaData(aUri, aFileInfo);
+    }
+
+
+    /**
+     * A member of a folder library ("Open With Properties..." on a library entry): the interface
+     * default would drop the properties, so the Charset would be ignored.
+     */
+    @Override
+    public @Nullable IDataTable provide(ILibraryMember aMember, @Nullable FileInfo aFileInfo,
+            Map<Property, String> aProperties)
+        throws IOException
+    {
+        charsetOverride = resolveOverride(aProperties);
+        return provide(aMember, aFileInfo);
+    }
+
+
+    /** The metadata-only read of a library member, adopting the Charset as a load would. */
+    @Override
+    public DataTableMeta provideMetaData(ILibraryMember aMember, @Nullable FileInfo aFileInfo,
+            Map<Property, String> aProperties)
+        throws IOException
+    {
+        charsetOverride = resolveOverride(aProperties);
+        return provideMetaData(aMember, aFileInfo);
+    }
+
+
+    /**
      * Build a {@link DataTableMeta} from a pre-parsed BDAT dataset descriptor without touching any
      * observation data.
      */
-    protected DataTableMeta buildMeta(URI aUri, DatasetBdat aDataSet)
+    protected DataTableMeta buildMeta(URI aUri, DatasetBdat aDataSet) throws IOException
     {
-        int encoding = aDataSet.getHeader2().encoding & 0xFF;
-        Charset charset = resolveCharset(encoding);
+        Charset charset = applyCharset(aDataSet);
 
         DataTableMetaSupport dtms = new DataTableMetaSupport(getMetadata());
         dtms.setTable(aUri);
@@ -359,10 +583,7 @@ public class BdatTableProvider extends AbstractDataTableProvider
         dtms.setDatasetSize(aUri);
 
         List<VariableBdat> vars = aDataSet.getVariables();
-        for (int i = 0; i < vars.size(); i++)
-        {
-            addColumn(dtms, vars.get(i), i, aUri);
-        }
+        addColumns(dtms, aDataSet, vars, aUri);
 
         // F-prov-14: the LIVE row count, not the header's. DatasetBdat.getRowCount() counts the
         // rows SAS has marked deleted as well -- which is why provide() has to reconcile them in
@@ -375,7 +596,7 @@ public class BdatTableProvider extends AbstractDataTableProvider
         long liveRows = clampExpectedRows(requireRowCount(aDataSet),
                 deletedObservationCount(aDataSet));
 
-        applyTableMetaData(dtms, aDataSet, liveRows, charset);
+        applyTableMetaDataOrFail(dtms, aDataSet, liveRows, charset, aUri);
 
         return dtms.getTableMeta().build();
     }
@@ -449,8 +670,7 @@ public class BdatTableProvider extends AbstractDataTableProvider
             throw new OutOfMemoryError("Too many rows!");
         }
 
-        int encoding = aDataSet.getHeader2().encoding & 0xFF;
-        Charset charset = resolveCharset(encoding);
+        Charset charset = applyCharset(aDataSet);
 
         DataTableMetaSupport dtms = new DataTableMetaSupport(getMetadata());
 
@@ -460,12 +680,9 @@ public class BdatTableProvider extends AbstractDataTableProvider
 
         List<VariableBdat> vars = aDataSet.getVariables();
 
-        for (int i = 0; i < vars.size(); i++)
-        {
-            addColumn(dtms, vars.get(i), i, aUri);
-        }
+        addColumns(dtms, aDataSet, vars, aUri);
 
-        applyTableMetaData(dtms, aDataSet, totalRows, charset);
+        applyTableMetaDataOrFail(dtms, aDataSet, totalRows, charset, aUri);
 
         List<BdatVarParser> parsers = new ArrayList<>();
 
@@ -486,24 +703,31 @@ public class BdatTableProvider extends AbstractDataTableProvider
             long[] deletedOut = new long[1];
             if (aMmapFile != null)
             {
-                table = loadMmap(aDataSet, aMmapFile, builtMeta, parsers, deletedOut);
+                table = loadMmap(aDataSet, aMmapFile, builtMeta, parsers, deletedOut,
+                        undecodableReporter(aUri, aDataSet, builtMeta));
             }
             else
             {
-                table = loadParallel(aDataSet, aStream, builtMeta, parsers, deletedOut);
+                table = loadParallel(aDataSet, aStream, builtMeta, parsers, deletedOut,
+                        undecodableReporter(aUri, aDataSet, builtMeta));
             }
             identifiedDeletedRecords = deletedOut[0];
         }
         else
         {
-            BdatTableDataParser tableParser = new BdatTableDataParser(builtMeta);
+            BdatTableDataParser tableParser = new BdatTableDataParser(builtMeta, sourceLabel(aUri),
+                    charsetOrigin(aDataSet), remedy());
 
             try
             {
                 ObservationIteratorBdat2 iter = new ObservationIteratorBdat2(aDataSet, aStream);
+                // D7: the 1-based table row; the iterator skips deleted rows, so they are not
+                // counted, as on the parallel paths (XU-P2).
+                long row = 0;
                 while (iter.hasNext())
                 {
-                    tableParser.addDataRow(new BdatObservation(parsers, iter.next()));
+                    row++;
+                    tableParser.addDataRow(new BdatObservation(parsers, iter.next(), row));
                 }
                 identifiedDeletedRecords = iter.getParsedDeletedRowCount();
             }
@@ -612,7 +836,8 @@ public class BdatTableProvider extends AbstractDataTableProvider
      *             on any worker/producer failure or user abort.
      */
     private IDataTable loadParallel(DatasetBdat aDataSet, InputStream aStream, DataTableMeta aMeta,
-            List<BdatVarParser> aParsers, long[] aDeletedOut)
+            List<BdatVarParser> aParsers, long[] aDeletedOut,
+            BdatParallelLoader.UndecodableReporter aReporter)
         throws IOException
     {
         CachedDataTableColumn[] columns = createCachedColumns(aMeta);
@@ -632,6 +857,7 @@ public class BdatTableProvider extends AbstractDataTableProvider
                 columnTypes, _ ->
                 {
                 }, parallelism, BdatParallelLoader.defaultMaxInFlight(parallelism));
+        loader.setUndecodableReporter(aReporter);
 
         BdatParallelLoader.LoadResult result = loader.load();
         aDeletedOut[0] = result.deletedCount();
@@ -701,7 +927,8 @@ public class BdatTableProvider extends AbstractDataTableProvider
      *             on any worker failure, mapping failure, or user abort.
      */
     private IDataTable loadMmap(DatasetBdat aDataSet, File aFile, DataTableMeta aMeta,
-            List<BdatVarParser> aParsers, long[] aDeletedOut)
+            List<BdatVarParser> aParsers, long[] aDeletedOut,
+            BdatParallelLoader.UndecodableReporter aReporter)
         throws IOException
     {
         CachedDataTableColumn[] columns = createCachedColumns(aMeta);
@@ -723,6 +950,7 @@ public class BdatTableProvider extends AbstractDataTableProvider
                     columnTypes, _ ->
                     {
                     }, parallelism, BdatParallelLoader.defaultMaxInFlight(parallelism));
+            loader.setUndecodableReporter(aReporter);
 
             BdatParallelLoader.LoadResult result = loader.load();
             aDeletedOut[0] = result.deletedCount();
@@ -877,6 +1105,78 @@ public class BdatTableProvider extends AbstractDataTableProvider
 
 
     /**
+     * {@link #addColumn} for every variable; metadata text the charset cannot decode fails the load
+     * naming the column and the field (D9, F6): {@code name} (the column then named by its number),
+     * {@code label} or {@code format}.
+     */
+    private void addColumns(DataTableMetaSupport aSupport, DatasetBdat aDataSet,
+            List<VariableBdat> aVariables, URI aUri)
+        throws IOException
+    {
+        for (int i = 0; i < aVariables.size(); i++)
+        {
+            VariableBdat variable = aVariables.get(i);
+            String column = "column " + (i + 1);
+            String field = "name";
+            try
+            {
+                String name = variable.getName();
+                if (name != null)
+                {
+                    column = name;
+                }
+                field = "label";
+                variable.getLabel();
+                field = "format";
+                FormatAndLabelSubHeader flsh = variable.getFormatAndLabelSubHeader();
+                if (flsh != null)
+                {
+                    flsh.getFormat();
+                }
+            }
+            catch (UncheckedIOException e)
+            {
+                throw metadataFailure(aUri, aDataSet, column, field, e);
+            }
+            addColumn(aSupport, variable, i, aUri);
+        }
+    }
+
+
+    /**
+     * {@link #applyTableMetaData}, naming the field {@code dataset label} if it does not decode.
+     */
+    private void applyTableMetaDataOrFail(DataTableMetaSupport aSupport, DatasetBdat aDataSet,
+            long aRowCount, Charset aCharset, URI aUri)
+        throws IOException
+    {
+        try
+        {
+            aDataSet.getDataSetLabel();
+        }
+        catch (UncheckedIOException e)
+        {
+            throw metadataFailure(aUri, aDataSet, null, "dataset label", e);
+        }
+        applyTableMetaData(aSupport, aDataSet, aRowCount, aCharset);
+    }
+
+
+    /** The parallel loaders' undecodable cell: the column name, the row and the XU-P4 tokens. */
+    private BdatParallelLoader.UndecodableReporter undecodableReporter(URI aUri,
+            DatasetBdat aDataSet, DataTableMeta aMeta)
+    {
+        String source = sourceLabel(aUri);
+        String origin = charsetOrigin(aDataSet);
+        String remedy = remedy();
+        return (aColumn, aRow,
+                aCause) -> new IOException(SasTextDecoding.message(source,
+                        aMeta.getColumn(aColumn).getName(), null, aRow, aCause, origin, remedy),
+                        aCause);
+    }
+
+
+    /**
      * Read the row count once and fail loudly if it is absent.
      *
      * <p>
@@ -964,7 +1264,7 @@ public class BdatTableProvider extends AbstractDataTableProvider
                 .addMetaData("Compression", compr)//
                 .addMetaData(META_KEY_ENCODING, aCharset.name())//
                 .addMetaData(DataTableMetaSupport.META_KEY_ENCODING_SOURCE,
-                        resolveEncodingSource(aDataSet.getHeader2().encoding & 0xFF))//
+                        encodingSource(aDataSet, aCharset))//
                 .addMetaData("Row Length", aDataSet.getRowLength())//
         ;
 
@@ -983,9 +1283,19 @@ public class BdatTableProvider extends AbstractDataTableProvider
     private class BdatTableDataParser extends AbstractTableDataParser<BdatObservation>
     {
 
-        BdatTableDataParser(@NonNull DataTableMeta aMeta)
+        private final String source;
+
+        private final String charsetOrigin;
+
+        private final String remedy;
+
+        BdatTableDataParser(@NonNull DataTableMeta aMeta, String aSource, String aCharsetOrigin,
+                String aRemedy)
         {
             super(BdatTableProvider.this, aMeta);
+            source = aSource;
+            charsetOrigin = aCharsetOrigin;
+            remedy = aRemedy;
         }
 
 
@@ -996,7 +1306,20 @@ public class BdatTableProvider extends AbstractDataTableProvider
             int rowCount = aRowSlice.size();
             for (int ridx = 0; ridx < rowCount; ridx++)
             {
-                Object val = aRowSlice.get(ridx).getValue(aColumnIndex);
+                BdatObservation obs = aRowSlice.get(ridx);
+                Object val;
+                try
+                {
+                    val = obs.getValue(aColumnIndex);
+                }
+                catch (UndecodableTextException e)
+                {
+                    // XU-P1: raised in the per-column task; joinOrThrowIO unwraps it to the
+                    // IOException provide declares.
+                    throw new UncheckedIOException(
+                            new IOException(SasTextDecoding.message(source, aMetaColumn.getName(),
+                                    null, obs.getRow(), e, charsetOrigin, remedy), e));
+                }
                 switch (val)
                 {
                 // F-RS9: explicit null arm so the pattern switch doesn't throw NPE on a null

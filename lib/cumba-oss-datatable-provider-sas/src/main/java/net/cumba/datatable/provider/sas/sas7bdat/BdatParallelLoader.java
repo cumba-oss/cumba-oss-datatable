@@ -21,6 +21,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import lombok.CustomLog;
 import net.cumba.datatable.impl.CachedDataTableColumn;
+import net.cumba.datatable.provider.sas.SasTextDecoding.UndecodableTextException;
 import net.cumba.datatable.values.DataValueType;
 import net.cumba.datatable.values.MissingValue;
 import net.cumba.sasutils.PositionAwareInputStream;
@@ -90,6 +91,34 @@ public final class BdatParallelLoader
 
     private final int maxInFlight;
 
+    /** Turns an undecodable cell into the load's failure; see {@link #setUndecodableReporter}. */
+    private UndecodableReporter undecodableReporter = (aColumn, aRow, aCause) -> new IOException(
+            "column " + (aColumn + 1) + ", row " + aRow + ": " + aCause.getMessage(), aCause);
+
+    /**
+     * Builds the failure of a load whose cell the charset cannot decode, from the column, the table
+     * row and the decode failure (XU-P2: the row is the 1-based table row the value would occupy,
+     * deleted rows not counted, the same as on the serial path).
+     */
+    @FunctionalInterface
+    public interface UndecodableReporter
+    {
+
+        /**
+         * Builds the failure.
+         *
+         * @param aColumn
+         *            the 0-based column index
+         * @param aRow
+         *            the 1-based table row
+         * @param aCause
+         *            the decode failure
+         * @return the exception {@link BdatParallelLoader#load()} throws
+         */
+        IOException report(int aColumn, long aRow, UndecodableTextException aCause);
+    }
+
+
     /**
      * Sink for progress + abort. A provider that reports loading progress wires this to its
      * listener and throws {@link IOException} when cancellation is requested; one that does not
@@ -151,6 +180,39 @@ public final class BdatParallelLoader
      */
     public record LoadResult(long rowCount, long deletedCount, long typeMismatchCount)
     {
+    }
+
+    /**
+     * Sets how an undecodable cell becomes the load's failure; the provider names the column, the
+     * charset and the remedy (XU-P4). The default names the column index and the row.
+     *
+     * @param aReporter
+     *            the reporter
+     */
+    public void setUndecodableReporter(UndecodableReporter aReporter)
+    {
+        this.undecodableReporter = Objects.requireNonNull(aReporter, "aReporter");
+    }
+
+    /** A page worker's undecodable cell: its column and page-local live-row index. */
+    private static final class UndecodableCellException extends RuntimeException
+    {
+
+        private static final long serialVersionUID = 1L;
+
+        private final int column;
+
+        private final int pageRow;
+
+        private final transient UndecodableTextException decodeFailure;
+
+        UndecodableCellException(int aColumn, int aPageRow, UndecodableTextException aCause)
+        {
+            super(aCause.getMessage(), aCause);
+            column = aColumn;
+            pageRow = aPageRow;
+            decodeFailure = aCause;
+        }
     }
 
 
@@ -562,7 +624,14 @@ public final class BdatParallelLoader
             // consumer thread's trace, so the unwrapped exception keeps it as a suppressed one.
             Throwable cause = e.getCause();
             IOException io;
-            if (cause == null)
+            if (cause instanceof UndecodableCellException cell)
+            {
+                // Pages complete in file order, so appendedRows counts exactly the live rows
+                // before the failing page.
+                io = undecodableReporter.report(cell.column, appendedRows + cell.pageRow + 1,
+                        cell.decodeFailure);
+            }
+            else if (cause == null)
             {
                 io = asIoException(e);
             }
@@ -783,7 +852,17 @@ public final class BdatParallelLoader
             byte[] row = rows.get(r);
             for (int c = 0; c < colCount; c++)
             {
-                Object value = parsers[c].getValue(row);
+                Object value;
+                try
+                {
+                    value = parsers[c].getValue(row);
+                }
+                catch (UndecodableTextException e)
+                {
+                    // The page knows only its own live-row index; the in-order consumer adds the
+                    // rows appended before this page (XU-P2).
+                    throw new UndecodableCellException(c, r, e);
+                }
                 ColumnChunk chunk = chunks[c];
                 if (chunk.strings != null)
                 {

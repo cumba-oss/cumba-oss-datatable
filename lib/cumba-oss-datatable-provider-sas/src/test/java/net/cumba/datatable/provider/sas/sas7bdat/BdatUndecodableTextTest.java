@@ -1,0 +1,291 @@
+package net.cumba.datatable.provider.sas.sas7bdat;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.File;
+import java.io.IOException;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import net.cumba.datatable.DataTableMeta;
+import net.cumba.datatable.IDataTable;
+import net.cumba.datatable.io.Property;
+import net.cumba.datatable.library.IDataTableLibrary;
+import net.cumba.datatable.library.ILibraryMember;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * SAS7BDAT text decodes strictly with the declared encoding, or with the "Charset" override, and a
+ * mismatch fails the load naming the column, the row (or the metadata field), the charset and where
+ * it came from (owner rulings XU-Q1, XU-Q3; PLAN-xpt-undecodable-bytes D9). An unmapped encoding
+ * byte reads as strict US-ASCII (XU-Q9 Ⓑ).
+ * <p>
+ * The fixture {@code undecodable/undecodable_utf8.sas7bdat} (see its README) declares UTF-8 and is
+ * all ASCII; each arm patches a copy: {@code CELL-MARK} (TXT, row 700, third page),
+ * {@code COLUMN-LBL} (TXT's label), {@code DSLABEL-MARK} (the dataset label), the encoding byte at
+ * offset 70.
+ */
+class BdatUndecodableTextTest
+{
+
+    private static final int ENCODING_BYTE = 70;
+
+    @TempDir
+    Path tmp;
+
+    private static byte[] fixture() throws IOException
+    {
+        return Files.readAllBytes(new File(System.getProperty("projectBasedir"),
+                "src/test/resources/net/cumba/datatable/provider/sas/sas7bdat/undecodable/"
+                        + "undecodable_utf8.sas7bdat").toPath());
+    }
+
+
+    /** Replaces the byte at {@code aIndex} of the only occurrence of {@code aMarker}. */
+    private static byte[] patch(byte[] aBytes, String aMarker, int aIndex, int aValue)
+    {
+        String text = new String(aBytes, StandardCharsets.ISO_8859_1);
+        int at = text.indexOf(aMarker);
+        assertTrue(at > 0 && text.indexOf(aMarker, at + 1) < 0, aMarker + " occurs once");
+        aBytes[at + aIndex] = (byte) aValue;
+        return aBytes;
+    }
+
+
+    private URI write(byte[] aBytes) throws IOException
+    {
+        Path file = Files.createTempFile(tmp, "undecodable", ".sas7bdat");
+        Files.write(file, aBytes);
+        return file.toUri();
+    }
+
+
+    private static void assertNames(@Nullable String aMessage, String... aTokens)
+    {
+        String message = String.valueOf(aMessage);
+        for (String token : aTokens)
+        {
+            assertTrue(message.contains(token), "'" + token + "' in: " + message);
+        }
+    }
+
+
+    /** Loads on the serial, the parallel-stream or the mmap path ({@code null} = default). */
+    private static IDataTable load(URI aUri, Map<Property, String> aProperties,
+            @Nullable String aParallel, @Nullable String aMmap)
+        throws IOException
+    {
+        String oldParallel = System.getProperty("bdat.parallel");
+        String oldMmap = System.getProperty("bdat.mmap");
+        try
+        {
+            setOrClear("bdat.parallel", aParallel);
+            setOrClear("bdat.mmap", aMmap);
+            return new BdatTableProvider().provide(aUri, BdatProviderSupplier.FI_BDAT, aProperties);
+        }
+        finally
+        {
+            setOrClear("bdat.parallel", oldParallel);
+            setOrClear("bdat.mmap", oldMmap);
+        }
+    }
+
+
+    private static void setOrClear(String aKey, @Nullable String aValue)
+    {
+        if (aValue == null)
+        {
+            System.clearProperty(aKey);
+        }
+        else
+        {
+            System.setProperty(aKey, aValue);
+        }
+    }
+
+    private static final List<String[]> PATHS = List.of(new String[]
+    {
+            "false", null
+    }, new String[]
+    {
+            null, "false"
+    }, new String[]
+    {
+            null, null
+    });
+
+    @Test
+    void anUndecodableCellNamesTheSameColumnAndRowOnEveryPath() throws IOException
+    {
+        URI uri = write(patch(fixture(), "CELL-MARK", 4, 0x92));
+        for (String[] path : PATHS)
+        {
+            IOException e = assertThrows(IOException.class,
+                    () -> load(uri, Map.of(), path[0], path[1]),
+                    "parallel=" + path[0] + " mmap=" + path[1]);
+            assertNames(e.getMessage(), "TXT", "row 700", "UTF-8", "declared encoding", "Charset",
+                    "92");
+        }
+    }
+
+
+    @Test
+    void theCharsetOverrideDecodesTheCellAndReportsConfigured() throws IOException
+    {
+        URI uri = write(patch(fixture(), "CELL-MARK", 4, 0x92));
+        for (String[] path : PATHS)
+        {
+            IDataTable t = load(uri, Map.of(BdatTableProvider.PROP_CHARSET, "windows-1252"),
+                    path[0], path[1]);
+            int col = t.getMetaData().getColumnIndex("TXT");
+            assertEquals("CELL’MARK", t.getValue(699, col));
+            assertEquals("row 1000", t.getValue(999, col));
+            assertEquals("CONFIGURED", t.getMetaData().getMetaData("EncodingSource"));
+            assertEquals("windows-1252", t.getMetaData().getMetaData("Encoding"));
+        }
+    }
+
+
+    @Test
+    void theDefaultAndAnOverrideEqualToTheDeclaredReportDeclared() throws IOException
+    {
+        URI uri = write(fixture());
+        assertEquals("DECLARED",
+                load(uri, Map.of(), null, null).getMetaData().getMetaData("EncodingSource"));
+        assertEquals("DECLARED",
+                load(uri,
+                        Map.of(BdatTableProvider.PROP_CHARSET, BdatTableProvider.DECLARED_CHARSET),
+                        null, null).getMetaData().getMetaData("EncodingSource"));
+        assertEquals("DECLARED",
+                load(uri, Map.of(BdatTableProvider.PROP_CHARSET, "UTF-8"), null, null).getMetaData()
+                        .getMetaData("EncodingSource"));
+    }
+
+
+    @Test
+    void anIllegalOrUnsupportedCharsetNameFailsNamingIt() throws IOException
+    {
+        URI uri = write(fixture());
+        IOException unsupported = assertThrows(IOException.class, () -> load(uri,
+                Map.of(BdatTableProvider.PROP_CHARSET, "NOT-A-CHARSET"), null, null));
+        assertNames(unsupported.getMessage(), "NOT-A-CHARSET", "\"Charset\"");
+        IOException illegal = assertThrows(IOException.class,
+                () -> load(uri, Map.of(BdatTableProvider.PROP_CHARSET, "not a name!"), null, null));
+        assertNames(illegal.getMessage(), "not a name!", "not a legal charset name");
+    }
+
+
+    /** H1: the override reaches a folder-library member and its metadata-only read. */
+    @Test
+    void theOverrideReachesALibraryMember() throws IOException
+    {
+        URI uri = write(patch(fixture(), "CELL-MARK", 4, 0x92));
+        ILibraryMember member = new FolderMember(uri);
+        Map<Property, String> cp1252 = Map.of(BdatTableProvider.PROP_CHARSET, "windows-1252");
+
+        IDataTable t = new BdatTableProvider().provide(member, BdatProviderSupplier.FI_BDAT,
+                cp1252);
+        assertEquals("CELL’MARK", t.getValue(699, t.getMetaData().getColumnIndex("TXT")));
+        DataTableMeta meta = new BdatTableProvider().provideMetaData(member,
+                BdatProviderSupplier.FI_BDAT, cp1252);
+        assertEquals("CONFIGURED", meta.getMetaData("EncodingSource"));
+
+        assertThrows(IOException.class, () -> new BdatTableProvider().provide(member,
+                BdatProviderSupplier.FI_BDAT, Map.of()));
+    }
+
+
+    /** H2: an undecodable column label fails naming the column and the field, not sas-utils. */
+    @Test
+    void anUndecodableLabelFailsNamingTheColumnAndTheField() throws IOException
+    {
+        URI uri = write(patch(fixture(), "COLUMN-LBL", 6, 0x92));
+
+        IOException e = assertThrows(IOException.class, () -> load(uri, Map.of(), null, null));
+        assertNames(e.getMessage(), "label of variable TXT", "UTF-8", "declared encoding", "92");
+        IOException meta = assertThrows(IOException.class, () -> new BdatTableProvider()
+                .provideMetaData(uri, BdatProviderSupplier.FI_BDAT, Map.of()));
+        assertNames(meta.getMessage(), "label of variable TXT");
+
+        IDataTable t = load(uri, Map.of(BdatTableProvider.PROP_CHARSET, "windows-1252"), null,
+                null);
+        assertEquals("COLUMN’LBL",
+                t.getMetaData().getColumn(t.getMetaData().getColumnIndex("TXT")).getLabel());
+    }
+
+
+    @Test
+    void anUndecodableDatasetLabelFailsNamingTheField() throws IOException
+    {
+        URI uri = write(patch(fixture(), "DSLABEL-MARK", 7, 0x92));
+
+        IOException e = assertThrows(IOException.class, () -> load(uri, Map.of(), null, null));
+        assertNames(e.getMessage(), "the dataset label cannot be decoded", "UTF-8", "92");
+        assertEquals("DSLABEL’MARK",
+                load(uri, Map.of(BdatTableProvider.PROP_CHARSET, "windows-1252"), null, null)
+                        .getMetaData().getLabel());
+    }
+
+
+    /**
+     * XU-Q9 Ⓑ: with the encoding byte unmapped (0x00) the text reads as strict US-ASCII; a byte of
+     * 0x80 or above fails naming the encoding byte, the column and the row; an all-ASCII file opens
+     * without any Charset.
+     */
+    @Test
+    void anUnmappedEncodingByteReadsAsStrictAscii() throws IOException
+    {
+        byte[] ascii = fixture();
+        assertEquals(0x14, ascii[ENCODING_BYTE] & 0xFF, "the fixture declares UTF-8");
+        ascii[ENCODING_BYTE] = 0x00;
+        IDataTable t = load(write(ascii.clone()), Map.of(), null, null);
+        assertEquals("CELL-MARK", t.getValue(699, t.getMetaData().getColumnIndex("TXT")));
+        assertEquals("DEFAULT", t.getMetaData().getMetaData("EncodingSource"));
+
+        URI bad = write(patch(ascii, "CELL-MARK", 4, 0xE9));
+        IOException e = assertThrows(IOException.class, () -> load(bad, Map.of(), null, null));
+        assertNames(e.getMessage(), "0x00", "TXT", "row 700", "US-ASCII", "E9", "Charset");
+        assertFalse(String.valueOf(e.getMessage()).contains("the file's declared encoding"),
+                "no encoding was declared: " + e.getMessage());
+    }
+
+    /** A member of a folder library: the provider loads it through its URI. */
+    private record FolderMember(URI uri) implements ILibraryMember
+    {
+
+        @Override
+        public String getName()
+        {
+            return "UNDEC";
+        }
+
+
+        @Override
+        public String getLabel()
+        {
+            return "";
+        }
+
+
+        @Override
+        public URI getUri()
+        {
+            return uri;
+        }
+
+
+        @Override
+        public IDataTableLibrary getLibrary()
+        {
+            throw new UnsupportedOperationException("not needed to load the member");
+        }
+    }
+}

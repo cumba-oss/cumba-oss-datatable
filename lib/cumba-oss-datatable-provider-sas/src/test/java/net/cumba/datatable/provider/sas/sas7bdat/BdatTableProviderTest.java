@@ -249,12 +249,13 @@ class BdatTableProviderTest
         Class<?> parserCls = Class.forName(
                 "net.cumba.datatable.provider.sas.sas7bdat.BdatTableProvider$BdatTableDataParser");
         Constructor<?> ctor = parserCls.getDeclaredConstructor(BdatTableProvider.class,
-                DataTableMeta.class);
+                DataTableMeta.class, String.class, String.class, String.class);
         ctor.setAccessible(true);
-        Object parser = ctor.newInstance(provider, tableMeta);
+        Object parser = ctor.newInstance(provider, tableMeta, "test.sas7bdat",
+                "the file's declared encoding", BdatTableProvider.REMEDY_DECLARED);
 
         // Build a 1-row slice with the desired value
-        BdatObservation obs = new BdatObservation(Collections.emptyList(), new byte[0])
+        BdatObservation obs = new BdatObservation(Collections.emptyList(), new byte[0], 1)
         {
 
             @Override

@@ -21,7 +21,7 @@ class XptObservationTest
         List<XptVarParser> parsers = Arrays.asList(parser);
 
         byte[] buf = "Test".getBytes(StandardCharsets.UTF_8);
-        XptObservation obs = new XptObservation(parsers, buf);
+        XptObservation obs = new XptObservation(parsers, buf, 1);
 
         Object val = obs.getValue(0);
         assertTrue(val instanceof String);
@@ -41,7 +41,7 @@ class XptObservationTest
         {
                 0x41, 0x10, 0, 0, 0, 0, 0, 0
         };
-        XptObservation obs = new XptObservation(parsers, buf);
+        XptObservation obs = new XptObservation(parsers, buf, 1);
 
         Object val = obs.getValue(0);
         assertTrue(val instanceof Double);
@@ -56,7 +56,7 @@ class XptObservationTest
         XptVarParser parser = new XptVarParser(vxpt, 0, StandardCharsets.UTF_8);
         List<XptVarParser> parsers = Arrays.asList(parser);
 
-        XptObservation obs = new XptObservation(parsers, new byte[4]);
+        XptObservation obs = new XptObservation(parsers, new byte[4], 1);
         assertNotNull(obs.getParsers());
         assertEquals(1, obs.getParsers().size());
     }
@@ -78,7 +78,7 @@ class XptObservationTest
         buf[4] = 0x41;
         buf[5] = 0x10;
 
-        XptObservation obs = new XptObservation(parsers, buf);
+        XptObservation obs = new XptObservation(parsers, buf, 1);
 
         assertEquals("Test", obs.getValue(0));
         assertEquals(1.0, (Double) obs.getValue(1), 1e-10);
@@ -92,5 +92,13 @@ class XptObservationTest
         vxpt.variableTypeId = typeId;
         vxpt.length = length;
         return vxpt;
+    }
+
+
+    /** The observation carries its 1-based table row, named when a value does not decode (D2). */
+    @Test
+    void theRowRoundTrips()
+    {
+        assertEquals(42L, new XptObservation(List.of(), new byte[0], 42).getRow());
     }
 }

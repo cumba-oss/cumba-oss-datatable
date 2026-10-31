@@ -7,6 +7,7 @@ import java.io.BufferedInputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
 import java.net.URI;
@@ -40,14 +41,18 @@ import net.cumba.datatable.io.Property;
 import net.cumba.datatable.library.ILibraryMember;
 import net.cumba.datatable.provider.IDataTableProvider;
 import net.cumba.datatable.provider.sas.SasFormatSpelling;
+import net.cumba.datatable.provider.sas.SasTextDecoding;
+import net.cumba.datatable.provider.sas.SasTextDecoding.UndecodableTextException;
 import net.cumba.datatable.provider.sas.xpt.library.XptLibraryMember;
 import net.cumba.datatable.values.DataValueType;
 import net.cumba.datatable.values.MissingValue;
+import net.cumba.sasutils.TextDecodingException;
 import net.cumba.sasutils.VariableType;
 import net.cumba.sasutils.xpt.DatasetXpt;
 import net.cumba.sasutils.xpt.LibraryXpt;
 import net.cumba.sasutils.xpt.ParserXpt;
 import net.cumba.sasutils.xpt.VariableXpt;
+import net.cumba.sasutils.xpt.XptFormatException;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -74,8 +79,12 @@ public class XptTableProvider extends AbstractDataTableProvider
      */
     public static final Property PROP_CHARSET = Property.forOneOfOrCustom(//
             "Charset", //
-            "Character set used to decode string variables in the XPT file. The list is a set "
-                    + "of common suggestions; any JVM-supported charset name may be entered.", //
+            "Character set used to decode string variables and labels in the XPT file; XPT does"
+                    + " not record one. A value the charset cannot decode fails the load and names"
+                    + " the variable and row. A single-byte charset (ISO-8859-1, windows-1252, ...)"
+                    + " decodes every byte, so a wrong choice there shows as wrong characters, not"
+                    + " as an error. The list is a set of common suggestions; any JVM-supported"
+                    + " charset name may be entered.", //
             StandardCharsets.UTF_8.name(), //
             StandardCharsets.UTF_8.name(), //
             "US-ASCII", //
@@ -103,6 +112,19 @@ public class XptTableProvider extends AbstractDataTableProvider
     private Charset charset = ObservationIteratorXpt.DEFAULT_CHARSET;
 
     /**
+     * Whether the dataset being read is a member of an XPT library opened as such, whose charset
+     * the library fixed (XU-Q6): an undecodable value then tells the user to reopen the library.
+     */
+    private boolean libraryMember;
+
+    /** The remedy an undecodable value of a single file names (XU-P4). */
+    static final String REMEDY_FILE = "Choose the file's charset in the \"Charset\" option"
+            + " (Open With Properties...).";
+
+    /** The remedy an undecodable value of a library member names (XU-Q6). */
+    static final String REMEDY_MEMBER = "Reopen the library with another Charset.";
+
+    /**
      * Creates the provider, which names and describes itself: {@code getName()} and
      * {@code getDescription()} are non-null by the {@code IGenericProvider} contract (RB1 #3).
      */
@@ -116,10 +138,16 @@ public class XptTableProvider extends AbstractDataTableProvider
 
 
     /**
-     * Resolve a {@link Charset} from the given property map, falling back to
-     * {@link ObservationIteratorXpt#DEFAULT_CHARSET} if unset or unparseable.
+     * Resolve a {@link Charset} from the given property map: a blank or absent value is
+     * {@link ObservationIteratorXpt#DEFAULT_CHARSET}; any other value must name a charset the JVM
+     * supports (owner ruling XU-Q2: the user's choice is never silently replaced).
+     *
+     * @throws IOException
+     *             if the value is not a legal charset name or the JVM does not support it; the
+     *             message names the value and the "Charset" option
      */
     public static Charset resolveCharset(@Nullable Map<Property, String> aProperties)
+        throws IOException
     {
         if (aProperties == null)
         {
@@ -130,29 +158,23 @@ public class XptTableProvider extends AbstractDataTableProvider
         // non-blank arm is asserted explicitly; Property.defaultValue() is non-null by record
         // component.
         String name = CDT.isBlankOrNull(requested) ? PROP_CHARSET.defaultValue()
-                : Objects.requireNonNull(requested);
-        // F-D21: pre-check via Charset.isSupported so we can name the unsupported encoding
-        // in the log; previously the catch swallowed both the JVM rejection message and the
-        // input name. isSupported() itself throws IllegalCharsetNameException for malformed
-        // names — keep a thin catch for that so user-supplied junk doesn't crash the load.
+                : Objects.requireNonNull(requested).trim();
+        boolean supported;
         try
         {
-            if (Charset.isSupported(name))
-            {
-                return Charset.forName(name);
-            }
+            supported = Charset.isSupported(name);
         }
         catch (IllegalArgumentException ex)
         {
-            LOGGER.log(Level.WARNING,
-                    "XPT charset ''{0}'' is not a legal charset name; falling back to {1}.", name,
-                    ObservationIteratorXpt.DEFAULT_CHARSET);
-            return ObservationIteratorXpt.DEFAULT_CHARSET;
+            throw new IOException("The \"Charset\" option names '" + name
+                    + "', which is not a legal charset name.", ex);
         }
-        LOGGER.log(Level.WARNING,
-                "XPT charset ''{0}'' is not supported by the JVM; falling back to {1}.", name,
-                ObservationIteratorXpt.DEFAULT_CHARSET);
-        return ObservationIteratorXpt.DEFAULT_CHARSET;
+        if (!supported)
+        {
+            throw new IOException("The \"Charset\" option names '" + name
+                    + "', which this Java runtime does not support.");
+        }
+        return Charset.forName(name);
     }
 
 
@@ -191,6 +213,7 @@ public class XptTableProvider extends AbstractDataTableProvider
         throws IOException
     {
         setCharset(resolveCharset(aProperties));
+        libraryMember = false;
         return provide(aUri, aFileInfo);
     }
 
@@ -203,10 +226,12 @@ public class XptTableProvider extends AbstractDataTableProvider
         if (aMember instanceof XptLibraryMember xptMember && xptMember.getCharset() != null)
         {
             setCharset(xptMember.getCharset());
+            libraryMember = true;
         }
         else
         {
             setCharset(resolveCharset(aProperties));
+            libraryMember = false;
         }
         return provide(aMember, aFileInfo);
     }
@@ -223,6 +248,7 @@ public class XptTableProvider extends AbstractDataTableProvider
         throws IOException
     {
         setCharset(resolveCharset(aProperties));
+        libraryMember = false;
         return provideMetaData(aUri, aFileInfo);
     }
 
@@ -240,10 +266,12 @@ public class XptTableProvider extends AbstractDataTableProvider
         if (aMember instanceof XptLibraryMember xptMember && xptMember.getCharset() != null)
         {
             setCharset(xptMember.getCharset());
+            libraryMember = true;
         }
         else
         {
             setCharset(resolveCharset(aProperties));
+            libraryMember = false;
         }
         return provideMetaData(aMember, aFileInfo);
     }
@@ -370,7 +398,7 @@ public class XptTableProvider extends AbstractDataTableProvider
     private DataTableMeta buildMetaFrom(File aFile, URI aUri, @Nullable String aFragment)
         throws IOException
     {
-        LibraryXpt library = new ParserXpt().parseLibrary(aFile, true);
+        LibraryXpt library = new ParserXpt().parseLibrary(aFile, true, getCharset());
         if (library.getDatasets().isEmpty())
         {
             throw new IOException("XPT file contains no datasets");
@@ -403,14 +431,14 @@ public class XptTableProvider extends AbstractDataTableProvider
      */
     protected DataTableMeta buildMeta(URI aUri, DatasetXpt aDataSet) throws IOException
     {
-        aDataSet.requireReadable();
+        requireReadable(aDataSet);
         DataTableMetaSupport dtms = new DataTableMetaSupport(getMetadata());
 
         dtms.setTable(aUri, aDataSet.getName());
         dtms.setFileFormat("XPORT", "5");
         dtms.setDatasetSize(aUri);
         String dsLabel = aDataSet.getLabel();
-        if (!CDT.isBlankOrNull(dsLabel))
+        if (dsLabel != null && !CDT.isBlankOrNull(dsLabel))
         {
             dtms.getTableMeta().label(dsLabel);
         }
@@ -442,7 +470,7 @@ public class XptTableProvider extends AbstractDataTableProvider
      */
     public IDataTable provide(URI aUri, File aFile) throws IOException
     {
-        LibraryXpt library = new ParserXpt().parseLibrary(aFile, false);
+        LibraryXpt library = new ParserXpt().parseLibrary(aFile, false, getCharset());
 
         if (library.getDatasets().isEmpty())
         {
@@ -471,7 +499,7 @@ public class XptTableProvider extends AbstractDataTableProvider
      */
     public IDataTable provide(URI aUri, File aFile, String aDataSetName) throws IOException
     {
-        LibraryXpt library = new ParserXpt().parseLibrary(aFile, true);
+        LibraryXpt library = new ParserXpt().parseLibrary(aFile, true, getCharset());
 
         Optional<DatasetXpt> ds = library.getDatasets().stream()
                 .filter(d -> d.getName().equalsIgnoreCase(aDataSetName)).findAny();
@@ -502,7 +530,7 @@ public class XptTableProvider extends AbstractDataTableProvider
      */
     public IDataTable provide(URI aUri, File aFile, DatasetXpt aDataSet) throws IOException
     {
-        aDataSet.requireReadable();
+        requireReadable(aDataSet);
         DataTableMetaSupport dtms = new DataTableMetaSupport(getMetadata());
 
         dtms.setTable(aUri, aDataSet.getName());
@@ -511,7 +539,7 @@ public class XptTableProvider extends AbstractDataTableProvider
         // to a temp file first, so this reports a real size where stat'ing the URI reports none.
         dtms.setDatasetSize(aFile, aUri);
         String dsLabel = aDataSet.getLabel();
-        if (!CDT.isBlankOrNull(dsLabel))
+        if (dsLabel != null && !CDT.isBlankOrNull(dsLabel))
         {
             dtms.getTableMeta().label(dsLabel);
         }
@@ -526,7 +554,8 @@ public class XptTableProvider extends AbstractDataTableProvider
 
         DataTableMeta meta = dtms.getTableMeta().build();
 
-        XptTableDataParser tableParser = new XptTableDataParser(this, meta);
+        XptTableDataParser tableParser = new XptTableDataParser(this, meta,
+                sourceLabel(aUri, aDataSet), charsetOrigin(), remedy());
 
         // 262_144 = 256*1024
         try (FileInputStream fin = new FileInputStream(aFile);
@@ -555,6 +584,65 @@ public class XptTableProvider extends AbstractDataTableProvider
 
         return tableParser.completeTable();
 
+    }
+
+
+    /**
+     * {@link DatasetXpt#requireReadable()}, adding the remedy when the member's defect is a label
+     * the charset cannot decode (F4): choose another Charset, or reopen the library (XU-Q6).
+     */
+    private void requireReadable(DatasetXpt aDataSet) throws IOException
+    {
+        try
+        {
+            aDataSet.requireReadable();
+        }
+        catch (XptFormatException e)
+        {
+            if (hasCause(e, TextDecodingException.class))
+            {
+                throw new XptFormatException(
+                        e.getMessage() + " (" + charsetOrigin() + "). " + remedy(), e);
+            }
+            throw e;
+        }
+    }
+
+
+    private static boolean hasCause(Throwable aThrowable, Class<? extends Throwable> aType)
+    {
+        for (Throwable t = aThrowable; t != null; t = t.getCause())
+        {
+            if (aType.isInstance(t))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+
+    /** Where the charset came from, for an undecodable value's message (XU-P4). */
+    private String charsetOrigin()
+    {
+        return libraryMember ? "the library's \"Charset\" option" : "the \"Charset\" option";
+    }
+
+
+    private String remedy()
+    {
+        return libraryMember ? REMEDY_MEMBER : REMEDY_FILE;
+    }
+
+
+    /** The file name, or {@code file#MEMBER} when the URI selects a member. */
+    static String sourceLabel(URI aUri, DatasetXpt aDataSet)
+    {
+        String path = aUri.getPath();
+        String name = CDT.isBlankOrNull(path) ? aUri.toString()
+                : path.substring(path.lastIndexOf('/') + 1);
+        boolean selectsMember = !CDT.isBlankOrNull(aUri.getFragment());
+        return selectsMember ? name + "#" + aDataSet.getName() : name;
     }
 
 
@@ -628,9 +716,10 @@ public class XptTableProvider extends AbstractDataTableProvider
         {
             b.addMetaData(META_KEY_MODIFIED, META_TIMESTAMP.format(aDataSet.getModified()));
         }
-        if (!CDT.isBlankOrNull(aDataSet.getLabel()))
+        String dsLabel = aDataSet.getLabel();
+        if (dsLabel != null && !CDT.isBlankOrNull(dsLabel))
         {
-            b.label(aDataSet.getLabel());
+            b.label(dsLabel);
         }
     }
 
@@ -658,9 +747,19 @@ public class XptTableProvider extends AbstractDataTableProvider
     private static class XptTableDataParser extends AbstractTableDataParser<XptObservation>
     {
 
-        XptTableDataParser(@NonNull IDataTableProvider aProvider, @NonNull DataTableMeta aMeta)
+        private final String source;
+
+        private final String charsetOrigin;
+
+        private final String remedy;
+
+        XptTableDataParser(@NonNull IDataTableProvider aProvider, @NonNull DataTableMeta aMeta,
+                String aSource, String aCharsetOrigin, String aRemedy)
         {
             super(aProvider, aMeta);
+            source = aSource;
+            charsetOrigin = aCharsetOrigin;
+            remedy = aRemedy;
         }
 
 
@@ -671,7 +770,20 @@ public class XptTableProvider extends AbstractDataTableProvider
             int rowCount = aRowSlice.size();
             for (int ridx = 0; ridx < rowCount; ridx++)
             {
-                Object val = aRowSlice.get(ridx).getValue(aColumnIndex);
+                XptObservation obs = aRowSlice.get(ridx);
+                Object val;
+                try
+                {
+                    val = obs.getValue(aColumnIndex);
+                }
+                catch (UndecodableTextException e)
+                {
+                    // XU-P1: raised in the per-column task; joinOrThrowIO unwraps it to the
+                    // IOException provide declares.
+                    throw new UncheckedIOException(
+                            new IOException(SasTextDecoding.message(source, aMetaColumn.getName(),
+                                    null, obs.getRow(), e, charsetOrigin, remedy), e));
+                }
                 switch (val)
                 {
                 // Explicit null arm so the pattern switch cannot throw NPE on a null cell, and so

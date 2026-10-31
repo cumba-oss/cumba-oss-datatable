@@ -433,14 +433,18 @@ class XptRealFileValueTest
     }
 
 
-    /** A charset name the JVM does not know falls back to UTF-8 rather than failing the load. */
+    /**
+     * A charset name the JVM does not know fails the load naming it (owner ruling XU-Q2); it used
+     * to fall back to UTF-8.
+     */
     @Test
-    void anUnsupportedCharsetNameFallsBackToTheDefault() throws IOException
+    void anUnsupportedCharsetNameFailsTheLoad()
     {
         File f = fixture("small_utf_8.xpt");
-        IDataTable t = new XptTableProvider().provide(f.toURI(), XptProviderSupplier.FI_XPT,
-                Map.of(XptTableProvider.PROP_CHARSET, "NoSuchCharset-42"));
-        assertEquals("This is a ISO-8859-1 text: >\u00b5 \u00b6 \u00e4 \u00f6<", t.getValue(0, 0));
+        IOException e = assertThrows(IOException.class,
+                () -> new XptTableProvider().provide(f.toURI(), XptProviderSupplier.FI_XPT,
+                        Map.of(XptTableProvider.PROP_CHARSET, "NoSuchCharset-42")));
+        assertTrue(String.valueOf(e.getMessage()).contains("NoSuchCharset-42"), e.getMessage());
     }
 
 

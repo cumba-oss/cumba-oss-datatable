@@ -81,6 +81,9 @@ public class ObservationIteratorXpt implements Iterator<XptObservation>
 
     private List<XptVarParser> parsers;
 
+    /** How many observations {@link #next()} has delivered: the 1-based row of the last one. */
+    private long delivered;
+
     /**
      * Creates an iterator over the observations of {@code aDataSet}, decoding character values as
      * {@link #DEFAULT_CHARSET}.
@@ -192,7 +195,8 @@ public class ObservationIteratorXpt implements Iterator<XptObservation>
         }
         needToRead = true;
 
-        return new XptObservation(parsers, Arrays.copyOf(buffer, buffer.length));
+        delivered++;
+        return new XptObservation(parsers, Arrays.copyOf(buffer, buffer.length), delivered);
     }
 
 }

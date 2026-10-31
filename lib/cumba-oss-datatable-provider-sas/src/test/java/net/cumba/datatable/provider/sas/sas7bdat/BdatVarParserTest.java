@@ -384,4 +384,23 @@ class BdatVarParserTest
             }
         };
     }
+
+
+    /**
+     * A character value the parser's charset cannot decode fails, naming the bytes; the provider
+     * adds the column and the row (XU-Q3, D6). It used to decode silently as U+FFFD.
+     */
+    @Test
+    void anUndecodableCharacterValueFails()
+    {
+        BdatVarParser parser = new BdatVarParser(testVar(VariableType.CHARACTER, 4, 0L),
+                StandardCharsets.UTF_8, ByteOrder.LITTLE_ENDIAN);
+        net.cumba.datatable.provider.sas.SasTextDecoding.UndecodableTextException e = assertThrows(
+                net.cumba.datatable.provider.sas.SasTextDecoding.UndecodableTextException.class,
+                () -> parser.getValue(new byte[]
+                {
+                        'C', 'a', 'f', (byte) 0x92
+                }));
+        assertEquals("92", e.getHexBytes());
+    }
 }

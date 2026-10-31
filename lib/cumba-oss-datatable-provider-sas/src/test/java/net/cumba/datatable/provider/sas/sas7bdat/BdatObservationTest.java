@@ -24,7 +24,7 @@ class BdatObservationTest
         List<BdatVarParser> parsers = Arrays.asList(parser);
 
         byte[] buf = "Test".getBytes(StandardCharsets.UTF_8);
-        BdatObservation obs = new BdatObservation(parsers, buf);
+        BdatObservation obs = new BdatObservation(parsers, buf, 1);
 
         Object val = obs.getValue(0);
         assertTrue(val instanceof String);
@@ -40,7 +40,7 @@ class BdatObservationTest
                 ByteOrder.BIG_ENDIAN);
         List<BdatVarParser> parsers = Arrays.asList(parser);
 
-        BdatObservation obs = new BdatObservation(parsers, new byte[4]);
+        BdatObservation obs = new BdatObservation(parsers, new byte[4], 1);
         assertNotNull(obs.getParsers());
         assertEquals(1, obs.getParsers().size());
     }
@@ -59,7 +59,7 @@ class BdatObservationTest
         {
                 0x3F, (byte) 0xF0, 0, 0, 0, 0, 0, 0
         };
-        BdatObservation obs = new BdatObservation(parsers, buf);
+        BdatObservation obs = new BdatObservation(parsers, buf, 1);
 
         Object val = obs.getValue(0);
         assertTrue(val instanceof Double);

@@ -16,6 +16,10 @@ public class BdatObservation
 
     private final byte[] buffer;
 
+    /** The 1-based table row of this observation (deleted rows not counted). */
+    @Getter
+    private final long row;
+
     /**
      * Create a new observation from the given parsers and byte buffer.
      *
@@ -23,11 +27,14 @@ public class BdatObservation
      *            the variable parsers for extracting column values.
      * @param aBuffer
      *            the raw observation byte data.
+     * @param aRow
+     *            the 1-based table row of the observation, named when a value does not decode
      */
-    public BdatObservation(List<BdatVarParser> aParsers, byte[] aBuffer)
+    public BdatObservation(List<BdatVarParser> aParsers, byte[] aBuffer, long aRow)
     {
         parsers = aParsers;
         buffer = aBuffer;
+        row = aRow;
     }
 
 

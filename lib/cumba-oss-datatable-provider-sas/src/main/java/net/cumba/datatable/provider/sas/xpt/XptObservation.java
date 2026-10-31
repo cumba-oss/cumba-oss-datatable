@@ -16,6 +16,10 @@ public class XptObservation
 
     private final byte[] buffer;
 
+    /** The 1-based table row of this observation. */
+    @Getter
+    private final long row;
+
     /**
      * Create a new observation from the given parsers and byte buffer.
      *
@@ -23,11 +27,14 @@ public class XptObservation
      *            the variable parsers for extracting column values.
      * @param aBuffer
      *            the raw observation byte data.
+     * @param aRow
+     *            the 1-based table row of the observation, named when a value does not decode
      */
-    public XptObservation(List<XptVarParser> aParsers, byte[] aBuffer)
+    public XptObservation(List<XptVarParser> aParsers, byte[] aBuffer, long aRow)
     {
         parsers = aParsers;
         buffer = aBuffer;
+        row = aRow;
     }
 
 

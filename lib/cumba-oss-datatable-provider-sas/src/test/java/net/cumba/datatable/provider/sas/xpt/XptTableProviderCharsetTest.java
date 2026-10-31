@@ -1,7 +1,10 @@
 package net.cumba.datatable.provider.sas.xpt;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
@@ -41,14 +44,14 @@ class XptTableProviderCharsetTest
 
 
     @Test
-    void testResolveCharsetWithNullPropertiesReturnsDefault()
+    void testResolveCharsetWithNullPropertiesReturnsDefault() throws IOException
     {
         assertEquals(ObservationIteratorXpt.DEFAULT_CHARSET, XptTableProvider.resolveCharset(null));
     }
 
 
     @Test
-    void testResolveCharsetWithBlankPropertyFallsBackToDefault()
+    void testResolveCharsetWithBlankPropertyFallsBackToDefault() throws IOException
     {
         Map<Property, String> props = Map.of(XptTableProvider.PROP_CHARSET, "");
         assertEquals(Charset.forName(XptTableProvider.PROP_CHARSET.defaultValue()),
@@ -57,7 +60,7 @@ class XptTableProviderCharsetTest
 
 
     @Test
-    void testResolveCharsetWithSupportedNameReturnsThatCharset()
+    void testResolveCharsetWithSupportedNameReturnsThatCharset() throws IOException
     {
         Map<Property, String> props = Map.of(XptTableProvider.PROP_CHARSET, "ISO-8859-1");
         assertEquals(StandardCharsets.ISO_8859_1, XptTableProvider.resolveCharset(props));
@@ -65,13 +68,14 @@ class XptTableProviderCharsetTest
 
 
     @Test
-    void testResolveCharsetWithUnsupportedNameFallsBackToDefaultAndDoesNotThrow()
+    void testResolveCharsetWithUnsupportedNameFailsNamingIt()
     {
-        // F-D21: unsupported names log a WARN and fall back to the default rather than
-        // throwing — the rest of the parse can still proceed (encoded values will be best-
-        // effort decoded). We just verify the fallback contract here.
+        // XU-Q2 (owner 2026-10-30): the user's choice is never silently replaced; an unsupported
+        // name fails the load naming it and the option (it used to fall back to UTF-8).
         Map<Property, String> props = Map.of(XptTableProvider.PROP_CHARSET, "NoSuchCharsetX-99");
-        assertEquals(ObservationIteratorXpt.DEFAULT_CHARSET,
-                XptTableProvider.resolveCharset(props));
+        IOException e = assertThrows(IOException.class,
+                () -> XptTableProvider.resolveCharset(props));
+        assertTrue(e.getMessage().contains("NoSuchCharsetX-99")
+                && e.getMessage().contains("\"Charset\""), e.getMessage());
     }
 }

@@ -1,9 +1,11 @@
 package net.cumba.datatable.provider.sas.xpt;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.StandardCharsets;
+import net.cumba.datatable.provider.sas.SasTextDecoding;
 import net.cumba.datatable.values.MissingValue;
 import net.cumba.sasutils.xpt.VariableXpt;
 import org.junit.jupiter.api.Test;
@@ -241,5 +243,28 @@ class XptVarParserTest
         {
                 0x00
         }, 0, 1));
+    }
+
+
+    /**
+     * A character value the parser's charset cannot decode fails, naming the bytes; the provider
+     * adds the variable and the row (XU-Q1, D1). It used to decode silently as U+FFFD.
+     */
+    @Test
+    void anUndecodableCharacterValueFails()
+    {
+        XptVarParser parser = new XptVarParser(createVar("TXT", (short) 2, (short) 4), 0,
+                StandardCharsets.UTF_8);
+        SasTextDecoding.UndecodableTextException e = assertThrows(
+                SasTextDecoding.UndecodableTextException.class, () -> parser.getValue(new byte[]
+                {
+                        'C', 'a', 'f', (byte) 0xE9
+                }));
+        assertEquals("E9", e.getHexBytes());
+        assertEquals("Café", new XptVarParser(createVar("TXT", (short) 2, (short) 4), 0,
+                java.nio.charset.Charset.forName("windows-1252")).getValue(new byte[]
+        {
+                'C', 'a', 'f', (byte) 0xE9
+        }));
     }
 }

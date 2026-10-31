@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Stream;
 import net.cumba.datatable.DataTableColumnMeta;
 import net.cumba.datatable.help.CDT;
@@ -94,15 +95,18 @@ public class XptLibraryProvider extends AbstractLibraryProvider
         }
 
         File f = new File(aUri);
-        LibraryXpt library = new ParserXpt().parseLibrary(f, true);
+        // The charset first: an illegal or unsupported name fails before the file is read
+        // (XU-Q2), and the labels decode with it (F4) — a member whose label it cannot decode
+        // lists as a defective member, opening it names the label and says to reopen the library
+        // with another Charset (XU-Q6).
+        Charset charset = XptTableProvider.resolveCharset(aProperties);
+        LibraryXpt library = new ParserXpt().parseLibrary(f, true, charset);
 
         List<DatasetXpt> dataSets = library.getDatasets();
 
         String libName = ILibraryProvider.resolveLibraryName(aUri, aFileInfo, aProperties,
                 getLibraryNameFor(aUri));
         XptLibrary lib = new XptLibrary(libName, null, aUri);
-
-        Charset charset = XptTableProvider.resolveCharset(aProperties);
 
         List<XptLibraryMember> mems = new ArrayList<>();
 
@@ -125,7 +129,7 @@ public class XptLibraryProvider extends AbstractLibraryProvider
             XptLibraryMember mem = XptLibraryMember.builder()//
                     .library(lib)//
                     .name(ds.getName())//
-                    .label(ds.getLabel())//
+                    .label(Objects.requireNonNullElse(ds.getLabel(), ""))//
                     .columns(columns)//
                     .uri(dsUri)//
                     .charset(charset)//

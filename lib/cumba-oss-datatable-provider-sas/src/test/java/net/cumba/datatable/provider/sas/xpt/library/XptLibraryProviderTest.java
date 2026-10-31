@@ -540,4 +540,46 @@ class XptLibraryProviderTest
         }
     }
 
+
+    /**
+     * A member whose label the library's charset cannot decode lists as a defective member: the
+     * library opens, opening that member fails naming the label, the charset and "reopen the
+     * library", and the other member opens (D5, XU-Q4, XU-Q6, XU-P5).
+     */
+    @Test
+    void aMemberWithAnUndecodableLabelListsButDoesNotOpen(
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path aTmp)
+        throws IOException
+    {
+        byte[] groesse =
+        {
+                0x47, 0x72, (byte) 0xF6, (byte) 0xDF, 0x65
+        };
+        byte[] row = "ok      ".getBytes(StandardCharsets.US_ASCII);
+        java.nio.file.Path file = aTmp.resolve("two.xpt");
+        java.nio.file.Files.write(file,
+                net.cumba.datatable.provider.sas.xpt.XptCharsetReachesTheDecoderTest.xptLibrary(
+                        net.cumba.datatable.provider.sas.xpt.XptCharsetReachesTheDecoderTest
+                                .xptMember("GOOD", 8, new byte[0], List.of(row)),
+                        net.cumba.datatable.provider.sas.xpt.XptCharsetReachesTheDecoderTest
+                                .xptMember("BAD", 8, groesse, List.of(row))));
+
+        try (IDataTableLibrary lib = provider.provide(file.toUri(), XptProviderSupplier.FI_XPT,
+                Map.of()))
+        {
+            List<XptLibraryMember> members = ((XptLibrary) lib).getMembers().toList();
+            assertEquals(2, members.size());
+            ILibraryMember bad = members.get(1);
+            assertEquals("BAD", bad.getName());
+            IOException e = assertThrows(IOException.class, () -> new XptTableProvider()
+                    .provide(bad, XptProviderSupplier.FI_XPT, Map.of()));
+            String message = String.valueOf(e.getMessage());
+            for (String token : List.of("BAD", "label", "UTF-8", "F6", "Reopen the library"))
+            {
+                assertTrue(message.contains(token), token + " in: " + message);
+            }
+            assertEquals("ok", new XptTableProvider()
+                    .provide(members.get(0), XptProviderSupplier.FI_XPT, Map.of()).getValue(0, 0));
+        }
+    }
 }

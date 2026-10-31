@@ -10,7 +10,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
-import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -97,33 +96,27 @@ class BdatTableProviderPathsTest
     // ==================== encoding fallback ====================
 
 
+    /**
+     * An unmapped encoding byte reads as strict US-ASCII, never a guessed charset (owner ruling
+     * XU-Q9 Ⓑ): an all-ASCII file opens as before, the first byte of 0x80 or above fails naming the
+     * byte ({@code BdatUndecodableTextTest}). It used to fall back to ISO-8859-1.
+     */
     @Test
-    void anUnmappedEncodingByteIsReportedWithTheRawByte()
+    void anUnmappedEncodingByteReadsAsStrictAscii()
     {
-        try (LoggerCapture log = LoggerCapture.attach(LOGGER_NAME))
-        {
-            assertEquals(StandardCharsets.ISO_8859_1, BdatTableProvider.resolveCharset(0x00));
-            assertTrue(log.containsMessageContaining("is not in the SAS encoding table"),
-                    "the raw byte is the only clue the user has: " + log.messages());
-        }
+        assertEquals(StandardCharsets.US_ASCII, BdatTableProvider.resolveCharset(0x00));
+        assertEquals("DEFAULT", BdatTableProvider.resolveEncodingSource(0x00));
     }
 
 
     @Test
-    void aKnownEncodingTheJvmCannotSupplyIsReportedByName()
+    void aKnownEncodingTheJvmCannotSupplyReadsAsStrictAsciiToo()
     {
-        // 0xA9 maps to x-ISO2022-CN-GB, which this JVM knows the name of but cannot instantiate —
-        // a different failure from an unmapped byte, and the message must say which one it is.
-        try (LoggerCapture log = LoggerCapture.attach(LOGGER_NAME))
-        {
-            Charset resolved = BdatTableProvider.resolveCharset(0xA9);
-            assertEquals(StandardCharsets.ISO_8859_1, resolved,
-                    "an unsupported encoding falls back rather than failing the load");
-            assertTrue(log.containsMessageContaining("not supported by the JVM"),
-                    log.messages().toString());
-            assertFalse(log.containsMessageContaining("is not in the SAS encoding table"),
-                    "a known-but-unsupported encoding must not be reported as unknown");
-        }
+        // 0xA9 maps to x-ISO2022-CN-GB, which this JVM knows the name of but cannot instantiate:
+        // no charset the file declares can be used, so the same strict US-ASCII answer (XU-Q9 Ⓑ)
+        // rather than the ISO-8859-1 guess it used to fall back to.
+        assertEquals(StandardCharsets.US_ASCII, BdatTableProvider.resolveCharset(0xA9));
+        assertEquals("DEFAULT", BdatTableProvider.resolveEncodingSource(0xA9));
     }
 
 

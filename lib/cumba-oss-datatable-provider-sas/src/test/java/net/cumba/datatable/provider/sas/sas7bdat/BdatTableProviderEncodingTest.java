@@ -95,11 +95,12 @@ class BdatTableProviderEncodingTest
 
 
     @Test
-    void resolveCharset_unmappedFallsBackToIso8859_1()
+    void resolveCharset_unmappedIsStrictUsAscii()
     {
-        // F-D21: unmapped byte → ERROR log + ISO-8859-1 fallback
+        // XU-Q9 Ⓑ (owner 2026-10-31): an unmapped byte reads as strict US-ASCII, never the
+        // ISO-8859-1 guess it used to fall back to.
         java.nio.charset.Charset cs = BdatTableProvider.resolveCharset(0x00);
-        assertEquals(java.nio.charset.StandardCharsets.ISO_8859_1, cs);
+        assertEquals(java.nio.charset.StandardCharsets.US_ASCII, cs);
     }
 
 

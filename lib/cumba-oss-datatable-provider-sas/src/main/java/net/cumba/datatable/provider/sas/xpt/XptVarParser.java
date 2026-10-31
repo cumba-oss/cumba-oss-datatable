@@ -2,6 +2,7 @@ package net.cumba.datatable.provider.sas.xpt;
 
 import java.nio.charset.Charset;
 
+import net.cumba.datatable.provider.sas.SasTextDecoding;
 import net.cumba.datatable.values.MissingValue;
 import net.cumba.sasutils.VariableType;
 import net.cumba.sasutils.xpt.VariableXpt;
@@ -24,6 +25,9 @@ public class XptVarParser
 
     private final Charset charset;
 
+    /** {@link SasTextDecoding#isAsciiCompatible(Charset)} of {@link #charset}, computed once. */
+    private final boolean asciiCompatible;
+
     /**
      * Create a new parser for the given XPT variable.
      *
@@ -41,6 +45,8 @@ public class XptVarParser
         offset = aOffset;
         length = variable.getLength();
         charset = aCharset;
+        asciiCompatible = type == VariableType.CHARACTER
+                && SasTextDecoding.isAsciiCompatible(aCharset);
     }
 
 
@@ -77,15 +83,19 @@ public class XptVarParser
 
 
     /**
-     * Parse a character value from the observation buffer.
+     * Parse a character value from the observation buffer, decoding it strictly with the parser's
+     * charset ({@link SasTextDecoding}).
      *
      * @param aBuffer
      *            the observation byte buffer.
      * @return the decoded string value.
+     * @throws SasTextDecoding.UndecodableTextException
+     *             if the charset cannot decode the value's bytes; the provider adds the variable
+     *             and the row
      */
     public String parseString(byte[] aBuffer)
     {
-        return new String(aBuffer, offset, length, charset);
+        return SasTextDecoding.decode(aBuffer, offset, length, charset, asciiCompatible);
     }
 
 
