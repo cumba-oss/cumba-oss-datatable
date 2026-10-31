@@ -144,8 +144,9 @@ class CsvUndecodableBytesTest
                 loadFailure(new CsvTableProvider(), uri), metaFailure(new CsvTableProvider(), uri)
         })
         {
-            assertNames(message, "alz.csv", "row 3", "TSVAL", "line 4", "UTF-8", "Charset", "92",
-                    "Reopen the file");
+            assertNames(message, "row 3", "TSVAL", "line 4", "UTF-8 (the default)", "Charset",
+                    "bytes 92 at byte 33", "Reopen the file");
+            assertTrue(message.startsWith("alz.csv: "), message);
             assertFalse(message.contains("truncated"), message);
         }
     }
@@ -320,8 +321,34 @@ class CsvUndecodableBytesTest
                 new Bytes().text("A,B\n# note ").raw(BAD).text("\n1,2\n").toBytes());
 
         String message = loadFailure(new CsvTableProvider(), uri);
-        assertNames(message, "comment.csv", "line 2", "92", "not read as data", "Charset");
+        assertNames(message, "comment.csv", "line 2", "bytes 92 at byte 12", "not read as data",
+                "Charset");
         assertNames(metaFailure(new CsvTableProvider(), uri), "line 2", "not read as data");
+    }
+
+
+    /** A file with no record at all, only a comment holding a bad byte, fails on that byte. */
+    @Test
+    void aBadByteInTheOnlyLineFailsAsUnreadNotAsEmpty() throws Exception
+    {
+        URI uri = write("only.csv", new Bytes().text("# note ").raw(BAD).text("\n").toBytes());
+
+        assertNames(loadFailure(new CsvTableProvider(), uri), "line 1", "not read as data");
+        assertNames(metaFailure(new CsvTableProvider(), uri), "line 1", "not read as data");
+    }
+
+
+    /** A charset the user chose is named as the "Charset" option's. */
+    @Test
+    void aConfiguredCharsetIsNamedAsTheOptions() throws Exception
+    {
+        URI uri = write("ascii.csv", new Bytes().text("A,B\n1,caf").raw(0xE9).text("\n").toBytes());
+
+        IOException e = assertThrows(IOException.class, () -> new CsvTableProvider().provide(uri,
+                CsvProviderSupplier.FI_CSV, charset("US-ASCII")));
+
+        assertNames(String.valueOf(e.getMessage()), "row 1 ", "column B",
+                "US-ASCII (the \"Charset\" option)", "E9");
     }
 
 

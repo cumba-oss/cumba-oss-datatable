@@ -393,6 +393,7 @@ class CsvRecordReaderTest
                     r::next);
             assertEquals(1, e.recordOrdinal());
             assertEquals(1, e.cellIndex());
+            assertTrue(String.valueOf(e.getMessage()).contains("record 1, cell 2"), e.getMessage());
             assertEquals("Caf\uDFFF", e.cellText());
             CsvDecodingReader.Run run = Objects.requireNonNull(e.run());
             assertEquals("E9", run.hexBytes());

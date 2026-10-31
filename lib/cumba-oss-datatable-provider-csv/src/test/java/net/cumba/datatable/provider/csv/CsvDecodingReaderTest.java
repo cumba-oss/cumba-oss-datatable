@@ -22,6 +22,9 @@ import org.junit.jupiter.api.Test;
  * {@link CsvDecodingReader} on its own: strict decoding, one marker per undecodable run, the run's
  * position, and the read contract a parser relies on.
  */
+// Every reader here decodes an in-memory byte array: there is no resource to close (closing is
+// tested on its own, closeClosesTheStream).
+@SuppressWarnings("PMD.CloseResource")
 class CsvDecodingReaderTest
 {
 
@@ -285,6 +288,21 @@ class CsvDecodingReaderTest
         assertEquals("\uD83C\uDFFF\uDFFF\n", readAll(r, 1));
         assertEquals(2, r.firstRun().charOffset());
         assertEquals(4, r.firstRun().byteOffset());
+    }
+
+
+    /**
+     * A read into the middle of the caller's buffer fills it from the offset and counts from it.
+     */
+    @Test
+    void aReadAtAnOffsetFillsFromTheOffset() throws IOException
+    {
+        CsvDecodingReader r = reader(ascii("abc"), UTF8);
+        char[] buf = new char[10];
+
+        assertEquals(3, r.read(buf, 4, 5));
+        assertEquals("abc", new String(buf, 4, 3));
+        assertEquals(-1, r.read(buf, 4, 5));
     }
 
 

@@ -428,12 +428,14 @@ public class CsvTableProvider extends AbstractDataTableProvider
     @Override
     public DataTableMeta provideMetaData(URI aURI, @Nullable FileInfo aFileInfo) throws IOException
     {
+        // The decoder reads nothing until the parser starts: buildParserSettings still sees the
+        // stream at its start (mark/reset).
         try (InputStream in = URIHelper.openStream(aURI);
-                BufferedInputStream bin = new BufferedInputStream(in, 65_536))
+                BufferedInputStream bin = new BufferedInputStream(in, 65_536);
+                CsvDecodingReader decoder = new CsvDecodingReader(bin, getCharset()))
         {
             CsvParserSettings ps = buildParserSettings(bin);
 
-            CsvDecodingReader decoder = new CsvDecodingReader(bin, getCharset());
             CsvRecordReader parser = new CsvRecordReader(ps, decoder);
 
             CsvRecord headRow = null;
@@ -502,12 +504,14 @@ public class CsvTableProvider extends AbstractDataTableProvider
     @Override
     public IDataTable provide(URI aURI, @Nullable FileInfo aFileInfo) throws IOException
     {
+        // The decoder reads nothing until the parser starts: buildParserSettings still sees the
+        // stream at its start (mark/reset).
         try (InputStream in = URIHelper.openStream(aURI);
-                BufferedInputStream bin = new BufferedInputStream(in, 65_536))
+                BufferedInputStream bin = new BufferedInputStream(in, 65_536);
+                CsvDecodingReader decoder = new CsvDecodingReader(bin, getCharset()))
         {
             CsvParserSettings ps = buildParserSettings(bin);
 
-            CsvDecodingReader decoder = new CsvDecodingReader(bin, getCharset());
             CsvRecordReader parser = new CsvRecordReader(ps, decoder);
 
             CsvTableDataParser tblParser;

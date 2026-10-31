@@ -181,11 +181,10 @@ final class CsvRecordReader
             return null;
         }
         recordOrdinal++;
-        CsvDecodingReader d = decoder;
-        if (d != null && d.hasRuns())
+        if (decoder != null && decoder.hasRuns())
         {
             // Before anything reads currentParsedContent(): it resets the length the span needs.
-            failOnMarker(row, d);
+            failOnMarker(row, decoder);
         }
         int kinds = aEveryQuote ? 0 : flaggedCellKinds(row);
         if (!aEveryQuote && kinds == 0)

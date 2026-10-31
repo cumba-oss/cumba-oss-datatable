@@ -120,9 +120,8 @@ final class CsvDecodingReader extends Reader
 
     private boolean lastWasCr;
 
-    private final List<Run> runs = new CopyOnWriteArrayList<>();
-
-    private volatile boolean hasRuns;
+    /** The only state the parser thread reads; everything else stays on the reading thread. */
+    private final RunLog runs = new RunLog();
 
     /**
      * Creates the reader.
@@ -162,7 +161,7 @@ final class CsvDecodingReader extends Reader
      */
     boolean hasRuns()
     {
-        return hasRuns;
+        return runs.any;
     }
 
 
@@ -174,7 +173,7 @@ final class CsvDecodingReader extends Reader
     @Nullable
     Run firstRun()
     {
-        return hasRuns ? runs.get(0) : null;
+        return runs.any ? runs.list.get(0) : null;
     }
 
 
@@ -191,11 +190,11 @@ final class CsvDecodingReader extends Reader
     @Nullable
     Run firstRunIn(long aFrom, long aTo)
     {
-        if (!hasRuns)
+        if (!runs.any)
         {
             return null;
         }
-        for (Run r : runs)
+        for (Run r : runs.list)
         {
             if (r.charOffset() >= aFrom && r.charOffset() < aTo)
             {
@@ -263,18 +262,16 @@ final class CsvDecodingReader extends Reader
 
     /**
      * Decodes the next character(s) into {@link #spill}, for a caller's buffer too small for a
-     * surrogate pair; counted (lines, chars) as they are decoded, like every other character.
+     * surrogate pair; counted (lines, chars) as they are decoded, like every other character. A
+     * coder error here is left alone: the bytes stay unread, so the next direct decode meets and
+     * records it, after the spilled characters.
      */
     private void decodeIntoSpill()
     {
         spill.clear();
-        CoderResult cr = decoder.decode(bytes, spill, endOfInput);
+        decoder.decode(bytes, spill, endOfInput);
         countLines(spill.array(), 0, spill.position());
         spill.flip();
-        if (cr.isError())
-        {
-            recordRun(cr.length());
-        }
     }
 
 
@@ -286,7 +283,7 @@ final class CsvDecodingReader extends Reader
         try
         {
             int r = in.read(bytes.array(), bytes.position(), bytes.remaining());
-            if (r < 0)
+            if (r == -1)
             {
                 endOfInput = true;
             }
@@ -316,12 +313,12 @@ final class CsvDecodingReader extends Reader
         bytes.get(start, run);
         bytes.position(start + aLength);
         boolean atEnd = endOfInput && !bytes.hasRemaining();
-        if (runs.size() < MAX_RUNS)
+        if (runs.list.size() < MAX_RUNS)
         {
-            runs.add(new Run(line, bufferStart + start, charsEmitted, HEX.formatHex(run), atEnd,
-                    atEnd || isIncompleteSequence(run, aLength)));
+            runs.list.add(new Run(line, bufferStart + start, charsEmitted, HEX.formatHex(run),
+                    atEnd, atEnd || isIncompleteSequence(run)));
         }
-        hasRuns = true;
+        runs.any = true;
         markerPending = true;
     }
 
@@ -330,12 +327,8 @@ final class CsvDecodingReader extends Reader
      * Tells whether {@code aRun} is the start of a longer sequence: a fresh decoder, told more
      * input may follow, asks for more instead of reporting an error.
      */
-    private boolean isIncompleteSequence(byte[] aRun, int aLength)
+    private boolean isIncompleteSequence(byte[] aRun)
     {
-        if (aLength > aRun.length)
-        {
-            return false;
-        }
         CharsetDecoder probe = charset.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
                 .onUnmappableCharacter(CodingErrorAction.REPORT);
         ByteBuffer src = ByteBuffer.wrap(aRun);
@@ -380,6 +373,18 @@ final class CsvDecodingReader extends Reader
         charsEmitted += aTo - aFrom;
     }
 
+    /**
+     * The runs, shared with the parser thread: a copy-on-write list (at most {@link #MAX_RUNS}
+     * appends, every read a safe-published snapshot) and a {@code volatile} flag written after the
+     * append. Nothing else of the reader is read off the reading thread.
+     */
+    private static final class RunLog
+    {
+
+        final List<Run> list = new CopyOnWriteArrayList<>();
+
+        volatile boolean any;
+    }
 
     @Override
     public void close() throws IOException
