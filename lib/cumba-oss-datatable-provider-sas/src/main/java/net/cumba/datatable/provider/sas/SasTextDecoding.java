@@ -154,13 +154,8 @@ public final class SasTextDecoding
         }
         b.append(" cannot be decoded with charset ").append(aCause.getCharsetName()).append(" (")
                 .append(aCharsetOrigin).append("): bytes ").append(aCause.getHexBytes())
-                .append(" at byte ").append(aCause.getByteOffset() + 1).append('.');
-        if (aCause.isAtEnd())
-        {
-            b.append(" The value ends inside a multi-byte character - it was probably truncated"
-                    + " by the program that wrote the file.");
-        }
-        b.append(' ').append(aRemedy);
+                .append(" at byte ").append(aCause.getByteOffset() + 1).append('.')
+                .append(aCause.getTruncationHint()).append(' ').append(aRemedy);
         return b.toString();
     }
 
@@ -180,6 +175,8 @@ public final class SasTextDecoding
 
         private final boolean atEnd;
 
+        private final String truncationHint;
+
         private final String charsetName;
 
         /**
@@ -194,6 +191,7 @@ public final class SasTextDecoding
             this.byteOffset = aCause.getByteOffset();
             this.hexBytes = aCause.getHexBytes();
             this.atEnd = aCause.isAtEnd();
+            this.truncationHint = StrictText.truncationHint(aCause);
             this.charsetName = aCause.getCharsetName();
         }
 
@@ -228,6 +226,19 @@ public final class SasTextDecoding
         public boolean isAtEnd()
         {
             return atEnd;
+        }
+
+
+        /**
+         * Returns the sentence a message adds when the value ends inside, or with the first byte
+         * of, a multi-byte character ({@link StrictText#truncationHint}), with a leading space; the
+         * empty string otherwise.
+         *
+         * @return the hint
+         */
+        public String getTruncationHint()
+        {
+            return truncationHint;
         }
 
 

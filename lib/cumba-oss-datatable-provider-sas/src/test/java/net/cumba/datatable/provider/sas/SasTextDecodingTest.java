@@ -164,6 +164,29 @@ class SasTextDecodingTest
     }
 
 
+    /**
+     * A value that ends with a lone lead byte (a two-byte character cut after its first byte, or
+     * windows-1252 text read as UTF-8) gets the weaker hint: it may have been truncated, or the
+     * charset is wrong.
+     */
+    @Test
+    void aLoneLeadByteAtTheEndMayBeACutOrTheWrongCharset()
+    {
+        UndecodableTextException lead = assertThrows(UndecodableTextException.class,
+                () -> decode(new byte[]
+                {
+                        'C', 'a', 'f', (byte) 0xC3
+                }, StandardCharsets.UTF_8));
+
+        String message = SasTextDecoding.message("f.xpt", "TXT", null, 1, lead,
+                "the \"Charset\" option", "Remedy.");
+
+        assertTrue(message.contains("C3"), message);
+        assertTrue(message.contains("may have been truncated, or the charset is wrong"), message);
+        assertFalse(message.contains("probably truncated"), message);
+    }
+
+
     @Test
     void aMetadataFieldIsNamedInsteadOfARow()
     {
