@@ -72,7 +72,7 @@ class XptCharsetReachesTheDecoderTest
         IOException e = assertThrows(IOException.class,
                 () -> new XptTableProvider().provide(file.toUri(), XptProviderSupplier.FI_XPT));
         assertNames(String.valueOf(e.getMessage()), "charset.xpt", "TXT", "row 1", "UTF-8",
-                "\"Charset\"", "E9", "Open With Properties");
+                "\"Charset\"", "E9", "Reopen the file");
     }
 
 

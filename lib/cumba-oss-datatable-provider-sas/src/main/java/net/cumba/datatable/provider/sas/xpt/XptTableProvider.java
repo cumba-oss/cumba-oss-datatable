@@ -81,10 +81,10 @@ public class XptTableProvider extends AbstractDataTableProvider
             "Charset", //
             "Character set used to decode string variables and labels in the XPT file; XPT does"
                     + " not record one. A value the charset cannot decode fails the load and names"
-                    + " the variable and row. A single-byte charset (ISO-8859-1, windows-1252, ...)"
-                    + " decodes every byte, so a wrong choice there shows as wrong characters, not"
-                    + " as an error. The list is a set of common suggestions; any JVM-supported"
-                    + " charset name may be entered.", //
+                    + " the variable and row. ISO-8859-1 decodes every byte and the windows-125x"
+                    + " charsets almost every byte, so a wrong choice there usually shows as wrong"
+                    + " characters, not as an error. The list is a set of common suggestions; any"
+                    + " JVM-supported charset name may be entered.", //
             StandardCharsets.UTF_8.name(), //
             StandardCharsets.UTF_8.name(), //
             "US-ASCII", //
@@ -118,8 +118,8 @@ public class XptTableProvider extends AbstractDataTableProvider
     private boolean libraryMember;
 
     /** The remedy an undecodable value of a single file names (XU-P4). */
-    static final String REMEDY_FILE = "Choose the file's charset in the \"Charset\" option"
-            + " (Open With Properties...).";
+    static final String REMEDY_FILE = "Reopen the file and choose its charset in the \"Charset\""
+            + " option.";
 
     /** The remedy an undecodable value of a library member names (XU-Q6). */
     static final String REMEDY_MEMBER = "Reopen the library with another Charset.";

@@ -245,10 +245,11 @@ public class BdatTableProvider extends AbstractDataTableProvider
             "Charset", //
             "Character set used to decode string variables and labels in the SAS7BDAT file."
                     + " SAS7BDAT records its encoding; this overrides it. A value the charset"
-                    + " cannot decode fails the load and names the variable and row. A single-byte"
-                    + " charset (ISO-8859-1, windows-1252, ...) decodes every byte, so a wrong"
-                    + " choice there shows as wrong characters, not as an error. The list is a set"
-                    + " of common suggestions; any JVM-supported charset name may be entered.", //
+                    + " cannot decode fails the load and names the variable and row. ISO-8859-1"
+                    + " decodes every byte and the windows-125x charsets almost every byte, so a"
+                    + " wrong choice there usually shows as wrong characters, not as an error. The"
+                    + " list is a set of common suggestions; any JVM-supported charset name may be"
+                    + " entered.", //
             DECLARED_CHARSET, //
             DECLARED_CHARSET, //
             StandardCharsets.UTF_8.name(), //
@@ -266,12 +267,12 @@ public class BdatTableProvider extends AbstractDataTableProvider
     private static final List<Property> FILE_PROPERTIES = List.of(PROP_CHARSET);
 
     /** The remedy when the user chose the charset (XU-P4). */
-    static final String REMEDY_OVERRIDE = "Choose the file's charset in the \"Charset\" option"
-            + " (Open With Properties...).";
+    static final String REMEDY_OVERRIDE = "Reopen the file and choose its charset in the"
+            + " \"Charset\" option.";
 
     /** The remedy when the charset is the file's own (XU-P4). */
-    static final String REMEDY_DECLARED = "Choose a Charset to override the declared encoding"
-            + " (Open With Properties...).";
+    static final String REMEDY_DECLARED = "Reopen the file and choose a Charset to override the"
+            + " declared encoding.";
 
     /**
      * The charset the user chose to override the declared encoding with ({@link #PROP_CHARSET}), or
