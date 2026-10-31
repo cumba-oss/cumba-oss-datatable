@@ -558,11 +558,11 @@ class XptLibraryProviderTest
         byte[] row = "ok      ".getBytes(StandardCharsets.US_ASCII);
         java.nio.file.Path file = aTmp.resolve("two.xpt");
         java.nio.file.Files.write(file,
-                net.cumba.datatable.provider.sas.xpt.XptCharsetReachesTheDecoderTest.xptLibrary(
-                        net.cumba.datatable.provider.sas.xpt.XptCharsetReachesTheDecoderTest
-                                .xptMember("GOOD", 8, new byte[0], List.of(row)),
-                        net.cumba.datatable.provider.sas.xpt.XptCharsetReachesTheDecoderTest
-                                .xptMember("BAD", 8, groesse, List.of(row))));
+                net.cumba.datatable.provider.sas.xpt.XptTestFiles.xptLibrary(
+                        net.cumba.datatable.provider.sas.xpt.XptTestFiles.xptMember("GOOD", 8,
+                                new byte[0], List.of(row)),
+                        net.cumba.datatable.provider.sas.xpt.XptTestFiles.xptMember("BAD", 8,
+                                groesse, List.of(row))));
 
         try (IDataTableLibrary lib = provider.provide(file.toUri(), XptProviderSupplier.FI_XPT,
                 Map.of()))
