@@ -5,10 +5,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.univocity.parsers.csv.CsvParserSettings;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.StringReader;
+import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 import net.cumba.datatable.values.MissingValue;
 import org.junit.jupiter.api.Test;
@@ -351,5 +355,102 @@ class CsvRecordReaderTest
         {
             r.stopParsing();
         }
+    }
+
+
+    /** A reader over {@code aBytes} decoded strictly as UTF-8, as the provider parses. */
+    private static CsvRecordReader decodingReader(byte[] aBytes)
+    {
+        CsvParserSettings ps = new CsvParserSettings();
+        ps.setReadInputOnSeparateThread(false);
+        ps.setLineSeparatorDetectionEnabled(true);
+        CsvDecodingReader in = new CsvDecodingReader(new ByteArrayInputStream(aBytes),
+                StandardCharsets.UTF_8);
+        CsvRecordReader r = new CsvRecordReader(ps, in);
+        r.beginParsing(in);
+        return r;
+    }
+
+
+    private static byte[] utf8(String aText, int aBadByte, String aRest)
+    {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        out.writeBytes(aText.getBytes(StandardCharsets.UTF_8));
+        out.write(aBadByte);
+        out.writeBytes(aRest.getBytes(StandardCharsets.UTF_8));
+        return out.toByteArray();
+    }
+
+
+    @Test
+    void aRecordHoldingTheMarkerFailsWithItsOrdinalAndCell()
+    {
+        CsvRecordReader r = decodingReader(utf8("A,B\nx,Caf", 0xE9, "\n"));
+        try
+        {
+            assertEquals("A", Objects.requireNonNull(r.next()).getValue(0));
+            CsvUndecodableTextException e = assertThrows(CsvUndecodableTextException.class,
+                    r::next);
+            assertEquals(1, e.recordOrdinal());
+            assertEquals(1, e.cellIndex());
+            assertEquals("Caf\uDFFF", e.cellText());
+            CsvDecodingReader.Run run = Objects.requireNonNull(e.run());
+            assertEquals("E9", run.hexBytes());
+            assertEquals(2, run.line());
+            // E9 opens a three-byte sequence and ends the value: probably truncated (XU-Q8 a)
+            assertTrue(e.truncated());
+        }
+        finally
+        {
+            r.stopParsing();
+        }
+    }
+
+
+    /** A valid pair ending in U+DFFF beside a bad cell: only the bad cell fails (MED-1). */
+    @Test
+    void aValidPairBesideABadCellFailsOnlyTheBadCell()
+    {
+        String skinTone = new String(Character.toChars(0x1F3FF));
+        CsvRecordReader r = decodingReader(utf8(skinTone + ",,x", 0x92, "y\n"));
+        try
+        {
+            CsvUndecodableTextException e = assertThrows(CsvUndecodableTextException.class,
+                    r::next);
+            assertEquals(0, e.recordOrdinal());
+            assertEquals(2, e.cellIndex());
+            assertFalse(e.truncated(), "0x92 cannot start a sequence");
+        }
+        finally
+        {
+            r.stopParsing();
+        }
+    }
+
+
+    /** Without a decoder, a literal unpaired U+DFFF is text: the scan is gated by the flag. */
+    @Test
+    void withoutADecoderALiteralMarkerIsText()
+    {
+        CsvRecordReader r = reader("a,b\uDFFF\n");
+        try
+        {
+            assertEquals("b\uDFFF", Objects.requireNonNull(r.next()).getValue(1));
+        }
+        finally
+        {
+            r.stopParsing();
+        }
+    }
+
+
+    @Test
+    void anUnpairedMarkerIsOneWithoutAHighSurrogateBeforeIt()
+    {
+        assertEquals(0, CsvRecordReader.unpairedMarker("\uDFFF"));
+        assertEquals(-1, CsvRecordReader.unpairedMarker("\uD83C\uDFFF"));
+        assertEquals(2, CsvRecordReader.unpairedMarker("\uD83C\uDFFF\uDFFF"));
+        assertEquals(1, CsvRecordReader.unpairedMarker("a\uDFFF\uD83C\uDFFF"));
+        assertEquals(-1, CsvRecordReader.unpairedMarker("plain"));
     }
 }

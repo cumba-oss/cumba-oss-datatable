@@ -1,5 +1,9 @@
 package net.cumba.datatable.provider.csv;
 
+// OSS-IDENTITY provider-csv-decoding: byte-identical in cumba-datatable and cumba-oss-datatable.
+// Edit in cumba-datatable, then copy; check_oss_identity.py fails on any divergence.
+
+import com.univocity.parsers.common.ParsingContext;
 import com.univocity.parsers.csv.CsvFormat;
 import com.univocity.parsers.csv.CsvParser;
 import com.univocity.parsers.csv.CsvParserSettings;
@@ -42,6 +46,17 @@ import org.jspecify.annotations.Nullable;
  * <i>"yes any quoted value is always a string."</i>), so a sample record is re-read whenever its
  * raw text holds the quote character at all. The sample is bounded (the guess row count), so a
  * quote-everything export pays the second parse for those rows only.
+ * <p>
+ * <b>Undecodable bytes</b> (owner ruling XU-Q1 ⓒ). Parsing through a {@link CsvDecodingReader},
+ * every byte run the charset cannot decode arrives as an unpaired
+ * {@link CsvDecodingReader#UNDECODABLE} inside a cell -- unpaired meaning the character before it
+ * in the cell is not a high surrogate, since U+DFFF is also the low half of valid pairs such as
+ * U+1F3FF. Each record costs one {@code volatile} read of the decoder's flag; only once a run was
+ * met are the record's cells scanned, and the first marker fails the record with a
+ * {@link CsvUndecodableTextException} naming its ordinal, cell and run. The run is matched by its
+ * character offset: the record spans {@code [currentChar - currentParsedContentLength,
+ * currentChar)} of univocity's context, and its first marker belongs to the first run recorded in
+ * that span (a run in a skipped comment line lies outside every record).
  */
 final class CsvRecordReader
 {
@@ -82,8 +97,38 @@ final class CsvRecordReader
     /** How many records went through the twin -- the cost this class promises to confine. */
     private int reReads;
 
+    /**
+     * The strict reader the input is parsed through, or {@code null} for an already-decoded one.
+     */
+    private final @Nullable CsvDecodingReader decoder;
+
+    /** The ordinal of the record last read: {@code 0} the header, then the 1-based table rows. */
+    private long recordOrdinal = -1;
+
+    /**
+     * Creates a reader for already-decoded text: no undecodable byte can reach it.
+     *
+     * @param aSettings
+     *            the parser settings
+     */
     CsvRecordReader(CsvParserSettings aSettings)
     {
+        this(aSettings, null);
+    }
+
+
+    /**
+     * Creates a reader whose input is decoded by {@code aDecoder}: a record holding one of its
+     * markers fails with a {@link CsvUndecodableTextException}.
+     *
+     * @param aSettings
+     *            the parser settings
+     * @param aDecoder
+     *            the decoding reader {@link #beginParsing(Reader)} will be given, or {@code null}
+     */
+    CsvRecordReader(CsvParserSettings aSettings, @Nullable CsvDecodingReader aDecoder)
+    {
+        decoder = aDecoder;
         settings = aSettings;
         parser = new CsvParser(aSettings);
         quote = aSettings.getFormat().getQuote();
@@ -135,6 +180,13 @@ final class CsvRecordReader
         {
             return null;
         }
+        recordOrdinal++;
+        CsvDecodingReader d = decoder;
+        if (d != null && d.hasRuns())
+        {
+            // Before anything reads currentParsedContent(): it resets the length the span needs.
+            failOnMarker(row, d);
+        }
         int kinds = aEveryQuote ? 0 : flaggedCellKinds(row);
         if (!aEveryQuote && kinds == 0)
         {
@@ -147,6 +199,55 @@ final class CsvRecordReader
         }
         reReads++;
         return new CsvRecord(row, quotedCells(row, quoteKeeper().parseLine(raw), quote));
+    }
+
+
+    /**
+     * Fails the record if one of its cells holds an unpaired marker.
+     *
+     * @throws CsvUndecodableTextException
+     *             for the first marker, in cell order
+     */
+    private void failOnMarker(String[] aRow, CsvDecodingReader aDecoder)
+    {
+        for (int i = 0; i < aRow.length; i++)
+        {
+            String cell = aRow[i];
+            if (cell == null)
+            {
+                continue;
+            }
+            int at = unpairedMarker(cell);
+            if (at >= 0)
+            {
+                ParsingContext ctx = parser.getContext();
+                long end = ctx.currentChar();
+                CsvDecodingReader.Run run = aDecoder
+                        .firstRunIn(end - ctx.currentParsedContentLength(), end);
+                // XU-Q8 ⓐ: a value that ends inside a multi-byte sequence was probably cut off.
+                boolean truncated = run != null && run.incomplete() && at == cell.length() - 1;
+                throw new CsvUndecodableTextException(recordOrdinal, i, cell, run, truncated);
+            }
+        }
+    }
+
+
+    /**
+     * The index of the first unpaired {@link CsvDecodingReader#UNDECODABLE} in {@code aCell}, or
+     * {@code -1}: one not preceded by a high surrogate (then it is the low half of a valid pair).
+     */
+    static int unpairedMarker(String aCell)
+    {
+        int at = aCell.indexOf(CsvDecodingReader.UNDECODABLE);
+        while (at >= 0)
+        {
+            if (at == 0 || !Character.isHighSurrogate(aCell.charAt(at - 1)))
+            {
+                return at;
+            }
+            at = aCell.indexOf(CsvDecodingReader.UNDECODABLE, at + 1);
+        }
+        return -1;
     }
 
 

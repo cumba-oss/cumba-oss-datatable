@@ -2,6 +2,8 @@ package net.cumba.datatable.provider.csv;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -116,8 +118,9 @@ class CsvTableProviderMetaDataTest
 
     /**
      * E3 (PLAN-provider-encoding-metadata): CSV declares no charset, so the pair names the charset
-     * the provider decoded with and whether a non-default one was requested. Absent, blank, the
-     * default itself or an unusable name all read the default UTF-8 as {@code DEFAULT}.
+     * the provider decoded with and whether a non-default one was requested. Absent, blank or the
+     * default itself read the default UTF-8 as {@code DEFAULT}; an unusable name fails
+     * ({@link #anUnusableCharsetNameFailsBothReads()}).
      */
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.CsvSource(delimiter = '|', nullValues = "<none>", value =
@@ -126,7 +129,6 @@ class CsvTableProviderMetaDataTest
             "UTF-8|UTF-8|DEFAULT", //
             "utf8|UTF-8|DEFAULT", //
             "' '|UTF-8|DEFAULT", //
-            "no-such-charset|UTF-8|DEFAULT", //
             "ISO-8859-1|ISO-8859-1|CONFIGURED", //
             "windows-1252|windows-1252|CONFIGURED"
     })
@@ -147,6 +149,28 @@ class CsvTableProviderMetaDataTest
         {
             assertEquals(aEncoding, meta.getMetaData("Encoding"), aRequested);
             assertEquals(aSource, meta.getMetaData("EncodingSource"), aRequested);
+        }
+    }
+
+
+    /**
+     * An unusable name fails the metadata read and the load alike, naming it (owner ruling XU-Q2:
+     * never silently UTF-8).
+     */
+    @Test
+    void anUnusableCharsetNameFailsBothReads() throws Exception
+    {
+        URI uri = writeTempCsv("NAME\nAlice\n");
+        java.util.Map<net.cumba.datatable.io.Property, String> props = new java.util.HashMap<>();
+        props.put(CsvTableProvider.PROP_CHARSET, "no-such-charset");
+
+        IOException meta = assertThrows(IOException.class, () -> new CsvTableProvider()
+                .provideMetaData(uri, CsvProviderSupplier.FI_CSV, props));
+        IOException load = assertThrows(IOException.class,
+                () -> new CsvTableProvider().provide(uri, CsvProviderSupplier.FI_CSV, props));
+        for (IOException e : java.util.List.of(meta, load))
+        {
+            assertTrue(String.valueOf(e.getMessage()).contains("no-such-charset"), e.getMessage());
         }
     }
 

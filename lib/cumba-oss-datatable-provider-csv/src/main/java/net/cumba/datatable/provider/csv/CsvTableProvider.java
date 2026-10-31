@@ -59,8 +59,12 @@ public class CsvTableProvider extends AbstractDataTableProvider
      */
     public static final Property PROP_CHARSET = Property.forOneOfOrCustom(//
             "Charset", //
-            "Character set used to decode the CSV file. The list is a set of common "
-                    + "suggestions; any JVM-supported charset name may be entered.", //
+            "Character set used to decode the CSV file; CSV does not record one. A value the "
+                    + "charset cannot decode stops the load and names the row, column and line. "
+                    + "ISO-8859-1 decodes every byte and the windows-125x charsets almost every "
+                    + "byte, so a wrong choice there usually shows as wrong characters, not as an "
+                    + "error. The list is a set of common suggestions; any JVM-supported charset "
+                    + "name may be entered.", //
             StandardCharsets.UTF_8.name(), //
             StandardCharsets.UTF_8.name(), //
             "US-ASCII", //
@@ -152,10 +156,16 @@ public class CsvTableProvider extends AbstractDataTableProvider
 
 
     /**
-     * Resolve a {@link Charset} from the given property map, falling back to UTF-8 if unset or
-     * unparseable.
+     * Resolve a {@link Charset} from the given property map: an absent map or a blank value is the
+     * {@link #PROP_CHARSET} default (UTF-8); any other value must name a charset the JVM supports
+     * (owner ruling XU-Q2: the user's choice is never silently replaced).
+     *
+     * @throws IOException
+     *             if the value is not a legal charset name or the JVM does not support it; the
+     *             message names the value and the "Charset" option
      */
-    public static Charset resolveCharset(Map<Property, String> aProperties)
+    public static Charset resolveCharset(@Nullable Map<Property, String> aProperties)
+        throws IOException
     {
         if (aProperties == null)
         {
@@ -166,22 +176,30 @@ public class CsvTableProvider extends AbstractDataTableProvider
         // non-blank arm is asserted explicitly; Property.defaultValue() is non-null by record
         // component.
         String name = CDT.isBlankOrNull(requested) ? PROP_CHARSET.defaultValue()
-                : Objects.requireNonNull(requested);
+                : Objects.requireNonNull(requested).trim();
+        boolean supported;
         try
         {
-            return Charset.forName(name);
+            supported = Charset.isSupported(name);
         }
-        catch (Exception _)
+        catch (IllegalArgumentException ex)
         {
-            return StandardCharsets.UTF_8;
+            throw new IOException("The \"Charset\" option names '" + name
+                    + "', which is not a legal charset name.", ex);
         }
+        if (!supported)
+        {
+            throw new IOException("The \"Charset\" option names '" + name
+                    + "', which this Java runtime does not support.");
+        }
+        return Charset.forName(name);
     }
 
 
     /**
      * Records the charset this provider decodes with (E3, PLAN-provider-encoding-metadata): CSV
      * declares none, so it is {@code CONFIGURED} when it differs from the {@link #PROP_CHARSET}
-     * default, else {@code DEFAULT} (an absent, blank or unusable request resolves to the default).
+     * default, else {@code DEFAULT} (an absent or blank request resolves to the default).
      */
     private void setEncodingOf(DataTableMetaSupport aSupport)
     {
@@ -192,11 +210,51 @@ public class CsvTableProvider extends AbstractDataTableProvider
 
 
     /**
+     * Whether the charset came from the "Charset" option, by the rule of {@link #setEncodingOf}.
+     */
+    private boolean charsetConfigured()
+    {
+        return !getCharset().equals(Charset.forName(PROP_CHARSET.defaultValue()));
+    }
+
+
+    /**
+     * Translates an undecodable cell into the load's {@code IOException} (XU-P4 tokens).
+     *
+     * @param aHeader
+     *            the header record, or {@code null} when the header itself failed
+     */
+    private IOException undecodable(URI aURI, CsvUndecodableTextException aCause,
+            @Nullable CsvRecord aHeader)
+    {
+        return aCause.toIOException(aURI, aHeader, getCharset(), charsetConfigured());
+    }
+
+
+    /**
+     * At the end of the input: a run no record claimed sits in a line the parser skipped (a comment
+     * line) and still fails the load (CSV-P5).
+     */
+    private void failOnUnreadRun(URI aURI, CsvDecodingReader aDecoder) throws IOException
+    {
+        CsvDecodingReader.Run run = aDecoder.firstRun();
+        if (run != null)
+        {
+            throw CsvUndecodableTextException.unread(aURI, run, getCharset(), charsetConfigured());
+        }
+    }
+
+
+    /**
      * Apply all provider properties from the given map onto this provider's state. Missing or blank
      * entries leave the corresponding field at its default (auto-detect for delimiter and line
      * separator).
+     *
+     * @throws IOException
+     *             if the "Charset" value names no charset the JVM supports
+     *             ({@link #resolveCharset(Map)})
      */
-    protected void applyProperties(Map<Property, String> aProperties)
+    protected void applyProperties(@Nullable Map<Property, String> aProperties) throws IOException
     {
         setCharset(resolveCharset(aProperties));
         if (aProperties == null)
@@ -310,6 +368,8 @@ public class CsvTableProvider extends AbstractDataTableProvider
      */
     private @Nullable String peekFirstLine(URI aUri)
     {
+        // Lenient on purpose (CSV-P4): this line only seeds the delimiter default of the dialog in
+        // which the user picks the charset; failing here would block the remedy.
         try (InputStream in = URIHelper.openStream(aUri);
                 BufferedReader br = new BufferedReader(new InputStreamReader(in, getCharset())))
         {
@@ -373,15 +433,18 @@ public class CsvTableProvider extends AbstractDataTableProvider
         {
             CsvParserSettings ps = buildParserSettings(bin);
 
-            CsvRecordReader parser = new CsvRecordReader(ps);
+            CsvDecodingReader decoder = new CsvDecodingReader(bin, getCharset());
+            CsvRecordReader parser = new CsvRecordReader(ps, decoder);
 
+            CsvRecord headRow = null;
             try
             {
-                parser.beginParsing(new InputStreamReader(bin, getCharset()));
+                parser.beginParsing(decoder);
 
-                CsvRecord headRow = parser.next();
+                headRow = parser.next();
                 if (headRow == null)
                 {
+                    failOnUnreadRun(aURI, decoder);
                     throw new IOException("CSV file is empty (no header row).");
                 }
 
@@ -396,6 +459,13 @@ public class CsvTableProvider extends AbstractDataTableProvider
                     {
                         break;
                     }
+                }
+                if (row == null)
+                {
+                    // The whole input was read: a run in a skipped line fails the read too. A
+                    // sample that stopped early never looks past it -- whatever the read-ahead
+                    // thread decoded beyond the sample must not decide the outcome (CSV-P5).
+                    failOnUnreadRun(aURI, decoder);
                 }
 
                 DataTableMetaSupport dtms = new DataTableMetaSupport(getMetadata());
@@ -417,6 +487,10 @@ public class CsvTableProvider extends AbstractDataTableProvider
 
                 return dtms.getTableMeta().build();
             }
+            catch (CsvUndecodableTextException e)
+            {
+                throw undecodable(aURI, e, headRow);
+            }
             finally
             {
                 parser.stopParsing();
@@ -433,17 +507,20 @@ public class CsvTableProvider extends AbstractDataTableProvider
         {
             CsvParserSettings ps = buildParserSettings(bin);
 
-            CsvRecordReader parser = new CsvRecordReader(ps);
+            CsvDecodingReader decoder = new CsvDecodingReader(bin, getCharset());
+            CsvRecordReader parser = new CsvRecordReader(ps, decoder);
 
             CsvTableDataParser tblParser;
+            CsvRecord headRow = null;
             try
             {
-                parser.beginParsing(new InputStreamReader(bin, getCharset()));
+                parser.beginParsing(decoder);
 
                 // head row contains column names
-                CsvRecord headRow = parser.next();
+                headRow = parser.next();
                 if (headRow == null)
                 {
+                    failOnUnreadRun(aURI, decoder);
                     throw new IOException("CSV file is empty (no header row).");
                 }
 
@@ -493,6 +570,11 @@ public class CsvTableProvider extends AbstractDataTableProvider
                 {
                     tblParser.addDataRow(row);
                 }
+                failOnUnreadRun(aURI, decoder);
+            }
+            catch (CsvUndecodableTextException e)
+            {
+                throw undecodable(aURI, e, headRow);
             }
             finally
             {
@@ -530,6 +612,8 @@ public class CsvTableProvider extends AbstractDataTableProvider
         {
             // we allow a first line of up to 1MB
             aStream.mark(1_048_576);
+            // Lenient on purpose (CSV-P4): only candidate delimiters are counted here; a byte the
+            // charset cannot decode is reported by the strict parse that follows.
             String line = new BufferedReader(new InputStreamReader(aStream, getCharset()))
                     .readLine();
             aStream.reset();

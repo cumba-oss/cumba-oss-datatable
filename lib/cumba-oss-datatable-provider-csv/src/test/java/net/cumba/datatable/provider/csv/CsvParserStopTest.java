@@ -2,6 +2,7 @@ package net.cumba.datatable.provider.csv;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.univocity.parsers.csv.CsvParserSettings;
@@ -25,8 +26,9 @@ import org.junit.jupiter.api.io.TempDir;
  * of buffers; once they are full it waits for the parser to take one, and closing the underlying
  * stream does not wake it -- only {@code stopParsing()} does. A read that leaves the parser running
  * therefore leaks one parked thread per open. The metadata read stops early, after the
- * type-guessing sample. (This provider has no loading progress listener, so a load cannot be
- * aborted mid-file the way the internal twin's test does it.)
+ * type-guessing sample, and so does a load that fails on an undecodable byte. (This provider has no
+ * loading progress listener, so a load cannot be aborted mid-file the way the internal twin's test
+ * does it.)
  * <p>
  * The input buffers are made tiny (a subclass of the provider adjusts its parser settings) so a
  * file of a few kilobytes fills them. Each assertion waits for the thread with a bounded
@@ -61,14 +63,20 @@ class CsvParserStopTest
 
     private URI bigCsv() throws IOException
     {
-        StringBuilder sb = new StringBuilder("A,B\n");
+        Path file = Files.createTempFile(tempDir, "stop", ".csv");
+        Files.writeString(file, "A,B\n" + bigCsvText(), StandardCharsets.UTF_8);
+        return file.toUri();
+    }
+
+
+    private static String bigCsvText()
+    {
+        StringBuilder sb = new StringBuilder();
         for (int i = 0; i < 5_000; i++)
         {
             sb.append(i).append(",x\n");
         }
-        Path file = Files.createTempFile(tempDir, "stop", ".csv");
-        Files.writeString(file, sb, StandardCharsets.UTF_8);
-        return file.toUri();
+        return sb.toString();
     }
 
 
@@ -113,6 +121,33 @@ class CsvParserStopTest
         DataTableMeta meta = provider.provideMetaData(uri, CsvProviderSupplier.FI_CSV);
 
         assertEquals(2, meta.getColumnCount());
+        assertNoReaderThreadOutlives(before);
+    }
+
+
+    /**
+     * A byte the charset cannot decode fails the load early, while most of the file is unread: the
+     * parser is stopped all the same.
+     */
+    @Test
+    void aDecodeFailureStopsTheParser() throws Exception
+    {
+        TinyBufferProvider provider = new TinyBufferProvider();
+        provider.setGuessingRowCount(2);
+        Path file = Files.createTempFile(tempDir, "bad", ".csv");
+        byte[] head = "A,B\n1,x\n2,".getBytes(StandardCharsets.UTF_8);
+        byte[] tail = bigCsvText().getBytes(StandardCharsets.UTF_8);
+        byte[] content = new byte[head.length + 1 + tail.length];
+        System.arraycopy(head, 0, content, 0, head.length);
+        content[head.length] = (byte) 0x92;
+        System.arraycopy(tail, 0, content, head.length + 1, tail.length);
+        Files.write(file, content);
+        Set<Thread> before = readerThreads();
+
+        IOException e = assertThrows(IOException.class,
+                () -> provider.provide(file.toUri(), CsvProviderSupplier.FI_CSV));
+
+        assertTrue(String.valueOf(e.getMessage()).contains("row 2"), e.getMessage());
         assertNoReaderThreadOutlives(before);
     }
 

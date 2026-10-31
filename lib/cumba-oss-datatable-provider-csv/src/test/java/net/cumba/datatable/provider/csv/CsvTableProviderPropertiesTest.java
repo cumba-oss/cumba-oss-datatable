@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
@@ -51,14 +52,14 @@ class CsvTableProviderPropertiesTest
 
 
     @Test
-    void resolveCharset_nullMapReturnsUtf8()
+    void resolveCharset_nullMapReturnsUtf8() throws IOException
     {
         assertEquals(StandardCharsets.UTF_8, CsvTableProvider.resolveCharset(null));
     }
 
 
     @Test
-    void resolveCharset_blankReturnsDefault()
+    void resolveCharset_blankReturnsDefault() throws IOException
     {
         Map<Property, String> props = new HashMap<>();
         props.put(CsvTableProvider.PROP_CHARSET, "");
@@ -69,7 +70,7 @@ class CsvTableProviderPropertiesTest
 
 
     @Test
-    void resolveCharset_validName()
+    void resolveCharset_validName() throws IOException
     {
         Map<Property, String> props = new HashMap<>();
         props.put(CsvTableProvider.PROP_CHARSET, "ISO-8859-1");
@@ -77,12 +78,32 @@ class CsvTableProviderPropertiesTest
     }
 
 
+    /**
+     * An illegal or unsupported name fails, naming it and the option (owner ruling XU-Q2: the
+     * user's choice is never silently replaced by UTF-8).
+     */
     @Test
-    void resolveCharset_invalidNameFallsBackToUtf8()
+    void resolveCharset_invalidNameFails()
+    {
+        for (String name : List.of("NOT-A-REAL-CHARSET-NAME-123", "not a legal name!"))
+        {
+            Map<Property, String> props = new HashMap<>();
+            props.put(CsvTableProvider.PROP_CHARSET, name);
+            IOException e = assertThrows(IOException.class,
+                    () -> CsvTableProvider.resolveCharset(props));
+            assertTrue(e.getMessage().contains(name), e.getMessage());
+            assertTrue(e.getMessage().contains("\"Charset\""), e.getMessage());
+        }
+    }
+
+
+    /** Surrounding blanks around a valid name are not part of it. */
+    @Test
+    void resolveCharset_trimsTheName() throws IOException
     {
         Map<Property, String> props = new HashMap<>();
-        props.put(CsvTableProvider.PROP_CHARSET, "NOT-A-REAL-CHARSET-NAME-123");
-        assertEquals(StandardCharsets.UTF_8, CsvTableProvider.resolveCharset(props));
+        props.put(CsvTableProvider.PROP_CHARSET, " ISO-8859-1 ");
+        assertEquals(StandardCharsets.ISO_8859_1, CsvTableProvider.resolveCharset(props));
     }
 
 
