@@ -27,6 +27,13 @@ final class CsvUndecodableTextException extends RuntimeException
     static final String TRUNCATED = "The value ends inside a multi-byte character - it was"
             + " probably truncated by the program that wrote the file.";
 
+    /**
+     * The weaker hint of a value that ends with the first byte of a multi-byte character only: a
+     * cut, or the wrong charset (the sas-utils StrictText wording, LEAD_BYTE).
+     */
+    static final String LEAD_BYTE = "The value ends with the first byte of a multi-byte character"
+            + " - it may have been truncated, or the charset is wrong.";
+
     private final long recordOrdinal;
 
     private final int cellIndex;
@@ -171,9 +178,9 @@ final class CsvUndecodableTextException extends RuntimeException
                     .append(r.byteOffset() + 1);
         }
         b.append('.');
-        if (truncated)
+        if (truncated && r != null)
         {
-            b.append(' ').append(TRUNCATED);
+            b.append(' ').append(r.singleByte() ? LEAD_BYTE : TRUNCATED);
         }
         b.append(' ').append(REMEDY);
         return new IOException(b.toString(), this);

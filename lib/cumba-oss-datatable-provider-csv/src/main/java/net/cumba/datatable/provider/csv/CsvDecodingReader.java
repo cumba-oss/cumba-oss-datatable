@@ -87,6 +87,18 @@ final class CsvDecodingReader extends Reader
     record Run(long line, long byteOffset, long charOffset, String hexBytes, boolean atEndOfInput,
             boolean incomplete)
     {
+
+        /**
+         * Tells whether the run is a single byte: a lead byte with nothing of its character after
+         * it, which is a cut or text in another charset (windows-1252 {@code Café} read as UTF-8
+         * ends with {@code E9}), unlike a lead byte with continuation bytes, which is a cut.
+         *
+         * @return {@code true} for a one-byte run
+         */
+        boolean singleByte()
+        {
+            return hexBytes.length() == 2;
+        }
     }
 
     private final InputStream in;

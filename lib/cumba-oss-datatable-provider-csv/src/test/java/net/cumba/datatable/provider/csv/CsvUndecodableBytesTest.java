@@ -415,6 +415,23 @@ class CsvUndecodableBytesTest
     }
 
 
+    /**
+     * A value that ends with a lone lead byte gets the weaker hint: a cut after the first byte, or
+     * text in another charset.
+     */
+    @Test
+    void aLoneLeadByteAtTheEndMayBeACutOrTheWrongCharset() throws Exception
+    {
+        URI uri = write("lead.csv", new Bytes().text("A,B\n1,Caf").raw(0xC3).text("\n").toBytes());
+
+        String message = loadFailure(new CsvTableProvider(), uri);
+
+        assertNames(message, "row 1 ", "column B", "C3",
+                "may have been truncated, or the charset is wrong");
+        assertFalse(message.contains("probably truncated"), message);
+    }
+
+
     /** A bad byte in the middle of a value is not a truncation. */
     @Test
     void anIncompleteSequenceInsideAValueIsNotCalledTruncated() throws Exception
