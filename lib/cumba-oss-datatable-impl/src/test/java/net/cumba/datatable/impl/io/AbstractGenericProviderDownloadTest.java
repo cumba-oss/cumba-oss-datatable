@@ -8,12 +8,24 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import com.sun.net.httpserver.HttpServer;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.zip.GZIPOutputStream;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -37,6 +49,17 @@ class AbstractGenericProviderDownloadTest
 
     @TempDir
     Path tmp;
+
+    /** The loopback servers a test started; stopped after each test. */
+    private final List<HttpServer> servers = new ArrayList<>();
+
+    @AfterEach
+    void stopServers()
+    {
+        servers.forEach(s -> s.stop(0));
+        servers.clear();
+    }
+
 
     @Test
     void downloadCopiesTheContentExactly() throws IOException
@@ -218,5 +241,102 @@ class AbstractGenericProviderDownloadTest
         assertNotNull(target[0], "the temp-file variant reached the copy");
         assertTrue(target[0].getName().startsWith("temp_cumba"), target[0].getName());
         assertFalse(target[0].exists(), "the failed download left its temp file behind");
+    }
+
+
+    /**
+     * A file served with {@code Content-Encoding: gzip} (a gz-only file on the test-data host,
+     * PLAN-testdata-hosting-gzip B3) is stored DECODED: the temp file holds the original bytes, so
+     * {@code dataset_size}, taken from that file, is the uncompressed size. The server sends the
+     * header unconditionally, whatever the request asked for.
+     */
+    @Test
+    void aGzipEncodedDownloadIsStoredDecoded() throws IOException
+    {
+        byte[] original = paddedXpt();
+        File out = new Probe().downloadToFile(serve(gzip(original), true));
+        try
+        {
+            assertTrue(out.getName().endsWith(".xpt"), out.getName());
+            assertEquals(original.length, out.length(), "the uncompressed size");
+            assertArrayEquals(original, Files.readAllBytes(out.toPath()));
+        }
+        finally
+        {
+            Files.deleteIfExists(out.toPath());
+        }
+    }
+
+
+    /**
+     * Sensitivity arm of {@link #aGzipEncodedDownloadIsStoredDecoded()}: the same gzip bytes sent
+     * WITHOUT the header are a file that happens to be gzip, and are stored raw.
+     */
+    @Test
+    void theSameBytesWithoutTheHeaderAreStoredRaw() throws IOException
+    {
+        byte[] gzipped = gzip(paddedXpt());
+        File out = new Probe().downloadToFile(serve(gzipped, false));
+        try
+        {
+            assertArrayEquals(gzipped, Files.readAllBytes(out.toPath()));
+        }
+        finally
+        {
+            Files.deleteIfExists(out.toPath());
+        }
+    }
+
+
+    /** 64 KiB shaped like a transport file: an 80-byte header record, then blank padding. */
+    private static byte[] paddedXpt()
+    {
+        byte[] bytes = new byte[64 * 1024];
+        Arrays.fill(bytes, (byte) ' ');
+        byte[] header = "HEADER RECORD*******LIBRARY HEADER RECORD!!!!!!!000000000000000000000000000000"
+                .getBytes(StandardCharsets.US_ASCII);
+        System.arraycopy(header, 0, bytes, 0, header.length);
+        return bytes;
+    }
+
+
+    private static byte[] gzip(byte[] aBytes) throws IOException
+    {
+        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+        try (GZIPOutputStream gz = new GZIPOutputStream(buffer))
+        {
+            gz.write(aBytes);
+        }
+        return buffer.toByteArray();
+    }
+
+
+    /**
+     * Serves {@code aBody} as {@code /t.xpt} on loopback until the test ends; with
+     * {@code aGzipHeader} the response carries {@code Content-Encoding: gzip}. The bind address and
+     * the URI's host come from the same object, so an IPv6-only loopback cannot split them.
+     */
+    private URI serve(byte[] aBody, boolean aGzipHeader) throws IOException
+    {
+        InetAddress loopback = InetAddress.getLoopbackAddress();
+        HttpServer server = HttpServer.create(new InetSocketAddress(loopback, 0), 0);
+        server.createContext("/t.xpt", exchange ->
+        {
+            if (aGzipHeader)
+            {
+                exchange.getResponseHeaders().add("Content-Encoding", "gzip");
+            }
+            exchange.sendResponseHeaders(200, aBody.length);
+            try (OutputStream os = exchange.getResponseBody())
+            {
+                os.write(aBody);
+            }
+        });
+        server.start();
+        servers.add(server);
+        String host = loopback.getHostAddress().contains(":")
+                ? "[" + loopback.getHostAddress() + "]"
+                : loopback.getHostAddress();
+        return URI.create("http://" + host + ":" + server.getAddress().getPort() + "/t.xpt");
     }
 }
