@@ -484,9 +484,9 @@ class ExcelTableProviderTest
     /**
      * F-B15: a date-formatted numeric cell stays numeric ({@code DOUBLE}) but acquires an
      * {@code E8601DT.} displayFormat so the SAS format catalog renders the underlying SAS-
-     * datetime-seconds value as ISO at display time. The numeric value itself is
-     * {@code (epochMillis - SAS_DATETIME_EPOCH_MILLIS) / 1000.0} — convertible back to a calendar
-     * date via the format catalog or by adding the SAS epoch.
+     * datetime-seconds value as ISO at display time. The numeric value itself is the SAS second
+     * count of the cell's local date-time, in SAS's calendar ({@code TemporalOrigin.toSasSecond},
+     * plus its milliseconds) — convertible back to a calendar date via the format catalog.
      */
     @Test
     void testProvideDateFormattedNumericIsDoubleWithIsoDisplayFormat() throws Exception
@@ -524,6 +524,42 @@ class ExcelTableProviderTest
         assertNotNull(v, "date-formatted numeric must not be dropped to null");
         assertEquals(2020896000.0, ((Number) v).doubleValue(), 0.5,
                 "value must equal SAS-datetime-seconds of 2024-01-15 UTC");
+    }
+
+
+    /**
+     * FC1-Q3 / D-FC1-f (PLAN-feature-formats-catalogs): an Excel date is counted in SAS's calendar,
+     * which has no 29 February in years divisible by 4000 — 9999-12-31 is SAS day 2936547 (plain
+     * epoch arithmetic made it 2936549, which SAS shows as 02JAN10000), 4000-03-01 day 745154 — and
+     * a date SAS cannot hold (4000-02-29, an ordinary Excel serial) reads as {@code MIS_ERROR}.
+     */
+    @Test
+    void testDatesFromYear4000AreCountedInSasCalendar() throws Exception
+    {
+        java.time.LocalDate[] dates =
+        {
+                java.time.LocalDate.of(9999, 12, 31), java.time.LocalDate.of(4000, 3, 1),
+                java.time.LocalDate.of(4000, 2, 29)
+        };
+        URI uri = writeTempXlsx(wb ->
+        {
+            Sheet s = wb.createSheet("DATA");
+            CellStyle dateStyle = wb.createCellStyle();
+            dateStyle.setDataFormat(wb.createDataFormat().getFormat("yyyy-mm-dd"));
+            s.createRow(0).createCell(0).setCellValue("DT");
+            for (int i = 0; i < dates.length; i++)
+            {
+                org.apache.poi.ss.usermodel.Cell cell = s.createRow(i + 1).createCell(0);
+                cell.setCellValue(dates[i]);
+                cell.setCellStyle(dateStyle);
+            }
+        });
+
+        IDataTable table = provider.provide(uri, ExcelProviderSupplier.FI_XLSX);
+        assertEquals(3, table.getRowCount(), "the unholdable date does not fail the load");
+        assertEquals(2_936_547.0 * 86_400, ((Number) table.getValue(0, 0)).doubleValue());
+        assertEquals(745_154.0 * 86_400, ((Number) table.getValue(1, 0)).doubleValue());
+        assertEquals(MissingValue.MIS_ERROR, table.getValue(2, 0));
     }
 
 
@@ -2341,8 +2377,9 @@ class ExcelTableProviderTest
      * 2958465), still reads as that date, while a serial past it - here one day past, and
      * {@code 1e308} - is missing rather than a date. Without the guard, POI's
      * {@code DateUtil.getLocalDateTime} overflows on {@code 1e308} and answers 1899-12-31: a
-     * present, plausible and wrong date. Expected value: 9999-12-31 is 253717833600 seconds after
-     * 1960-01-01 (Python {@code datetime}).
+     * present, plausible and wrong date. Expected value: 9999-12-31 is SAS day 2936547,
+     * 253717660800 seconds (SAS's {@code '31DEC9999'd}; Python {@code datetime}'s proleptic count,
+     * 253717833600, is two days more, FC1-Q3).
      */
     @Test
     void testASerialPastExcelsLastDateIsMissingNotAWrappedDate() throws Exception
@@ -2367,7 +2404,8 @@ class ExcelTableProviderTest
 
         IDataTable table = provider.provide(uri, ExcelProviderSupplier.FI_XLSX);
 
-        assertEquals(253_717_833_600.0, (double) table.getValue(0, 0), 0.5,
+        // SAS day 2936547 (FC1-Q3, SAS's calendar; plain epoch arithmetic made it 2936549)
+        assertEquals(253_717_660_800.0, (double) table.getValue(0, 0), 0.5,
                 "Excel's last date, 9999-12-31, is still a date");
         assertSame(MissingValue.MIS_ERROR, table.getValue(1, 0),
                 "one day past Excel's last date is not a date: a present value, unreadable");

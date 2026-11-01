@@ -1,10 +1,12 @@
 package net.cumba.datatable.values;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.time.format.DateTimeParseException;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -25,6 +27,14 @@ import org.junit.jupiter.api.Test;
  * equivalence instead: each literal the constants replaced, written out here, still equals what
  * {@link TemporalOrigin} derives. If someone ever moves the origin, this test — not a silently
  * reinterpreted dataset — is what fails first.
+ * </p>
+ *
+ * <p>
+ * The calendar conversions (PLAN-feature-formats-catalogs FC1-Q3) are pinned by the pairs of the
+ * owner's SAS 9.4 oracle ({@code DATE9.} / {@code E8601DA.} rows of
+ * {@code sas-oracle/temporal-put.csv.gz}): day 745153 is 28FEB4000, 745154 01MAR4000, 745155
+ * 02MAR4000, 2936547 31DEC9999, 2936550 03JAN10000 and 6589335 31DEC20000; the same pairs pin
+ * {@code SasCalendar} in {@code cumba-cdisc-dsj}.
  * </p>
  */
 class TemporalOriginTest
@@ -71,5 +81,96 @@ class TemporalOriginTest
         assertEquals(-TemporalOrigin.OFFSET_SECONDS * 1_000L, TemporalOrigin.ORIGIN_EPOCH_MILLI);
         assertEquals(TemporalOrigin.ORIGIN_DATE_TIME.toInstant(ZoneOffset.UTC).toEpochMilli(),
                 TemporalOrigin.ORIGIN_EPOCH_MILLI);
+    }
+
+
+    @Test
+    void theSasOraclePairsBothWays()
+    {
+        long[] days =
+        {
+                745_153L, 745_154L, 745_155L, 2_936_547L, 2_936_550L, 6_589_335L, 0L, -1L, -138_061L
+        };
+        LocalDate[] dates =
+        {
+                LocalDate.of(4000, 2, 28), LocalDate.of(4000, 3, 1), LocalDate.of(4000, 3, 2),
+                LocalDate.of(9999, 12, 31), LocalDate.of(10000, 1, 3), LocalDate.of(20000, 12, 31),
+                LocalDate.of(1960, 1, 1), LocalDate.of(1959, 12, 31), LocalDate.of(1582, 1, 1)
+        };
+        for (int i = 0; i < days.length; i++)
+        {
+            assertEquals(dates[i], TemporalOrigin.toLocalDate(days[i]), "day " + days[i]);
+            assertEquals(days[i], TemporalOrigin.toSasDay(dates[i]), dates[i].toString());
+        }
+        // plain day arithmetic is two days off at the common "open end" sentinel 31DEC9999
+        assertEquals(LocalDate.of(9999, 12, 29), TemporalOrigin.ORIGIN_DATE.plusDays(2_936_547L));
+    }
+
+
+    @Test
+    void aDateSasCannotHoldThrows()
+    {
+        for (LocalDate d : new LocalDate[]
+        {
+                LocalDate.of(4000, 2, 29), LocalDate.of(8000, 2, 29), LocalDate.of(20000, 2, 29)
+        })
+        {
+            DateTimeParseException e = assertThrows(DateTimeParseException.class,
+                    () -> TemporalOrigin.toSasDay(d));
+            assertEquals(d.toString(), e.getParsedString());
+            assertEquals(0, e.getErrorIndex());
+        }
+        // a leap day SAS has, and every year below 4000 (0, -1, before 1582), follow java.time
+        for (LocalDate d : new LocalDate[]
+        {
+                LocalDate.of(2000, 2, 29), LocalDate.of(0, 2, 29), LocalDate.of(-1, 6, 1),
+                LocalDate.of(1581, 12, 31), LocalDate.of(3999, 12, 31)
+        })
+        {
+            assertEquals(d.toEpochDay() - TemporalOrigin.ORIGIN_EPOCH_DAY,
+                    TemporalOrigin.toSasDay(d), d.toString());
+            assertEquals(d,
+                    TemporalOrigin.toLocalDate(d.toEpochDay() - TemporalOrigin.ORIGIN_EPOCH_DAY),
+                    d.toString());
+        }
+    }
+
+
+    @Test
+    void everyCountRoundTripsExactly()
+    {
+        LocalDate previous = TemporalOrigin.toLocalDate(-3_000_001L);
+        for (long n = -3_000_000L; n <= 3_000_000L; n++)
+        {
+            LocalDate d = TemporalOrigin.toLocalDate(n);
+            assertEquals(n, TemporalOrigin.toSasDay(d));
+            // consecutive counts are consecutive SAS dates: only a 29 February of a year divisible
+            // by 4000 is ever skipped
+            if (!d.equals(previous.plusDays(1)))
+            {
+                assertEquals(previous.plusDays(2), d, "the day after " + previous);
+                assertEquals(LocalDate.of(d.getYear(), 3, 1), d);
+                assertEquals(0, d.getYear() % 4000, d.toString());
+            }
+            previous = d;
+        }
+    }
+
+
+    @Test
+    void theDatetimeTwins()
+    {
+        long end = 2_936_547L * 86_400L + 86_399L;
+        assertEquals(LocalDateTime.of(9999, 12, 31, 23, 59, 59),
+                TemporalOrigin.toLocalDateTime(end));
+        assertEquals(end, TemporalOrigin.toSasSecond(LocalDateTime.of(9999, 12, 31, 23, 59, 59)));
+        assertEquals(LocalDateTime.of(1959, 12, 31, 23, 59, 59),
+                TemporalOrigin.toLocalDateTime(-1L));
+        assertEquals(-1L, TemporalOrigin.toSasSecond(LocalDateTime.of(1959, 12, 31, 23, 59, 59)));
+        assertEquals(745_154L * 86_400L,
+                TemporalOrigin.toSasSecond(LocalDateTime.of(4000, 3, 1, 0, 0, 0, 999_999_999)),
+                "the fraction of a second is dropped");
+        assertThrows(DateTimeParseException.class,
+                () -> TemporalOrigin.toSasSecond(LocalDateTime.of(4000, 2, 29, 12, 0)));
     }
 }

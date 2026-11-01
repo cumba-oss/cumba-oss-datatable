@@ -11,6 +11,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -62,25 +63,6 @@ import org.jspecify.annotations.Nullable;
 public class ParquetTableProvider extends AbstractDataTableProvider
 {
 
-    /**
-     * Days from the Unix epoch (1970-01-01) to the data table's temporal origin (1960-01-01): 3653.
-     *
-     * <p>
-     * Parquet declares DATE / TIME / TIMESTAMP structurally in its schema, so temporal values are
-     * re-based onto that origin at load time (F-prov-08 / F-prov-09) — the same convention the SAS,
-     * XPT, CDT and XLSX paths already use — and the matching SAS display format is attached to the
-     * column metadata. F-prov-14: the origin and both offsets are defined once, in
-     * {@link TemporalOrigin}; nothing here hand-writes {@code 3653} or {@code 315619200} any more.
-     * </p>
-     */
-    static final long SAS_EPOCH_OFFSET_DAYS = TemporalOrigin.OFFSET_DAYS;
-
-    /**
-     * Seconds from the Unix epoch to the temporal origin: 3653 &times; 86400 = 315,619,200. See
-     * {@link TemporalOrigin#OFFSET_SECONDS}.
-     */
-    static final long SAS_EPOCH_OFFSET_SECONDS = TemporalOrigin.OFFSET_SECONDS;
-
     private static final double NANOS_PER_SECOND = 1_000_000_000.0;
 
     /**
@@ -123,7 +105,15 @@ public class ParquetTableProvider extends AbstractDataTableProvider
 
     /**
      * Converts an instant to SAS datetime seconds (seconds since 1960-01-01T00:00:00 UTC,
-     * fractional).
+     * fractional), counted in SAS's calendar ({@link TemporalOrigin#toSasSecond}, FC1-Q3: from
+     * 4000-03-01 on, plain epoch arithmetic is a day off per year divisible by 4000).
+     *
+     * <p>
+     * Parquet declares DATE / TIME / TIMESTAMP structurally in its schema, so temporal values are
+     * re-based onto the data table's temporal origin at load time (F-prov-08 / F-prov-09) — the
+     * same convention the SAS, XPT, CDT and XLSX paths use — and the matching SAS display format is
+     * attached to the column metadata.
+     * </p>
      *
      * <p>
      * <b>Precision — this is NOT a lossless encoding, and it never was.</b> At today's magnitudes a
@@ -138,15 +128,41 @@ public class ParquetTableProvider extends AbstractDataTableProvider
      *
      * @param aInstant
      *            the instant to convert
-     * @return fractional seconds since the SAS epoch
+     * @return fractional seconds since the SAS epoch, or {@link MissingValue#MIS_ERROR} for an
+     *         instant on a date SAS cannot hold (29 February of a year divisible by 4000, D-FC1-f)
+     *         or outside {@code LocalDateTime}'s range: that cell is an error, the load goes on
      */
-    private static double toSasSeconds(Instant aInstant)
+    private static Object toSasSeconds(Instant aInstant)
     {
-        // Sum the whole seconds in exact long arithmetic first, then widen once and add
-        // the fractional part. A local rather than parentheses: the grouping is what keeps
-        // the second count exact, and PMD flags the (redundant) parentheses that showed it.
-        long wholeSeconds = aInstant.getEpochSecond() + SAS_EPOCH_OFFSET_SECONDS;
-        return wholeSeconds + aInstant.getNano() / NANOS_PER_SECOND;
+        try
+        {
+            // whole seconds in exact long arithmetic first, then the fraction once
+            long wholeSeconds = TemporalOrigin.toSasSecond(
+                    LocalDateTime.ofEpochSecond(aInstant.getEpochSecond(), 0, ZoneOffset.UTC));
+            return wholeSeconds + aInstant.getNano() / NANOS_PER_SECOND;
+        }
+        catch (DateTimeException _)
+        {
+            return MissingValue.MIS_ERROR;
+        }
+    }
+
+
+    /**
+     * A Parquet {@code DATE} as SAS days since 1960-01-01, in SAS's calendar (FC1-Q3), or
+     * {@link MissingValue#MIS_ERROR} for a date SAS cannot hold (4000-02-29, D-FC1-f): that cell is
+     * an error, the load goes on.
+     */
+    private static Object toSasDays(LocalDate aDate)
+    {
+        try
+        {
+            return (double) TemporalOrigin.toSasDay(aDate);
+        }
+        catch (DateTimeException _)
+        {
+            return MissingValue.MIS_ERROR;
+        }
     }
 
 
@@ -682,7 +698,7 @@ public class ParquetTableProvider extends AbstractDataTableProvider
                 {
                     // F-prov-08: SAS days since 1960-01-01 (not Unix epoch days), matching the
                     // SAS/XPT/CDT/XLSX providers; addMetaColumn attaches the SAS DATE format.
-                    aDataColumn.addElement((double) (ld.toEpochDay() + SAS_EPOCH_OFFSET_DAYS));
+                    aDataColumn.addElement(toSasDays(ld));
                 }
                 else if (val instanceof LocalTime lt)
                 {

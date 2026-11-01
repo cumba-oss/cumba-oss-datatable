@@ -269,7 +269,9 @@ public final class CdtValues
     public static Double dateToSasDays(String aIso)
     {
         LocalDate date = LocalDate.parse(aIso, DATE_FMT);
-        return (double) (date.toEpochDay() - SAS_EPOCH.toEpochDay());
+        // FC1-Q3: SAS's calendar; a date it cannot hold (4000-02-29) throws a
+        // DateTimeParseException, which fails the cell as any invalid CDT date does
+        return (double) TemporalOrigin.toSasDay(date);
     }
 
 
@@ -289,8 +291,6 @@ public final class CdtValues
     public static Double datetimeToSasSeconds(String aIso)
     {
         LocalDateTime dt = LocalDateTime.parse(aIso, DATETIME_FMT);
-        long epochDays = dt.toLocalDate().toEpochDay() - SAS_EPOCH.toEpochDay();
-        long secs = dt.toLocalTime().toSecondOfDay();
-        return (double) (epochDays * 86400L + secs);
+        return (double) TemporalOrigin.toSasSecond(dt);
     }
 }

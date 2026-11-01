@@ -8,7 +8,7 @@ import java.math.BigDecimal;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
-import java.time.ZoneOffset;
+import java.time.temporal.ChronoField;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -819,21 +819,6 @@ public class ExcelTableProvider extends AbstractDataTableProvider
     {
 
         /**
-         * The datetime epoch, 1960-01-01 00:00:00 UTC, in milliseconds-since-1970-01-01-UTC. The
-         * format catalog renders {@code E8601DT.} as ISO datetime from this base; we convert
-         * Excel-serial-derived, zone-free {@code LocalDateTime} values (anchored at UTC) into
-         * SAS-datetime-seconds here so a date-formatted Excel column comes through as a
-         * {@code DOUBLE} that displays as ISO.
-         *
-         * <p>
-         * F-prov-14: delegates to {@link TemporalOrigin#ORIGIN_EPOCH_MILLI}, the one place the
-         * origin is defined. The literal {@code -315619200000L} that used to stand here is now
-         * derived from that single {@code LocalDate}.
-         * </p>
-         */
-        private static final long SAS_DATETIME_EPOCH_MILLIS = TemporalOrigin.ORIGIN_EPOCH_MILLI;
-
-        /**
          * The first Excel serial past the last date Excel can represent, 9999-12-31 (serial 2958465
          * in the 1900 date system). {@link #dateSecondsOf} treats a serial at or beyond it as not a
          * date: POI's {@code DateUtil.getLocalDateTime} overflows for a large enough serial and
@@ -1019,14 +1004,16 @@ public class ExcelTableProvider extends AbstractDataTableProvider
          * {@link RuntimeException}), so one bad cell degrades that cell to missing rather than
          * aborting the whole row — consistent with {@link #getCellValue}'s error handling.
          * <p>
-         * ⚠ No input is known to enter that catch, for TWO reasons, and the second is the
-         * load-bearing one: {@code getLocalDateTimeCellValue()} does not throw for any value the
-         * reader can type as numeric (measured through {@code StreamingReader}: {@code 1e308}
-         * overflows to 1899-12-31 instead of throwing - hence the range check in front of it, see
-         * below - and a negative serial returns {@code null}); and a cell whose stored value cannot
-         * be parsed at all makes {@link DateUtil#isCellDateFormatted} throw FIRST, one line
-         * earlier, where the constructor's own probe catch takes it. Re-check both if that call
-         * order ever changes.
+         * ⚠ One input is known to enter that catch: a date SAS's calendar does not have (29
+         * February of a year divisible by 4000, which Excel's Gregorian serials do have) makes
+         * {@link TemporalOrigin#toSasSecond} throw, and that cell reads as {@code MIS_ERROR}
+         * (FC1-Q3, D-FC1-f). Otherwise {@code getLocalDateTimeCellValue()} does not throw for any
+         * value the reader can type as numeric (measured through {@code StreamingReader}:
+         * {@code 1e308} overflows to 1899-12-31 instead of throwing - hence the range check in
+         * front of it, see below - and a negative serial returns {@code null}); and a cell whose
+         * stored value cannot be parsed at all makes {@link DateUtil#isCellDateFormatted} throw
+         * FIRST, one line earlier, where the constructor's own probe catch takes it. Re-check both
+         * if that call order ever changes.
          * <p>
          * Bug fix (TZ): this used {@code getDateCellValue()}, which places the serial in the JVM's
          * DEFAULT time zone, and then read the resulting instant back as UTC - so every date moved
@@ -1053,9 +1040,10 @@ public class ExcelTableProvider extends AbstractDataTableProvider
                     return Double.NaN;
                 }
                 LocalDateTime ldt = aCell.getLocalDateTimeCellValue();
+                // FC1-Q3: SAS's calendar (no 29 February in 4000, 8000, ...), to the millisecond
                 return ldt != null
-                        ? (ldt.toInstant(ZoneOffset.UTC).toEpochMilli() - SAS_DATETIME_EPOCH_MILLIS)
-                                / 1000.0
+                        ? TemporalOrigin.toSasSecond(ldt)
+                                + ldt.get(ChronoField.MILLI_OF_SECOND) / 1000.0
                         : Double.NaN;
             }
             catch (RuntimeException ex)

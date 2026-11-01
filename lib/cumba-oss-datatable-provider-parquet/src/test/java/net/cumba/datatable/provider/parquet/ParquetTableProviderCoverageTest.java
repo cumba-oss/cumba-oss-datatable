@@ -167,6 +167,58 @@ class ParquetTableProviderCoverageTest
     }
 
 
+    /**
+     * FC1-Q3 / D-FC1-f (PLAN-feature-formats-catalogs): Parquet dates and timestamps are counted in
+     * SAS's calendar, which has no 29 February in years divisible by 4000 — 9999-12-31 is SAS day
+     * 2936547 (plain epoch arithmetic made it 2936549, which SAS shows as 02JAN10000), 4000-03-01
+     * day 745154 — and a date SAS cannot hold (4000-02-29) is an error value for that cell while
+     * the load goes on.
+     */
+    @Test
+    void testSasCalendarFromYear4000AndAnUnholdableDateIsAnError() throws Exception
+    {
+        long[] days =
+        {
+                java.time.LocalDate.of(9999, 12, 31).toEpochDay(),
+                java.time.LocalDate.of(4000, 3, 1).toEpochDay(),
+                java.time.LocalDate.of(4000, 2, 29).toEpochDay()
+        };
+        long[] millis =
+        {
+                java.time.LocalDateTime.of(9999, 12, 31, 23, 59, 59)
+                        .toInstant(java.time.ZoneOffset.UTC).toEpochMilli(),
+                java.time.LocalDateTime.of(4000, 3, 1, 0, 0, 0, 500_000_000)
+                        .toInstant(java.time.ZoneOffset.UTC).toEpochMilli(),
+                java.time.LocalDateTime.of(4000, 2, 29, 12, 0, 0)
+                        .toInstant(java.time.ZoneOffset.UTC).toEpochMilli()
+        };
+        Path file = writeParquetWithSchema(buildTemporalSchema(), (factory, idx) ->
+        {
+            Group g = factory.newGroup();
+            g.add("DAT", (int) days[idx]);
+            g.add("TIM", 0);
+            g.add("LDT", millis[idx]);
+            g.add("INS", millis[idx]);
+            g.add("DEC", 0L);
+            return g;
+        }, "sas_calendar.parquet", 3);
+
+        IDataTable table = new ParquetTableProvider().provide(file.toUri(),
+                ParquetProviderSupplier.FI_PARQUET);
+
+        assertEquals(3L, table.getRowCount(), "the unholdable date does not fail the load");
+        assertEquals(2_936_547.0, (double) table.getValue(0, 0));
+        assertEquals(745_154.0, (double) table.getValue(1, 0));
+        assertSame(MissingValue.MIS_ERROR, table.getValue(2, 0));
+        for (int col = 2; col <= 3; col++)
+        {
+            assertEquals(2_936_547.0 * 86_400 + 86_399, (double) table.getValue(0, col));
+            assertEquals(745_154.0 * 86_400 + 0.5, (double) table.getValue(1, col));
+            assertSame(MissingValue.MIS_ERROR, table.getValue(2, col));
+        }
+    }
+
+
     @Test
     void testNaNDoubleProducesMissing() throws Exception
     {

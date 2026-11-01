@@ -24,6 +24,7 @@ import net.cumba.datatable.formats.DisplayFormatCategory;
 import net.cumba.datatable.values.DataValueType;
 import net.cumba.datatable.values.IDataValue;
 import net.cumba.datatable.values.MissingValue;
+import net.cumba.datatable.values.TemporalOrigin;
 
 import org.jspecify.annotations.Nullable;
 
@@ -515,7 +516,7 @@ public final class CdtWriter
             // roughly +/-365 million years; nothing legitimate reaches it.
             try
             {
-                LocalDate d = CdtValues.SAS_EPOCH.plusDays(n.longValue());
+                LocalDate d = TemporalOrigin.toLocalDate(n.longValue());
                 return d.format(CdtValues.DATE_FMT);
             }
             catch (DateTimeException ex)
@@ -566,7 +567,7 @@ public final class CdtWriter
             long seconds = n.longValue();
             try
             {
-                LocalDateTime dt = CdtValues.SAS_EPOCH.atStartOfDay().plusSeconds(seconds);
+                LocalDateTime dt = TemporalOrigin.toLocalDateTime(seconds);
                 return dt.format(CdtValues.DATETIME_FMT);
             }
             catch (DateTimeException ex)
