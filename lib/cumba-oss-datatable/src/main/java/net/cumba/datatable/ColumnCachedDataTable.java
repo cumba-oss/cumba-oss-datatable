@@ -2,7 +2,6 @@ package net.cumba.datatable;
 
 import java.util.List;
 import lombok.CustomLog;
-import lombok.Setter;
 import net.cumba.datatable.values.IDataValue;
 import org.jspecify.annotations.Nullable;
 
@@ -17,14 +16,14 @@ public class ColumnCachedDataTable extends AbstractDataTable
 
     private final IDataTableColumn[] columns;
 
-    /**
-     * The row count set explicitly, or {@code -1} for the first column's. Its setter is public
-     * since the class moved to the contract module: the implementation's tests in the old package
-     * set it ({@code PLAN-datatable-api-for-engine-mq13} P0 step 4; protected before, which the
-     * package reached).
-     */
-    @Setter
+    /** The row count set explicitly, or {@code -1} for the first column's. */
     private long rowCount = -1;
+
+    /**
+     * Whether {@link #reader(int)} has handed out a held column's {@code DIRECT} reader: that
+     * reader checks rows against its column, so the row bound may no longer change.
+     */
+    private volatile boolean directReaderHandedOut;
 
     /**
      * Creates a table over the given columns, held as given (not copied). Until a row count is set
@@ -58,6 +57,31 @@ public class ColumnCachedDataTable extends AbstractDataTable
     {
         columns = aColumns.toArray(IDataTableColumn[]::new);
         setMetaData(aMeta);
+    }
+
+
+    /**
+     * Sets the table's row count explicitly, in place of the first column's. Public since the class
+     * moved to the contract module ({@code PLAN-datatable-api-for-engine-mq13} P0 step 4; protected
+     * before).
+     *
+     * @param aRowCount
+     *            the row count, or a negative value for the first column's
+     * @throws IllegalStateException
+     *             once {@link #reader(int)} has handed out a held column's {@code DIRECT} reader:
+     *             that reader checks rows against its column, so a row count set afterwards would
+     *             let it answer rows the boxed read refuses (as a complete column refuses writes,
+     *             {@code PLAN-feature-merged-table-performance} P1b)
+     */
+    public void setRowCount(long aRowCount)
+    {
+        if (directReaderHandedOut)
+        {
+            throw new IllegalStateException("the row count of " + getMetaData().getName()
+                    + " cannot change: a DIRECT column reader bound to its column's rows"
+                    + " was handed out");
+        }
+        rowCount = aRowCount;
     }
 
 
@@ -148,7 +172,8 @@ public class ColumnCachedDataTable extends AbstractDataTable
      * reads), a column index the metadata names but the held columns lack, a column of another
      * length than the table, and a column that does not read directly answer the boxing
      * {@link ColumnReaders#table(IDataTable, int)}. The class of the column is never named: the
-     * held reader's kind decides.
+     * held reader's kind decides. Once a {@code DIRECT} reader is handed out, the row count is
+     * fixed: a column-backed table's {@code setRowCount} refuses.
      * </p>
      */
     @Override
@@ -160,6 +185,7 @@ public class ColumnCachedDataTable extends AbstractDataTable
             IColumnReader held = columns[aColumn].reader();
             if (held.kind() == IColumnReader.Kind.DIRECT)
             {
+                directReaderHandedOut = true;
                 return held;
             }
         }
