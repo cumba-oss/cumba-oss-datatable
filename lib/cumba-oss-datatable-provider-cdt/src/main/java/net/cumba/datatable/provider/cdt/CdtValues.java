@@ -1,5 +1,8 @@
 package net.cumba.datatable.provider.cdt;
 
+// OSS-IDENTITY datatable-sas-calendar: byte-identical in cumba-datatable and cumba-oss-datatable.
+// Edit in cumba-datatable, then copy; check_oss_identity.py fails on any divergence.
+
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
