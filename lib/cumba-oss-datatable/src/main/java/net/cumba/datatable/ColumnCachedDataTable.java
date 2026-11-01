@@ -21,9 +21,11 @@ public class ColumnCachedDataTable extends AbstractDataTable
 
     /**
      * Whether {@link #reader(int)} has handed out a held column's {@code DIRECT} reader: that
-     * reader checks rows against its column, so the row bound may no longer change.
+     * reader checks rows against its column, so the row bound may no longer change. A plain field,
+     * like the row count: a table is set up (row count included) before it is shared between
+     * threads, and the flag guards that order, not a concurrent writer.
      */
-    private volatile boolean directReaderHandedOut;
+    private boolean directReaderHandedOut;
 
     /**
      * Creates a table over the given columns, held as given (not copied). Until a row count is set
