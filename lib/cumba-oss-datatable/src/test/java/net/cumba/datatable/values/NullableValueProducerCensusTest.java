@@ -178,9 +178,13 @@ class NullableValueProducerCensusTest
     }
 
     /** The sensitivity arm's fixture: two nullable value producers, two that are not. */
-    @SuppressWarnings("unused")
-    private static final class Control
+    static final class Control
     {
+
+        private Control()
+        {
+        }
+
 
         static @Nullable IDataValue maybe(String aText)
         {
