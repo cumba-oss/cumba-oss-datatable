@@ -10,6 +10,7 @@ import java.math.BigDecimal;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -20,6 +21,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Objects;
+import java.util.function.Function;
 import lombok.CustomLog;
 import lombok.NonNull;
 import net.cumba.datatable.DataTableColumnMeta;
@@ -28,6 +30,7 @@ import net.cumba.datatable.DataTableMeta;
 import net.cumba.datatable.IDataTable;
 import net.cumba.datatable.help.CDT;
 import net.cumba.datatable.impl.CachedDataTableColumn;
+import net.cumba.datatable.impl.io.LocalFileUris;
 import net.cumba.datatable.impl.provider.AbstractDataTableProvider;
 import net.cumba.datatable.impl.provider.AbstractTableDataParser;
 import net.cumba.datatable.impl.provider.DataTableMetaSupport;
@@ -99,6 +102,13 @@ public class ParquetTableProvider extends AbstractDataTableProvider
     static final String SAS_DATETIME_FORMAT = "E8601DT.";
 
     /**
+     * Maps a {@code file:} URI with a host to its path: {@code Path::of}, the UNC path on Windows
+     * (it refuses every host elsewhere). A test injects one that accepts a host on any platform
+     * (PLAN-file-uri-unc-access FU5).
+     */
+    Function<URI, Path> hostResolver = Path::of;
+
+    /**
      * Creates the provider, which names and describes itself: {@code getName()} and
      * {@code getDescription()} are non-null by the {@code IGenericProvider} contract (RB1 #3).
      */
@@ -167,7 +177,7 @@ public class ParquetTableProvider extends AbstractDataTableProvider
     {
         if ("file".equalsIgnoreCase(aURI.getScheme()))
         {
-            return getTable(new File(aURI), aURI);
+            return getTable(LocalFileUris.asFile(aURI, hostResolver), aURI);
         }
 
         File f = downloadToFile(aURI);
@@ -196,7 +206,7 @@ public class ParquetTableProvider extends AbstractDataTableProvider
     {
         if ("file".equalsIgnoreCase(aURI.getScheme()))
         {
-            return getTableMeta(new File(aURI), aURI);
+            return getTableMeta(LocalFileUris.asFile(aURI, hostResolver), aURI);
         }
 
         File f = downloadToFile(aURI);

@@ -9,15 +9,18 @@ import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
 import java.net.URI;
 import java.nio.charset.Charset;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Function;
 import java.util.stream.Stream;
 import net.cumba.datatable.DataTableColumnMeta;
 import net.cumba.datatable.help.CDT;
 import net.cumba.datatable.help.URIHelper;
+import net.cumba.datatable.impl.io.LocalFileUris;
 import net.cumba.datatable.impl.library.AbstractLibraryProvider;
 import net.cumba.datatable.io.FileInfo;
 import net.cumba.datatable.io.Property;
@@ -43,6 +46,13 @@ public class XptLibraryProvider extends AbstractLibraryProvider
 {
 
     private static final Logger LOGGER = System.getLogger(XptLibraryProvider.class.getName());
+
+    /**
+     * Maps a {@code file:} URI with a host to its path: {@code Path::of}, the UNC path on Windows
+     * (it refuses every host elsewhere). A test injects one that accepts a host on any platform
+     * (PLAN-file-uri-unc-access FU5).
+     */
+    Function<URI, Path> hostResolver = Path::of;
 
     /**
      * Creates the provider; the file to read is passed per call to {@code provide}.
@@ -94,7 +104,7 @@ public class XptLibraryProvider extends AbstractLibraryProvider
             return null;
         }
 
-        File f = new File(aUri);
+        File f = LocalFileUris.asFile(aUri, hostResolver);
         // The charset first: an illegal or unsupported name fails before the file is read
         // (XU-Q2), and the labels decode with it (F4) — a member whose label it cannot decode
         // lists as a defective member, opening it names the label and says to reopen the library

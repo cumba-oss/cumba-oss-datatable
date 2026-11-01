@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
 import lombok.NonNull;
 import net.cumba.datatable.DataTableColumnMeta;
 import net.cumba.datatable.DataTableColumnMeta.DataTableColumnMetaBuilder;
@@ -18,6 +19,7 @@ import net.cumba.datatable.DataTableMeta;
 import net.cumba.datatable.DataTableMeta.DataTableMetaBuilder;
 import net.cumba.datatable.help.CDT;
 import net.cumba.datatable.help.URIHelper;
+import net.cumba.datatable.impl.io.LocalFileUris;
 import net.cumba.datatable.metadata.IColumnMetadata;
 import net.cumba.datatable.metadata.IDataTableMetadata;
 import net.cumba.datatable.metadata.IMetadataLibrary;
@@ -568,9 +570,20 @@ public class DataTableMetaSupport
      * cannot be stat'ed. The fragment is stripped first: a member of a multi-dataset container is
      * addressed as {@code file:/x/lb.xpt#DM}, and {@code Path.of} rejects that with "URI has a
      * fragment component" — the size then reported is the container's, which is what the
-     * {@code dataset_size} rules mean by the submitted dataset.
+     * {@code dataset_size} rules mean by the submitted dataset. A URI with a host (a Windows UNC
+     * path) is mapped as {@link LocalFileUris#asFile(URI)} maps it (PLAN-file-uri-unc-access FU5).
      */
     private static long sizeOfUri(@Nullable URI aUri)
+    {
+        return sizeOfUri(aUri, Path::of);
+    }
+
+
+    /**
+     * Visible for tests: {@link #sizeOfUri(URI)} with the host route's resolver injected (the
+     * one-argument form passes {@code Path::of}).
+     */
+    static long sizeOfUri(@Nullable URI aUri, Function<URI, Path> aHostResolver)
     {
         if (aUri == null || !"file".equalsIgnoreCase(aUri.getScheme()))
         {
@@ -579,7 +592,7 @@ public class DataTableMetaSupport
         try
         {
             URI plain = aUri.getFragment() == null ? aUri : URIHelper.replaceFragment(aUri, null);
-            return sizeOf(new File(plain));
+            return sizeOf(LocalFileUris.asFile(plain, aHostResolver));
         }
         catch (IllegalArgumentException | FileSystemNotFoundException _)
         {

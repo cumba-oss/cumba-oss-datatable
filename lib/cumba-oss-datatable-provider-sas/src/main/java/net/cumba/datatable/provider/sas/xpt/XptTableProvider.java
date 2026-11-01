@@ -14,6 +14,7 @@ import java.net.URI;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.format.DateTimeFormatter;
 import java.util.Collections;
 import java.util.List;
@@ -22,6 +23,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Function;
 import lombok.Getter;
 import lombok.NonNull;
 import lombok.Setter;
@@ -33,6 +35,7 @@ import net.cumba.datatable.IDataTable;
 import net.cumba.datatable.help.CDT;
 import net.cumba.datatable.help.URIHelper;
 import net.cumba.datatable.impl.CachedDataTableColumn;
+import net.cumba.datatable.impl.io.LocalFileUris;
 import net.cumba.datatable.impl.provider.AbstractDataTableProvider;
 import net.cumba.datatable.impl.provider.AbstractTableDataParser;
 import net.cumba.datatable.impl.provider.DataTableMetaSupport;
@@ -123,6 +126,13 @@ public class XptTableProvider extends AbstractDataTableProvider
 
     /** The remedy an undecodable value of a library member names (XU-Q6). */
     static final String REMEDY_MEMBER = "Reopen the library with another Charset.";
+
+    /**
+     * Maps a {@code file:} URI with a host to its path: {@code Path::of}, the UNC path on Windows
+     * (it refuses every host elsewhere). A test injects one that accepts a host on any platform
+     * (PLAN-file-uri-unc-access FU5).
+     */
+    Function<URI, Path> hostResolver = Path::of;
 
     /**
      * Creates the provider, which names and describes itself: {@code getName()} and
@@ -295,9 +305,9 @@ public class XptTableProvider extends AbstractDataTableProvider
             URI noFragment = URIHelper.replaceFragment(aUri, null);
             if (CDT.isBlankOrNull(fragment))
             {
-                return provide(aUri, new File(noFragment));
+                return provide(aUri, LocalFileUris.asFile(noFragment, hostResolver));
             }
-            return provide(aUri, new File(noFragment), fragment);
+            return provide(aUri, LocalFileUris.asFile(noFragment, hostResolver), fragment);
         }
 
         File f = downloadToFile(aUri);
@@ -340,7 +350,7 @@ public class XptTableProvider extends AbstractDataTableProvider
             // F-prov-16: unconditionally fragment-free, because new File(URI) rejects a URI with
             // any fragment component, a blank one included.
             URI uri = URIHelper.replaceFragment(aUri, null);
-            return buildMetaFrom(new File(uri), aUri, fragment);
+            return buildMetaFrom(LocalFileUris.asFile(uri, hostResolver), aUri, fragment);
         }
 
         File f = downloadToFile(aUri);

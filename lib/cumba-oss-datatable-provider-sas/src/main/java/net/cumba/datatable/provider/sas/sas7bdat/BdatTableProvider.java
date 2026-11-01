@@ -18,6 +18,7 @@ import java.nio.ByteOrder;
 import java.nio.channels.FileChannel;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -29,6 +30,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Function;
 import lombok.NonNull;
 import net.cumba.datatable.DataTableColumnMeta;
 import net.cumba.datatable.DataTableColumnMeta.DataTableColumnMetaBuilder;
@@ -40,6 +42,7 @@ import net.cumba.datatable.help.URIHelper;
 import net.cumba.datatable.impl.CachedDataTableColumn;
 import net.cumba.datatable.impl.ColumnCachedDataTable;
 import net.cumba.datatable.impl.databuffer.AbstractDataBuffer;
+import net.cumba.datatable.impl.io.LocalFileUris;
 import net.cumba.datatable.impl.provider.AbstractDataTableProvider;
 import net.cumba.datatable.impl.provider.AbstractTableDataParser;
 import net.cumba.datatable.impl.provider.DataTableMetaSupport;
@@ -881,13 +884,25 @@ public class BdatTableProvider extends AbstractDataTableProvider
     /**
      * Resolve a URI to a local file eligible for the mmap fast path: only when mmap + parallel are
      * enabled, the scheme is {@code file}, and the target is a regular readable file. Returns
-     * {@code null} otherwise (the caller then uses the stream pipeline).
+     * {@code null} otherwise (the caller then uses the stream pipeline). A {@code file:} URI with a
+     * host (a Windows UNC path) is mapped as {@link LocalFileUris#asFile(URI)} maps it
+     * (PLAN-file-uri-unc-access FU5).
      *
      * @param aUri
      *            the source URI.
      * @return the local {@link File}, or {@code null} when mmap should not be used.
      */
     static @Nullable File mmapCandidate(URI aUri)
+    {
+        return mmapCandidate(aUri, Path::of);
+    }
+
+
+    /**
+     * Visible for tests: {@link #mmapCandidate(URI)} with the host route's resolver injected (the
+     * one-argument form passes {@code Path::of}).
+     */
+    static @Nullable File mmapCandidate(URI aUri, Function<URI, Path> aHostResolver)
     {
         if (!isMmapEnabled() || !isParallelEnabled() || aUri == null
                 || !"file".equalsIgnoreCase(aUri.getScheme()))
@@ -896,7 +911,7 @@ public class BdatTableProvider extends AbstractDataTableProvider
         }
         try
         {
-            File file = new File(aUri);
+            File file = LocalFileUris.asFile(aUri, aHostResolver);
             return file.isFile() && file.canRead() ? file : null;
         }
         catch (IllegalArgumentException _)
