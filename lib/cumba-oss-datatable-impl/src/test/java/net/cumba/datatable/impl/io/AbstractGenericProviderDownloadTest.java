@@ -41,7 +41,7 @@ class AbstractGenericProviderDownloadTest
     {
 
         @Override
-        public String provide(java.net.URI aUri, net.cumba.datatable.io.FileInfo aFileInfo)
+        public String provide(URI aUri, net.cumba.datatable.io.FileInfo aFileInfo)
         {
             return null;
         }
@@ -135,16 +135,15 @@ class AbstractGenericProviderDownloadTest
                 Files.newOutputStream(zip)))
         {
             zos.putNextEntry(new java.util.zip.ZipEntry("dir/table.csv"));
-            zos.write("A,B\n1,2\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            zos.write("A,B\n1,2\n".getBytes(StandardCharsets.UTF_8));
             zos.closeEntry();
         }
 
-        File out = new Probe()
-                .downloadToFile(java.net.URI.create("jar:" + zip.toUri() + "!/dir/table.csv"));
+        File out = new Probe().downloadToFile(URI.create("jar:" + zip.toUri() + "!/dir/table.csv"));
         try
         {
             assertTrue(out.getName().endsWith(".csv"), out.getName());
-            assertArrayEquals("A,B\n1,2\n".getBytes(java.nio.charset.StandardCharsets.UTF_8),
+            assertArrayEquals("A,B\n1,2\n".getBytes(StandardCharsets.UTF_8),
                     Files.readAllBytes(out.toPath()));
         }
         finally
@@ -192,12 +191,12 @@ class AbstractGenericProviderDownloadTest
     })
     void anImplausibleExtensionGivesNoSuffix(String aName) throws IOException
     {
-        java.net.URI uri = tmp.toUri().resolve(aName);
+        URI uri = tmp.toUri().resolve(aName);
         Probe probe = new Probe()
         {
 
             @Override
-            protected void downloadToFile(java.net.URI aUri, File aFile, int aBufferSize)
+            protected void downloadToFile(URI aUri, File aFile, int aBufferSize)
             {
                 // the download itself is not under test; only the temp file's name is
             }
@@ -229,8 +228,7 @@ class AbstractGenericProviderDownloadTest
         {
 
             @Override
-            protected void downloadToFile(java.net.URI aUri, File aFile, int aBufferSize)
-                throws IOException
+            protected void downloadToFile(URI aUri, File aFile, int aBufferSize) throws IOException
             {
                 target[0] = aFile;
                 super.downloadToFile(aUri, aFile, aBufferSize);
