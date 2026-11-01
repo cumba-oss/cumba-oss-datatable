@@ -1,8 +1,11 @@
 # cumba-oss-datatable-impl
 
 Concrete implementations on top of the `cumba-oss-datatable` contract:
-`AbstractDataTable`, the plain `IDataBuffer` family (int / long / double
-/ Object), sort / filter / merge views, and the SPI factories.
+the plain `IDataBuffer` family (int / long / double / Object), column
+caching, sort / filter / merge views, the provider and library bases, and
+the SPI factories. `AbstractDataTable`, `ColumnCachedDataTable`,
+`OverlayDataTable`, `UnionDataTable` and `KeyMatchIndex` live in the
+contract module, which the conformance engine compiles against alone.
 
 ## Maven coordinates
 
@@ -16,8 +19,8 @@ Concrete implementations on top of the `cumba-oss-datatable` contract:
 
 ## Java packages
 
-- `net.cumba.datatable.impl` (abstract base classes, column caching) and its
-  subpackages `databuffer`, `view` (sort / filter / union / merge views),
+- `net.cumba.datatable.impl` (column caching, support classes) and its
+  subpackages `databuffer`, `view` (sort / filter / merge views),
   `merge`, `index`, `library` (with the `.dblib` format), `metadata`,
   `provider` + `io` (provider bases and factories) and `support`
 

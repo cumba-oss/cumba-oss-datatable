@@ -38,8 +38,9 @@ import org.jspecify.annotations.Nullable;
  * </p>
  *
  * <p>
- * Byte-identical in {@code cumba-datatable-impl} and {@code cumba-oss-datatable-impl}; each twin's
- * {@code UnionDataTable} words its own clash message.
+ * Byte-identical in the contract modules {@code cumba-datatable} and {@code cumba-oss-datatable}
+ * (moved there from the implementation modules, {@code PLAN-datatable-api-for-engine-mq13}); each
+ * twin's {@code UnionDataTable} words its own clash message.
  * </p>
  */
 final class UnionColumnTypes

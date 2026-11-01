@@ -1,9 +1,13 @@
 # cumba-oss-datatable
 
-Interface contracts for tabular data, values, conditions, metadata,
-formats, indexes, reports, library / manager SPI, and data-buffer
-storage. The foundational contract module — every other Cumba OSS module
-depends on it.
+Contracts for tabular data, values, conditions, metadata, formats,
+indexes, reports, library / manager SPI, and data-buffer storage, plus
+the classes the conformance engine constructs or extends —
+`AbstractDataTable`, `ColumnCachedDataTable`, `INumericBuffer` /
+`PackedNumericBuffer`, `DataTableMetaEncodings`, `view.OverlayDataTable`,
+`view.UnionDataTable`, `merge.KeyMatchIndex` — so the engine compiles
+against this module alone. The foundational contract module — every
+other Cumba OSS module depends on it.
 
 ## Maven coordinates
 

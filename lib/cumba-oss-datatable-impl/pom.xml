@@ -31,8 +31,9 @@
     <url>https://github.com/cumba-oss/cumba-oss-datatable</url>
     <description>
         Concrete implementations on top of the cumba-oss-datatable contract:
-        AbstractDataTable, the plain IDataBuffer family (int/long/double/Object),
-        sort / filter / merge views, the SPI factories.
+        the plain IDataBuffer family (int/long/double/Object), column caching,
+        sort / filter / merge views, the provider and library bases, the SPI
+        factories.
     </description>
     <organization>
         <name>P300</name>

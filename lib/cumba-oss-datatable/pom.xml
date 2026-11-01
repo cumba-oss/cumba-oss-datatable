@@ -30,10 +30,12 @@
     -->
     <url>https://github.com/cumba-oss/cumba-oss-datatable</url>
     <description>
-        Interface contracts for tabular data, values, conditions, metadata,
-        formats, indexes, reports, conditions, library / manager SPI, and
-        data-buffer storage. The foundational contract module — every other
-        Cumba OSS module depends on it.
+        Contracts for tabular data, values, conditions, metadata, formats,
+        indexes, reports, library / manager SPI, and data-buffer storage, plus
+        the classes the conformance engine constructs or extends
+        (AbstractDataTable, ColumnCachedDataTable, OverlayDataTable,
+        UnionDataTable, KeyMatchIndex, INumericBuffer). The foundational
+        contract module — every other Cumba OSS module depends on it.
     </description>
     <organization>
         <name>P300</name>
