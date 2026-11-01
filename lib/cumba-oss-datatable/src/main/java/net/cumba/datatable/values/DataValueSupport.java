@@ -373,8 +373,16 @@ public class DataValueSupport
     // OSS-IDENTITY-REGION datatable-key-blankness BEGIN: the blankness every join and group key
     // rests on (GroupKeyPolicy, pinned set datatable-key-identity); byte-identical in both twins.
     /**
-     * <b>The single implementation of "this cell carries no usable value"</b>: it is {@code null},
+     * <b>The single implementation of "this cell carries no usable value"</b>: it is
      * missing/invalid, or its string form is empty.
+     *
+     * <p>
+     * ⭐ Its argument is a cell, never {@code null} (NF §9a stage 2,
+     * {@code PLAN-feature-null-free-value-channel-target} D1): every value channel answers a real
+     * value or a {@code MissingValue}, NullAway enforces the non-null parameter at every caller,
+     * and a caller whose own contract admits {@code null} (such as
+     * {@link GroupKeyPolicy#isBlankKeyComponent}) guards it itself before asking.
+     * </p>
      *
      * <p>
      * ⭐ It is the blankness of every join and group key: {@link GroupKeyPolicy#isBlankKeyComponent}
@@ -401,12 +409,12 @@ public class DataValueSupport
      * </p>
      *
      * @param aValue
-     *            the cell to test; {@code null} counts as blank.
-     * @return true if the cell is null, missing, invalid, or an empty string.
+     *            the cell to test, never {@code null}
+     * @return true if the cell is missing, invalid, or an empty string.
      */
-    public static boolean isEmptyOrMissing(@Nullable IDataValue aValue)
+    public static boolean isEmptyOrMissing(IDataValue aValue)
     {
-        return aValue == null || aValue.isMissingOrInvalid() || aValue.getValueAsString().isEmpty();
+        return aValue.isMissingOrInvalid() || aValue.getValueAsString().isEmpty();
     }
     // OSS-IDENTITY-REGION datatable-key-blankness END
 
