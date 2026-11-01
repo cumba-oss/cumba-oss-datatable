@@ -662,35 +662,24 @@ public class ExcelTableProvider extends AbstractDataTableProvider
         DataValueType[] res = new DataValueType[aColumnCount];
         for (int i = 0; i < aColumnCount; i++)
         {
+            // every ExcelRow in aRowBlock is built from the same columnIndices array and
+            // aColumnCount is that array's length, so these lookups cannot throw
             DataValueType dt = DataValueType.STRING;
-            try
+            boolean possiblyDouble = true;
+            boolean sawNumericEvidence = false;
+            for (ExcelRow row : aRowBlock)
             {
-                boolean possiblyDouble = true;
-                boolean sawNumericEvidence = false;
-                for (ExcelRow row : aRowBlock)
+                if (!row.isNumberOrMissing(i))
                 {
-                    if (!row.isNumberOrMissing(i))
-                    {
-                        possiblyDouble = false;
-                        break;
-                    }
-                    sawNumericEvidence |= row.isNumber(i);
+                    possiblyDouble = false;
+                    break;
                 }
-
-                if (possiblyDouble && sawNumericEvidence)
-                {
-                    dt = DataValueType.DOUBLE;
-                }
+                sawNumericEvidence |= row.isNumber(i);
             }
-            catch (Exception ex)
+
+            if (possiblyDouble && sawNumericEvidence)
             {
-                // Defensive only, and deliberately kept: every ExcelRow in aRowBlock is built
-                // from the same columnIndices array and aColumnCount is that array's length, so
-                // the isNumberOrMissing lookups above cannot actually throw. If that ever stops
-                // holding, one odd column degrades to STRING rather than failing the whole read.
-                // Not coverable by any input (UNREACHABLE-BY-DESIGN).
-                LOGGER.log(Level.DEBUG, "Type detection error for column {0}: {1}", i,
-                        ex.getMessage());
+                dt = DataValueType.DOUBLE;
             }
             res[i] = dt;
         }
