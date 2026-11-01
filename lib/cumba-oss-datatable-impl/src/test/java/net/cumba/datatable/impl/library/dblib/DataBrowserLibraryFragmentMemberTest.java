@@ -57,6 +57,39 @@ class DataBrowserLibraryFragmentMemberTest
     }
 
 
+    /**
+     * CD5 review LOW-1: a file whose name holds a {@code ?} is {@code a%3Fb.xpt} in the URI;
+     * cutting the fragment must keep it encoded, or the {@code ?} reads as a query, {@code Path.of}
+     * refuses the URI and the member is dropped.
+     */
+    @Test
+    void anEncodedQuestionMarkInTheFileNameStaysPartOfThePath(@TempDir Path aDir) throws IOException
+    {
+        Path file;
+        try
+        {
+            file = Files.write(aDir.resolve("a?b.xpt"), new byte[]
+            {
+                    1
+            });
+        }
+        catch (IOException | java.nio.file.InvalidPathException ex)
+        {
+            org.junit.jupiter.api.Assumptions
+                    .abort("this file system refuses '?' in a name: " + ex);
+            return;
+        }
+        URI dm = URI.create(file.toUri() + "#DM");
+        org.junit.jupiter.api.Assertions.assertTrue(dm.getRawPath().endsWith("a%3Fb.xpt"),
+                dm.toString());
+
+        List<DataBrowserMember> members = members(
+                DataBrowserSourceBean.builder().uri(dm.toString()).build());
+
+        assertEquals(List.of(dm), members.stream().map(DataBrowserMember::getUri).toList());
+    }
+
+
     @Test
     void aFragmentSourceOfAMissingFileIsIgnoredLikeAnyMissingFile(@TempDir Path aDir)
         throws IOException

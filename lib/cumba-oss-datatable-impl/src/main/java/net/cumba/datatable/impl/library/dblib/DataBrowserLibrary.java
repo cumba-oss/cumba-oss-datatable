@@ -164,11 +164,25 @@ public class DataBrowserLibrary extends AbstractDataTableLibrary
     }
 
 
-    /** The URI without its fragment: the file a {@code file.xpt#MEMBER} source names. */
+    /**
+     * The URI without its fragment: the file a {@code file.xpt#MEMBER} source names.
+     *
+     * <p>
+     * ⚠ Cut from the <b>raw</b> string. Rebuilding it from the decoded scheme-specific part
+     * ({@code new URI(scheme, ssp, null)}) turns an encoded {@code %3F} back into a {@code ?},
+     * which the parser then reads as a query — {@code Path.of} refuses a URI with a query, and the
+     * member was dropped (CD5 review LOW-1).
+     * </p>
+     */
     private static URI withoutFragment(URI aUri) throws URISyntaxException
     {
-        return aUri.getRawFragment() == null ? aUri
-                : new URI(aUri.getScheme(), aUri.getSchemeSpecificPart(), null);
+        String fragment = aUri.getRawFragment();
+        if (fragment == null)
+        {
+            return aUri;
+        }
+        String raw = aUri.toString();
+        return new URI(raw.substring(0, raw.length() - fragment.length() - 1));
     }
 
 
