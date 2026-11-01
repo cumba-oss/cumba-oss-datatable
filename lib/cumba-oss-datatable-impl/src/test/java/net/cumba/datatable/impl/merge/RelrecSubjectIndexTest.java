@@ -144,6 +144,39 @@ class RelrecSubjectIndexTest
     }
 
 
+    /**
+     * A hand fixture whose domains hold USUBJID as a NUMBER (DOUBLE and LONG), while RELREC names
+     * the subject as text: the subject index keys the scanned side's cells exactly as the scan
+     * compares them — whole numbers, a fraction, a missing subject, a subject the primary lacks.
+     */
+    @Test
+    void numericSubjectColumn_pairsAsTheScan()
+    {
+        IDataTable ae = table("AE", "STUDYID,USUBJID:N,APID,AELNKID,AESEQ:N", "S1,1,,L1,1",
+                "S1,2,,L2,2", "S1,1,,L3,3", "S1,<MIS>,,L1,4", "S1,1.5,,L1,5", "S2,1,,L1,6");
+        IDataTable ds = table("DS", "STUDYID,USUBJID:L,APID,DSLNKID,DSSEQ:N", "S1,1,,L1,1",
+                "S1,2,,L2,2", "S1,1,,L3,3", "S1,9,,L1,4", "S2,1,,L1,5");
+        Map<String, IDataTable> related = Map.of("DS", ds);
+        List<IDataTable> relrecs = List.of(
+                table("RELREC", RELREC, "S1,AE,1,,,AELNKID,,ONE,R1", "S1,DS,1,,,DSLNKID,,ONE,R1",
+                        "S1,AE,2,,,AELNKID,,ONE,R1", "S1,DS,2,,,DSLNKID,,ONE,R1"),
+                table("RELREC", RELREC, "S1,AE,1.5,,,AELNKID,,ONE,R2",
+                        "S1,DS,1.5,,,DSLNKID,,ONE,R2"),
+                table("RELREC", RELREC, "S1,AE,1,,,AESEQ,3,ONE,R3", "S1,DS,1,,,DSSEQ,3,ONE,R3"),
+                table("RELREC", RELREC, "S1,AE,9,,,AELNKID,,ONE,R4", "S1,DS,9,,,DSLNKID,,ONE,R4"),
+                table("RELREC", RELREC, "S1,AE,1.0,,,AELNKID,,ONE,R5",
+                        "S1,DS,01,,,DSLNKID,,ONE,R5"));
+        for (int i = 0; i < relrecs.size(); i++)
+        {
+            assertSameAsTheScan(relrecs.get(i), ae, related, "numeric fixture " + i);
+            assertSameAsTheScan(relrecs.get(i), new Counting(ae), Map.of("DS", new Counting(ds)),
+                    "numeric fixture " + i + " through boxed reads");
+        }
+        assertTrue(!pair(relrecs.get(0), ae, related, true).pairs().isEmpty(),
+                "a numeric subject pairs with its text in RELREC");
+    }
+
+
     private static String pick(Random aRandom, String... aValues)
     {
         return aValues[aRandom.nextInt(aValues.length)];
