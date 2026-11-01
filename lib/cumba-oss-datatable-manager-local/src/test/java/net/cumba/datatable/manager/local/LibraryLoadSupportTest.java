@@ -84,6 +84,18 @@ class LibraryLoadSupportTest
 
 
     @Test
+    void isSupportedAsLibrary_aUncDirectory_isTrue()
+    {
+        // A folder on a share (file://HOST/share/study) is a library; new File(URI) refused the
+        // host, so the check fell through to the providers. The host route is injected: Path.of
+        // refuses every host off Windows.
+        LibraryLoadSupport unc = new LibraryLoadSupport(
+                new LocalCacheSupport(u -> tempDir.toPath()));
+        assertTrue(unc.isSupportedAsLibrary(URI.create("file://HOST/share/study"), null));
+    }
+
+
+    @Test
     void isSupportedAsLibrary_uriWithFragment_isFalse()
     {
         // A fragment short-circuits to false regardless of the path.

@@ -6,12 +6,15 @@ import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
 import java.lang.ref.WeakReference;
 import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
 
 import lombok.Builder;
 import lombok.Getter;
@@ -60,8 +63,31 @@ class LocalCacheSupport
     private final Map<URI, InstanceOwners> libraryOwners = new ConcurrentHashMap<>();
 
     /**
+     * Maps a {@code file:} URI with a host to its path: {@code Path::of} in production (the UNC
+     * path on Windows; it refuses every host elsewhere). A test injects one that accepts a host on
+     * any platform (PLAN-file-uri-unc-access FU3, the seam of FU-D2).
+     */
+    private final Function<URI, Path> hostResolver;
+
+    LocalCacheSupport()
+    {
+        this(Path::of);
+    }
+
+
+    /** Visible for tests: a cache with the host route's resolver injected. */
+    LocalCacheSupport(Function<URI, Path> aHostResolver)
+    {
+        hostResolver = aHostResolver;
+    }
+
+
+    /**
      * Returns the last-modified timestamp of the given URI, or {@code -1} if unknown or not a file
-     * URI.
+     * URI. A {@code file:} URI with a host that {@code Path.of} accepts (a Windows UNC path, incl.
+     * {@code localhost}) is read through that path — the dispatch rule of
+     * {@code URIHelper.openStream} (PLAN-file-uri-unc-access FU3); a host {@code Path.of} refuses
+     * (every host off Windows) keeps today's route and its {@code -1}.
      */
     long getLastModified(@Nullable URI aUri)
     {
@@ -73,6 +99,11 @@ class LocalCacheSupport
         {
             if ("file".equalsIgnoreCase(aUri.getScheme()))
             {
+                Path host = hostPath(aUri);
+                if (host != null)
+                {
+                    return hostLastModified(host);
+                }
                 File f = new File(URIHelper.replaceFragment(aUri, null));
                 long res = f.lastModified();
                 return res > 0 ? res : -1;
@@ -83,6 +114,69 @@ class LocalCacheSupport
             LOGGER.log(Level.ERROR, ex.getMessage(), ex);
         }
         return -1;
+    }
+
+
+    /**
+     * The modification time of a host-route path, {@code -1} when it cannot be read: a missing file
+     * (as {@code File.lastModified} answers locally) or a share that cannot be reached (Windows
+     * maps BAD_NETPATH / BAD_NET_NAME to a {@code FileSystemException}). Logged at DEBUG only — an
+     * offline share is polled every few seconds (U10 review L2).
+     */
+    private static long hostLastModified(Path aHost)
+    {
+        try
+        {
+            long res = Files.getLastModifiedTime(aHost).toMillis();
+            return res > 0 ? res : -1;
+        }
+        catch (IOException ex)
+        {
+            LOGGER.log(Level.DEBUG, () -> "No modification time for " + aHost + ": " + ex);
+            return -1;
+        }
+    }
+
+
+    /**
+     * The path of a {@code file:} URI with a host, or {@code null} when it has none or the resolver
+     * refuses the host ({@code Path.of} throws {@link IllegalArgumentException} —
+     * {@code InvalidPathException} is one — for every host off Windows). The fragment is dropped
+     * first: {@code Path.of} refuses one, and member URIs carry {@code #member}.
+     */
+    private @Nullable Path hostPath(URI aUri)
+    {
+        String authority = aUri.getAuthority();
+        if (authority == null || authority.isEmpty())
+        {
+            return null;
+        }
+        URI bare = aUri.getFragment() == null ? aUri : URIHelper.replaceFragment(aUri, null);
+        try
+        {
+            return hostResolver.apply(bare);
+        }
+        catch (IllegalArgumentException ex)
+        {
+            return null;
+        }
+    }
+
+
+    /**
+     * The local file of a {@code file:} URI by the dispatch rule of {@code URIHelper.openStream}: a
+     * host the resolver accepts (a Windows UNC path, incl. {@code localhost}) maps through that
+     * path, its fragment dropped; every other URI is {@link File#File(URI)}, exactly as before,
+     * including a host the resolver refuses, which keeps that constructor's refusal
+     * (PLAN-file-uri-unc-access FU5).
+     *
+     * @throws IllegalArgumentException
+     *             where {@link File#File(URI)} refuses the URI and the host route does not apply.
+     */
+    File localFile(URI aFileUri)
+    {
+        Path host = hostPath(aFileUri);
+        return host != null ? host.toFile() : new File(aFileUri);
     }
 
     // ------------------------------------------------------------------

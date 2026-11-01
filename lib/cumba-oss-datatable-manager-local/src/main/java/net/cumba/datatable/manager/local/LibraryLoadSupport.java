@@ -1,6 +1,5 @@
 package net.cumba.datatable.manager.local;
 
-import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.lang.System.Logger;
@@ -63,7 +62,7 @@ class LibraryLoadSupport
         {
             try
             {
-                if (new File(aUri).isDirectory())
+                if (cache.localFile(aUri).isDirectory())
                 {
                     return true;
                 }
