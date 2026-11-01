@@ -52,11 +52,11 @@
         <pitest.coverage.target>93</pitest.coverage.target>
         <pitest.test.strength.target>87</pitest.test.strength.target>
         <!--
-            KeyCellReaderAllocationTest measures per-thread allocation, which Pitest's own
-            line-coverage instrumentation adds to: Pitest cannot run it (the suite would not be
-            green without mutation). Surefire runs it on every build.
+            KeyCellReaderAllocationTest and ColumnReaderAllocationTest measure per-thread
+            allocation, which Pitest's own line-coverage instrumentation adds to: Pitest cannot run
+            them (the suite would not be green without mutation). Surefire runs them on every build.
         -->
-        <pitest.excludedTestClasses>net.cumba.datatable.impl.KeyCellReaderAllocationTest</pitest.excludedTestClasses>
+        <pitest.excludedTestClasses>net.cumba.datatable.impl.KeyCellReaderAllocationTest,net.cumba.datatable.impl.ColumnReaderAllocationTest</pitest.excludedTestClasses>
         <!-- JaCoCo line floor of this module (test-strength programme, TS-Q1): the measured
              line ratio minus 0.02, truncated to two decimals; never lowered. -->
         <jacoco.line.coverage>0.93</jacoco.line.coverage>
@@ -132,8 +132,8 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <!--
-                    KeyCellReaderAllocationTest measures per-thread allocation, so it runs in a
-                    fork of its own: once Mockito's inline mock maker has mocked a class in a JVM,
+                    KeyCellReaderAllocationTest and ColumnReaderAllocationTest measure per-thread
+                    allocation, so they run in a fork of their own: once Mockito's inline mock maker has mocked a class in a JVM,
                     the allocation-free read path allocates in that JVM. Surefire's class order
                     differs between machines, so a shared fork made the guard red on one runner
                     and green on another.
@@ -144,6 +144,7 @@
                         <configuration>
                             <excludes>
                                 <exclude>**/KeyCellReaderAllocationTest.java</exclude>
+                                <exclude>**/ColumnReaderAllocationTest.java</exclude>
                             </excludes>
                         </configuration>
                     </execution>
@@ -155,6 +156,7 @@
                         <configuration>
                             <includes>
                                 <include>**/KeyCellReaderAllocationTest.java</include>
+                                <include>**/ColumnReaderAllocationTest.java</include>
                             </includes>
                             <reuseForks>false</reuseForks>
                         </configuration>

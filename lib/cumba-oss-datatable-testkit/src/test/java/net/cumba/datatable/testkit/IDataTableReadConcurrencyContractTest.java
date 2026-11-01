@@ -17,8 +17,10 @@ import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import net.cumba.datatable.ColumnContent;
+import net.cumba.datatable.ColumnReaders;
 import net.cumba.datatable.DataTableColumnMeta;
 import net.cumba.datatable.DataTableMeta;
+import net.cumba.datatable.IColumnReader;
 import net.cumba.datatable.IDataTable;
 import net.cumba.datatable.IDataTableRow;
 import net.cumba.datatable.values.DataValueType;
@@ -241,14 +243,14 @@ class IDataTableReadConcurrencyContractTest
     {
         IDataTable table = table(2);
         List<Object> answers = IDataTableReadConcurrencyContract.read(table, 0, false);
-        // 2 table answers (the whole meta, the shape) + 1 per column (content) + per row 3 + 4
-        // per cell
-        assertEquals(2 + 2 + 2 * (3 + 2 * 4), answers.size());
+        // 2 table answers (the whole meta, the shape) + 1 per column (content) + per row 3 + 5
+        // per cell (the fifth: the column reader)
+        assertEquals(2 + 2 + 2 * (3 + 2 * 5), answers.size());
         assertEquals(table.getMetaData(), answers.get(0), "the whole DataTableMeta, by equals");
         assertEquals("2 rows, 2 columns", answers.get(1));
         assertEquals(List.of(String.valueOf(table.getColumnContent(0)),
                 String.valueOf(table.getColumnContent(1))), answers.subList(2, 4));
-        int row1 = 2 + 2 + 3 + 2 * 4;
+        int row1 = 2 + 2 + 3 + 2 * 5;
         assertEquals("2", answers.get(row1));
         assertEquals("1", answers.get(row1 + 1));
         assertTrue(String.valueOf(answers.get(row1 + 2)).startsWith("1@1 ["),
@@ -260,7 +262,9 @@ class IDataTableReadConcurrencyContractTest
         String blank = String.valueOf(answers.get(row1 + 5));
         assertTrue(blank.matches("(true|false)/(true|false)/(true|false)"), blank);
         assertEquals(String.valueOf(table.hashCodeAt(1, 0)), answers.get(row1 + 6));
-        String next = String.valueOf(answers.get(row1 + 7));
+        String reader = String.valueOf(answers.get(row1 + 7));
+        assertTrue(reader.startsWith(table.reader(0).kind() + "/STRING: "), reader);
+        String next = String.valueOf(answers.get(row1 + 8));
         assertTrue(next.startsWith("Long:") || "null".equals(next), next);
     }
 
@@ -332,6 +336,60 @@ class IDataTableReadConcurrencyContractTest
         {
             Thread.interrupted();
         }
+    }
+
+
+    /**
+     * The reader arm: a column whose {@code reader} throws answers the failure (every pass alike),
+     * and a reader without a typed read answers its boxed value.
+     */
+    @Test
+    void theReaderArm_answersAThrowingReader_andAnUntypedOne()
+    {
+        IDataTable base = MockTable.of().col("A", "x", "y").col("B", "1", "2").build();
+        IDataTable table = new IDataTable()
+        {
+
+            @Override
+            public DataTableMeta getMetaData()
+            {
+                return base.getMetaData();
+            }
+
+
+            @Override
+            public long getRowCount()
+            {
+                return base.getRowCount();
+            }
+
+
+            @Override
+            public @Nullable Object getValue(long aRow, int aColumn)
+            {
+                return base.getValue(aRow, aColumn);
+            }
+
+
+            @Override
+            public IColumnReader reader(int aColumn)
+            {
+                if (aColumn == 0)
+                {
+                    throw new IllegalStateException("no reader here");
+                }
+                return ColumnReaders.column(base.getColumn(aColumn));
+            }
+        };
+        List<Object> answers = IDataTableReadConcurrencyContract.read(table, 0, false);
+        assertTrue(
+                answers.stream()
+                        .anyMatch(a -> String.valueOf(a)
+                                .startsWith("reader threw java.lang.IllegalStateException")),
+                String.valueOf(answers));
+        assertTrue(answers.stream().anyMatch(a -> String.valueOf(a).startsWith("SLOW/OTHER: ")),
+                String.valueOf(answers));
+        IDataTableReadConcurrencyContract.check(table, 2);
     }
 
 

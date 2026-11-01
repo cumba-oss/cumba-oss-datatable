@@ -12,6 +12,7 @@ import java.util.StringJoiner;
 import net.cumba.datatable.DataTableColumnMeta;
 import net.cumba.datatable.DataTableMeta;
 import net.cumba.datatable.ExMsgs;
+import net.cumba.datatable.IColumnReader;
 import net.cumba.datatable.IDataTable;
 import net.cumba.datatable.help.CDT;
 import net.cumba.datatable.impl.AbstractDataTable;
@@ -570,6 +571,23 @@ public final class UnionDataTable extends AbstractDataTable
         int mc = memberColOfUnionCol[m][aColumn];
         return mc < 0 ? absentDefaults[aColumn].getValue()
                 : members[m].getValue(aRow - rowOffsets[m], mc);
+    }
+
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>
+     * Unconditionally the union's own reader ({@code UnionColumnReader}): each row through the
+     * reader of the member that holds it, {@link IColumnReader.Kind#UNION} — {@code SLOW} when
+     * every member holding the column reads {@code SLOW} — and a member that lacks or defers the
+     * column reads the absent-column default (PLAN-feature-merged-table-performance P1b).
+     * </p>
+     */
+    @Override
+    public IColumnReader reader(int aColumn)
+    {
+        return new UnionColumnReader(this, aColumn);
     }
 
 

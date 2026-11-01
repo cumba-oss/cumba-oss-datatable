@@ -5,7 +5,9 @@ import java.util.Set;
 
 import lombok.Getter;
 import net.cumba.datatable.AbstractDataTableColumn;
+import net.cumba.datatable.ColumnReaders;
 import net.cumba.datatable.ExMsgs;
+import net.cumba.datatable.IColumnReader;
 import net.cumba.datatable.IDataTableColumn;
 import net.cumba.datatable.impl.databuffer.DataBufferDouble;
 import net.cumba.datatable.impl.databuffer.DataBufferFactory;
@@ -90,6 +92,16 @@ public class CachedDataTableColumn extends AbstractDataTableColumn
      */
     @Getter
     private int maxValueLength;
+
+    /**
+     * The reader over the final buffer, built as the LAST action of {@link #complete()}
+     * (PLAN-feature-merged-table-performance design 4.1.4: no write follows {@code complete()} in
+     * main code). Published without {@code volatile} on purpose: every reader holds only
+     * {@code final} fields, so a thread that sees the reference sees a fully built reader
+     * (final-field semantics), and a thread that still sees {@code null} answers the per-call
+     * reader, which is right too — the race can cost only speed, never an answer.
+     */
+    private @Nullable IColumnReader completedReader;
 
     /**
      * Creates an empty column whose buffer is the active {@link DataBufferFactory}'s initial buffer
@@ -277,6 +289,7 @@ public class CachedDataTableColumn extends AbstractDataTableColumn
         {
             maxValueLength = computeMaxValueLength();
         }
+        completedReader = CachedColumnReaders.of(this, dataBuffer);
     }
 
 
@@ -514,6 +527,34 @@ public class CachedDataTableColumn extends AbstractDataTableColumn
         return v == null || v instanceof MissingValue || (v instanceof String s && s.isEmpty())
                 || (v instanceof Number n && Double.isNaN(n.doubleValue()));
     }
+
+
+    // OSS-IDENTITY-REGION datatable-column-reader-cached-column BEGIN: the cached column's read
+    // capability (PLAN-feature-merged-table-performance P1b), byte-identical between the twins;
+    // each twin's CachedColumnReaders reads its OWN buffers.
+    /**
+     * {@inheritDoc}
+     *
+     * <p>
+     * This column answers a reader over its own buffer, {@link IColumnReader.Kind#DIRECT}: once
+     * {@link #complete()} has run, the one reader it built there — the arm of the value creation
+     * its declared type and buffer class take, over the captured buffer (no data value per present
+     * cell); before that, a reader that re-reads the buffer per call. ⚠ Only the EXACT class: a
+     * subclass may override the reads, so it answers the boxing
+     * {@link ColumnReaders#column(IDataTableColumn, DataValueType)} ({@code SLOW}).
+     * </p>
+     */
+    @Override
+    public IColumnReader reader()
+    {
+        if (getClass() != CachedDataTableColumn.class)
+        {
+            return ColumnReaders.column(this, getType());
+        }
+        IColumnReader done = completedReader;
+        return done != null ? done : CachedColumnReaders.perCall(this);
+    }
+    // OSS-IDENTITY-REGION datatable-column-reader-cached-column END
 
 
     @Override

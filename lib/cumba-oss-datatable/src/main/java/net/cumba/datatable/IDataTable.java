@@ -406,6 +406,34 @@ public interface IDataTable
     }
 
 
+    // OSS-IDENTITY-REGION datatable-column-reader-table-default BEGIN: the table's read
+    // capability (PLAN-feature-merged-table-performance P1b), byte-identical between the twins.
+    /**
+     * Column {@code aColumn}'s {@linkplain IColumnReader reader}, resolved once: a caller walking
+     * many rows of the column takes it once and reads each cell through it. The {@code kind()} it
+     * reports is decided per TABLE — the classification the engine's key path dispatches on.
+     *
+     * <p>
+     * This default boxes over the table's own {@link #getDataValue(long, int)} —
+     * {@link ColumnReaders#table(IDataTable, int)}, {@link IColumnReader.Kind#SLOW}, typed by the
+     * metadata. ⚠ It never delegates to {@code getColumn(aColumn).reader()}: a wrapper forwarding
+     * {@code getColumn} to its base, or a subclass of a storage-backed table, would otherwise
+     * report the base's {@code DIRECT} kind.
+     * </p>
+     *
+     * @param aColumn
+     *            a column of the table's metadata.
+     * @return the reader; its answers equal {@code getDataValue(row, aColumn)}'s for every row.
+     * @throws IndexOutOfBoundsException
+     *             when the metadata has no column {@code aColumn}.
+     */
+    default IColumnReader reader(int aColumn)
+    {
+        return ColumnReaders.table(this, aColumn);
+    }
+    // OSS-IDENTITY-REGION datatable-column-reader-table-default END
+
+
     /**
      * Compute a non-boxing hash for the value at the given row and column. The default
      * implementation falls back to {@link #getValue(long, int)} and hashes the boxed result;

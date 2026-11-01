@@ -4,8 +4,10 @@ import java.util.List;
 import lombok.AccessLevel;
 import lombok.CustomLog;
 import lombok.Setter;
+import net.cumba.datatable.ColumnReaders;
 import net.cumba.datatable.DataTableMeta;
 import net.cumba.datatable.ExMsgs;
+import net.cumba.datatable.IColumnReader;
 import net.cumba.datatable.IDataTable;
 import net.cumba.datatable.IDataTableColumn;
 import net.cumba.datatable.values.IDataValue;
@@ -130,6 +132,37 @@ public class ColumnCachedDataTable extends AbstractDataTable
         }
         return getColumn(aColumn).hashCodeAt(aRow);
     }
+
+
+    // OSS-IDENTITY-REGION datatable-column-reader-cached-table BEGIN: the column-backed table's
+    // read capability (PLAN-feature-merged-table-performance P1b), byte-identical between the
+    // twins.
+    /**
+     * {@inheritDoc}
+     *
+     * <p>
+     * The held column's own reader when it reads its storage directly ({@code kind() == DIRECT}),
+     * for the EXACT table class only — what {@code KeyCellReader.of} classifies as its direct arm.
+     * A subclass (it may override the reads), a column index the metadata names but the held
+     * columns lack, and a column that does not read directly answer the boxing
+     * {@link ColumnReaders#table(IDataTable, int)}. The class of the column is never named: the
+     * held reader's kind decides.
+     * </p>
+     */
+    @Override
+    public IColumnReader reader(int aColumn)
+    {
+        if (getClass() == ColumnCachedDataTable.class && aColumn >= 0 && aColumn < columns.length)
+        {
+            IColumnReader held = columns[aColumn].reader();
+            if (held.kind() == IColumnReader.Kind.DIRECT)
+            {
+                return held;
+            }
+        }
+        return ColumnReaders.table(this, aColumn);
+    }
+    // OSS-IDENTITY-REGION datatable-column-reader-cached-table END
 
 
     @Override

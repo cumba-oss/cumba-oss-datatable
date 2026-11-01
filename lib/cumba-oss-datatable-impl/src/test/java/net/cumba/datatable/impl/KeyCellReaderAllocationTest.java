@@ -49,7 +49,7 @@ class KeyCellReaderAllocationTest
     // ---------------------------------------------------
 
     /** Columns of the fast buffers with ordinary content: present cells and missing ones. */
-    private static List<CachedDataTableColumn> allocationFreeColumns()
+    static List<CachedDataTableColumn> allocationFreeColumns()
     {
         List<CachedDataTableColumn> cols = new ArrayList<>();
         cols.add(column(DataValueType.STRING,

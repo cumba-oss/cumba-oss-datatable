@@ -65,4 +65,21 @@ public class DefaultDataTableColumn extends AbstractDataTableColumn
     {
         return table.getDataValue(aRow, index);
     }
+
+
+    // OSS-IDENTITY-REGION datatable-column-reader-default-column BEGIN: the table-backed column's
+    // read capability (PLAN-feature-merged-table-performance P1b), byte-identical between the
+    // twins.
+    /**
+     * {@inheritDoc}
+     *
+     * This implementation answers its table's reader, {@link IDataTable#reader(int)}: the column
+     * holds no cells of its own.
+     */
+    @Override
+    public IColumnReader reader()
+    {
+        return table.reader(index);
+    }
+    // OSS-IDENTITY-REGION datatable-column-reader-default-column END
 }

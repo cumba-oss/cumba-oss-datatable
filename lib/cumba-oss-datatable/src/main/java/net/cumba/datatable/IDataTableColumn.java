@@ -264,4 +264,26 @@ public interface IDataTableColumn
         return v == null || v instanceof MissingValue || (v instanceof String s && s.isEmpty());
     }
 
+
+    // OSS-IDENTITY-REGION datatable-column-reader-column-default BEGIN: the column's read
+    // capability (PLAN-feature-merged-table-performance P1b), byte-identical between the twins.
+    /**
+     * This column's {@linkplain IColumnReader reader}, resolved once: a caller walking many rows of
+     * the column takes it once and reads each cell through it.
+     *
+     * <p>
+     * This default boxes — {@link ColumnReaders#column(IDataTableColumn)}, one
+     * {@link #getDataValue(long)} per read, {@link IColumnReader.Kind#SLOW}, and
+     * {@link net.cumba.datatable.values.DataValueType#OTHER} as its type, because a column declares
+     * none. A column backed by its own storage answers a reader over that storage; a column backed
+     * by its table answers the table's.
+     * </p>
+     *
+     * @return the reader; its answers equal {@link #getDataValue(long)}'s for every row.
+     */
+    default IColumnReader reader()
+    {
+        return ColumnReaders.column(this);
+    }
+    // OSS-IDENTITY-REGION datatable-column-reader-column-default END
 }

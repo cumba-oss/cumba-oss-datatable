@@ -82,7 +82,7 @@ class KeyCellReaderPrimitiveTest
     private static final Set<Class<?>> NAN_CAPABLE = Set.of(DataBufferDouble.class,
             DataBufferObject.class);
 
-    private record Case(String label, CachedDataTableColumn column)
+    record Case(String label, CachedDataTableColumn column)
     {
     }
 
@@ -178,7 +178,7 @@ class KeyCellReaderPrimitiveTest
      * LONG: DataBufferLong, DOUBLE: DataBufferDouble, BOOLEAN: DataBufferObject) and never
      * compresses, so the other pairings are injected.
      */
-    private static List<Case> grid()
+    static List<Case> grid()
     {
         List<Case> g = new ArrayList<>();
         Object[] nans =

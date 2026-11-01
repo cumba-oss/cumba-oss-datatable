@@ -14,6 +14,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
+import net.cumba.datatable.IColumnReader;
 import net.cumba.datatable.IDataTable;
 import net.cumba.datatable.IDataTableRow;
 import net.cumba.datatable.values.IDataValue;
@@ -315,7 +316,7 @@ public final class IDataTableReadConcurrencyContract
     {
         int rows = (int) aTable.getRowCount();
         int cols = aTable.getColumnCount();
-        int perCell = 4;
+        int perCell = 5;
         int perRow = 3 + cols * perCell;
         Object[] out = new Object[2 + cols + rows * perRow];
         out[0] = answer(aTable::getMetaData);
@@ -325,6 +326,24 @@ public final class IDataTableReadConcurrencyContract
         {
             int c = aReverseColumns ? cols - 1 - k : k;
             out[2 + c] = answer(() -> String.valueOf(aTable.getColumnContent(c)));
+        }
+        // the column readers (PLAN-feature-merged-table-performance P1b), taken once per pass and
+        // read per cell: a reader holds no mutable state, so concurrent passes agree
+        @Nullable
+        IColumnReader[] readers = new IColumnReader[cols];
+        @Nullable
+        String[] readerProblems = new String[cols];
+        for (int c = 0; c < cols; c++)
+        {
+            try
+            {
+                readers[c] = aTable.reader(c);
+            }
+            catch (RuntimeException ex)
+            {
+                readerProblems[c] = "reader threw " + ex.getClass().getName() + ": "
+                        + ex.getMessage();
+            }
         }
         for (int i = 0; i < rows; i++)
         {
@@ -342,9 +361,30 @@ public final class IDataTableReadConcurrencyContract
                 out[at + 2] = answer(() -> aTable.isMissingOrNull(r, c) + "/"
                         + aTable.isEmptyOrMissing(r, c) + "/" + aTable.isSupplied(r, c));
                 out[at + 3] = answer(() -> String.valueOf(aTable.hashCodeAt(r, c)));
+                IColumnReader reader = readers[c];
+                out[at + 4] = reader == null ? String.valueOf(readerProblems[c])
+                        : answer(() -> readerAnswer(reader, r));
             }
         }
         return Arrays.asList(out);
+    }
+
+
+    /** A cell through its column's reader: the kind, the type and the primitive answer. */
+    private static String readerAnswer(IColumnReader aReader, long aRow)
+    {
+        String head = aReader.kind() + "/" + aReader.type() + ": ";
+        if (aReader.isMissing(aRow))
+        {
+            return head + "missing " + aReader.missingValue(aRow);
+        }
+        return head + switch (aReader.type())
+        {
+        case DOUBLE -> Double.toString(aReader.doubleValue(aRow));
+        case LONG -> Long.toString(aReader.longValue(aRow));
+        case STRING -> "'" + aReader.stringValue(aRow) + "'";
+        default -> dataValue(aReader.value(aRow));
+        };
     }
 
 
