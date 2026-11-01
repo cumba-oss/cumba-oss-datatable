@@ -988,21 +988,21 @@ public class ExcelTableProvider extends AbstractDataTableProvider
 
         /**
          * Converts a {@code NUMERIC} cell's value to SAS-datetime-seconds regardless of that cell's
-         * own style — see {@link #dateSasSeconds}. Returns {@code NaN} rather than throwing when
-         * POI cannot convert the value (out-of-range serial, or any other
-         * {@link RuntimeException}), so one bad cell degrades that cell to missing rather than
-         * aborting the whole row — consistent with {@link #getCellValue}'s error handling.
+         * own style — see {@link #dateSasSeconds}; {@code NaN} for a serial past Excel's last date
+         * or one POI answers {@code null} for. It <b>throws</b> a {@link RuntimeException} for a
+         * value it cannot convert, and the constructor's probe catch degrades that one cell (its
+         * {@code dateSasSeconds} stays {@code NaN}, so it reads as {@code MIS_ERROR}), never the
+         * row — consistent with {@link #getCellValue}'s error handling.
          * <p>
-         * ⚠ One input is known to enter that catch: a date SAS's calendar does not have (29
-         * February of a year divisible by 4000, which Excel's Gregorian serials do have) makes
-         * {@link TemporalOrigin#toSasSecond} throw, and that cell reads as {@code MIS_ERROR}
-         * (FC1-Q3, D-FC1-f). Otherwise {@code getLocalDateTimeCellValue()} does not throw for any
-         * value the reader can type as numeric (measured through {@code StreamingReader}:
-         * {@code 1e308} overflows to 1899-12-31 instead of throwing - hence the range check in
-         * front of it, see below - and a negative serial returns {@code null}); and a cell whose
-         * stored value cannot be parsed at all makes {@link DateUtil#isCellDateFormatted} throw
-         * FIRST, one line earlier, where the constructor's own probe catch takes it. Re-check both
-         * if that call order ever changes.
+         * One input is known to throw here: a date SAS's calendar does not have (29 February of a
+         * year divisible by 4000, which Excel's Gregorian serials do have) makes
+         * {@link TemporalOrigin#toSasSecond} throw (FC1-Q3, D-FC1-f). Otherwise
+         * {@code getLocalDateTimeCellValue()} does not throw for any value the reader can type as
+         * numeric (measured through {@code StreamingReader}: {@code 1e308} overflows to 1899-12-31
+         * instead of throwing - hence the range check in front of it, see below - and a negative
+         * serial returns {@code null}); and a cell whose stored value cannot be parsed at all makes
+         * {@link DateUtil#isCellDateFormatted} throw FIRST, one line earlier, in the same probe
+         * catch.
          * <p>
          * Bug fix (TZ): this used {@code getDateCellValue()}, which places the serial in the JVM's
          * DEFAULT time zone, and then read the resulting instant back as UTC - so every date moved
@@ -1022,24 +1022,16 @@ public class ExcelTableProvider extends AbstractDataTableProvider
          */
         private static double dateSecondsOf(Cell aCell)
         {
-            try
+            if (aCell.getNumericCellValue() >= FIRST_SERIAL_PAST_EXCEL_MAX_DATE)
             {
-                if (aCell.getNumericCellValue() >= FIRST_SERIAL_PAST_EXCEL_MAX_DATE)
-                {
-                    return Double.NaN;
-                }
-                LocalDateTime ldt = aCell.getLocalDateTimeCellValue();
-                // FC1-Q3: SAS's calendar (no 29 February in 4000, 8000, ...), to the millisecond
-                return ldt != null
-                        ? TemporalOrigin.toSasSecond(ldt)
-                                + ldt.get(ChronoField.MILLI_OF_SECOND) / 1000.0
-                        : Double.NaN;
-            }
-            catch (RuntimeException ex)
-            {
-                LOGGER.log(Level.DEBUG, "Date conversion error: {0}", ex.getMessage());
                 return Double.NaN;
             }
+            LocalDateTime ldt = aCell.getLocalDateTimeCellValue();
+            // FC1-Q3: SAS's calendar (no 29 February in 4000, 8000, ...), to the millisecond
+            return ldt != null
+                    ? TemporalOrigin.toSasSecond(ldt)
+                            + ldt.get(ChronoField.MILLI_OF_SECOND) / 1000.0
+                    : Double.NaN;
         }
 
 
