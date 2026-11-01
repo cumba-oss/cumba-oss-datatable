@@ -66,6 +66,21 @@ public final class MetadataCacheLocator
     public static final String SP_METADATA_STORE = "cdisc.metadata.store";
 
     /**
+     * The system property an application publishes when an administrator locked the metadata store
+     * location (PLAN-feature-ui-platform UP2): the locked path — the administrator's value, else
+     * the application's own default. {@link #effectiveStore()} reads it before
+     * {@link #ENV_METADATA_STORE} and {@link #SP_METADATA_STORE}; {@link #configuredStore()} never
+     * does.
+     *
+     * <p>
+     * ⚠ Not an engine channel: only the application's own readers consult it, through
+     * {@link #effectiveStore()}. The application sets it at start when the setting is locked and
+     * clears it otherwise, so a user {@code -D} of this name does not survive that start step.
+     * </p>
+     */
+    public static final String SP_METADATA_STORE_LOCKED = "cdisc.metadata.store.locked";
+
+    /**
      * The pinned tag of {@code cdisc-org/cdisc-rules-engine} whose {@code resources/cache} seeds
      * the cache — the maintenance dialog's default, editable there so a user can move ahead of a
      * release.
@@ -146,6 +161,51 @@ public final class MetadataCacheLocator
             return env;
         }
         return parseTier(System.getProperty(SP_METADATA_STORE), SP_METADATA_STORE);
+    }
+
+
+    /**
+     * The store an administrator locked: {@link #SP_METADATA_STORE_LOCKED}, parsed like a tier.
+     *
+     * @return the locked path, or {@code null} when the location is not locked (the property is
+     *         unset, blank or unusable — an unusable value is logged).
+     */
+    public static @Nullable Path lockedStore()
+    {
+        return parseTier(System.getProperty(SP_METADATA_STORE_LOCKED), SP_METADATA_STORE_LOCKED);
+    }
+
+
+    /**
+     * The store the application's own readers resolve: the {@linkplain #lockedStore() locked}
+     * store, else {@link #configuredStore()}.
+     *
+     * <p>
+     * ⚠⚠ Kept apart from {@link #configuredStore()} on purpose (PLAN-feature-ui-platform UP2-D5):
+     * that method is the engine's ambient chain, and the coreJ clients call it — an application
+     * lock must not change what they resolve. Only the application-side readers switch to this one.
+     * </p>
+     *
+     * @return the effective configured path, or {@code null} when nothing is locked or configured.
+     */
+    public static @Nullable Path effectiveStore()
+    {
+        return effectiveStore(System::getenv);
+    }
+
+
+    /**
+     * {@link #effectiveStore()} with the environment lookup injected (see
+     * {@link #configuredStore(UnaryOperator)}).
+     *
+     * @param aEnv
+     *            the environment-variable lookup.
+     * @return the effective configured path, or {@code null}.
+     */
+    static @Nullable Path effectiveStore(UnaryOperator<String> aEnv)
+    {
+        Path locked = lockedStore();
+        return locked != null ? locked : configuredStore(aEnv);
     }
 
 

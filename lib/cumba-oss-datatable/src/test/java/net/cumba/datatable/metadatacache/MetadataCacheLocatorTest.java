@@ -300,6 +300,136 @@ class MetadataCacheLocatorTest
                         + "<dependency.cdisc-rules-engine-cache.tag> together");
     }
 
+    // ------------------------------------------------------------------ administrator lock (UP2)
+
+
+    /**
+     * Runs the body with the given system properties set (a {@code null} value clears one) and puts
+     * every previous value back afterwards.
+     */
+    private static void withProperties(java.util.Map<String, @Nullable String> aValues,
+            Runnable aBody)
+    {
+        java.util.Map<String, @Nullable String> saved = new java.util.HashMap<>();
+        for (String key : aValues.keySet())
+        {
+            saved.put(key, System.getProperty(key));
+        }
+        try
+        {
+            aValues.forEach((key, value) ->
+            {
+                if (value == null)
+                {
+                    System.clearProperty(key);
+                }
+                else
+                {
+                    System.setProperty(key, value);
+                }
+            });
+            aBody.run();
+        }
+        finally
+        {
+            saved.forEach((key, value) ->
+            {
+                if (value == null)
+                {
+                    System.clearProperty(key);
+                }
+                else
+                {
+                    System.setProperty(key, value);
+                }
+            });
+        }
+    }
+
+
+    /**
+     * ⭐ UP2: the locked property beats a set environment variable and the engine's system property
+     * in {@code effectiveStore}.
+     */
+    @Test
+    void effectiveStore_theLockedPropertyBeatsTheEnvironmentAndTheSystemProperty(@TempDir Path aTmp)
+    {
+        java.util.Map<String, @Nullable String> props = new java.util.HashMap<>();
+        props.put(MetadataCacheLocator.SP_METADATA_STORE_LOCKED,
+                aTmp.resolve("locked.zip").toString());
+        props.put(MetadataCacheLocator.SP_METADATA_STORE, aTmp.resolve("sysprop.zip").toString());
+        withProperties(props, () ->
+        {
+            UnaryOperator<String> env = name -> MetadataCacheLocator.ENV_METADATA_STORE.equals(name)
+                    ? aTmp.resolve("env.zip").toString()
+                    : null;
+            assertEquals(aTmp.resolve("locked.zip"), MetadataCacheLocator.effectiveStore(env));
+            assertEquals(aTmp.resolve("locked.zip"), MetadataCacheLocator.lockedStore());
+        });
+    }
+
+
+    /** Without the locked property {@code effectiveStore} is exactly {@code configuredStore}. */
+    @Test
+    void effectiveStore_notLocked_equalsConfiguredStore(@TempDir Path aTmp)
+    {
+        java.util.Map<String, @Nullable String> props = new java.util.HashMap<>();
+        props.put(MetadataCacheLocator.SP_METADATA_STORE_LOCKED, null);
+        props.put(MetadataCacheLocator.SP_METADATA_STORE, aTmp.resolve("sysprop.zip").toString());
+        withProperties(props, () ->
+        {
+            UnaryOperator<String> env = name -> MetadataCacheLocator.ENV_METADATA_STORE.equals(name)
+                    ? aTmp.resolve("env.zip").toString()
+                    : null;
+            assertNull(MetadataCacheLocator.lockedStore());
+            assertEquals(MetadataCacheLocator.configuredStore(env),
+                    MetadataCacheLocator.effectiveStore(env));
+            assertEquals(aTmp.resolve("env.zip"), MetadataCacheLocator.effectiveStore(env));
+            assertEquals(aTmp.resolve("sysprop.zip"),
+                    MetadataCacheLocator.effectiveStore(MetadataCacheLocatorTest::noEnv));
+            assertEquals(MetadataCacheLocator.configuredStore(),
+                    MetadataCacheLocator.effectiveStore());
+        });
+    }
+
+
+    /** A blank locked property is not a lock. */
+    @Test
+    void lockedStore_blank_isNotALock(@TempDir Path aTmp)
+    {
+        java.util.Map<String, @Nullable String> props = new java.util.HashMap<>();
+        props.put(MetadataCacheLocator.SP_METADATA_STORE_LOCKED, "  ");
+        props.put(MetadataCacheLocator.SP_METADATA_STORE, aTmp.resolve("sysprop.zip").toString());
+        withProperties(props, () ->
+        {
+            assertNull(MetadataCacheLocator.lockedStore());
+            assertEquals(aTmp.resolve("sysprop.zip"),
+                    MetadataCacheLocator.effectiveStore(MetadataCacheLocatorTest::noEnv));
+        });
+    }
+
+
+    /**
+     * ⚠⚠ UP2-D5: {@code configuredStore} — the engine's ambient chain, which the coreJ clients call
+     * — ignores the locked property.
+     */
+    @Test
+    void configuredStore_ignoresTheLockedProperty(@TempDir Path aTmp)
+    {
+        java.util.Map<String, @Nullable String> props = new java.util.HashMap<>();
+        props.put(MetadataCacheLocator.SP_METADATA_STORE_LOCKED,
+                aTmp.resolve("locked.zip").toString());
+        props.put(MetadataCacheLocator.SP_METADATA_STORE, null);
+        withProperties(props, () ->
+        {
+            assertNull(MetadataCacheLocator.configuredStore(MetadataCacheLocatorTest::noEnv));
+            UnaryOperator<String> env = name -> MetadataCacheLocator.ENV_METADATA_STORE.equals(name)
+                    ? aTmp.resolve("env.zip").toString()
+                    : null;
+            assertEquals(aTmp.resolve("env.zip"), MetadataCacheLocator.configuredStore(env));
+        });
+    }
+
 
     private static void restoreStore(@Nullable String aSaved)
     {
