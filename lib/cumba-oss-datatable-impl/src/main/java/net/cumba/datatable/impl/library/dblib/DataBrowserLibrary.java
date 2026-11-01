@@ -118,7 +118,11 @@ public class DataBrowserLibrary extends AbstractDataTableLibrary
         Path path;
         try
         {
-            path = Path.of(aUri);
+            // A source naming one member of a multi-table file carries the member as its fragment
+            // (lib.xpt#DM, the leaf of a single-file define, PLAN-convert-dialog-fixes CD6), which
+            // Path.of refuses. The file is the URI without it; the member keeps the whole URI and
+            // the format's provider picks the member by the fragment.
+            path = Path.of(withoutFragment(aUri));
         }
         catch (Exception ex)
         {
@@ -138,16 +142,33 @@ public class DataBrowserLibrary extends AbstractDataTableLibrary
         }
         else
         {
-            // Single file: use source name/label, default name from filename
+            // Single file: use source name/label, default name from the fragment (the member of a
+            // multi-table file), else from the filename
             String name = aSource.getName();
             if (CDT.isBlankOrNull(name))
             {
-                String fileName = path.getFileName() != null ? path.getFileName().toString()
-                        : path.toString();
-                name = CDT.getBeforeLast(fileName, '.').toUpperCase(Locale.ROOT);
+                String fragment = aUri.getFragment();
+                if (!CDT.isBlankOrNull(fragment))
+                {
+                    name = fragment.toUpperCase(Locale.ROOT);
+                }
+                else
+                {
+                    String fileName = path.getFileName() != null ? path.getFileName().toString()
+                            : path.toString();
+                    name = CDT.getBeforeLast(fileName, '.').toUpperCase(Locale.ROOT);
+                }
             }
             aMembers.add(new DataBrowserMember(this, aUri, name, aSource.getLabel()));
         }
+    }
+
+
+    /** The URI without its fragment: the file a {@code file.xpt#MEMBER} source names. */
+    private static URI withoutFragment(URI aUri) throws URISyntaxException
+    {
+        return aUri.getRawFragment() == null ? aUri
+                : new URI(aUri.getScheme(), aUri.getSchemeSpecificPart(), null);
     }
 
 
