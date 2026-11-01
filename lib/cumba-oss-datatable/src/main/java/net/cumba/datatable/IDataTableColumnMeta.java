@@ -46,6 +46,61 @@ public interface IDataTableColumnMeta
     String DISPLAY_FORMAT_NOT_IN_CATALOG = "NOT_IN_CATALOG";
 
     /**
+     * Prefix of every metadata key a library's <b>standard catalog</b> writes on a column at
+     * display time (PLAN-feature-library-open-options R3). It starts with {@code .}, so a tooltip
+     * that skips {@code .}-keys does not list the raw keys, and {@link #isLoadTimeAnnotation} lets
+     * every writer leave them out of a written file (the catalog describes the library as opened,
+     * which the file does not carry).
+     */
+    String META_KEY_CATALOG_PREFIX = ".catalog.";
+
+    /** Catalog key: the standard the catalog answered from, e.g. {@code "SDTMIG 3.4"}. */
+    String META_KEY_CATALOG_SOURCE = META_KEY_CATALOG_PREFIX + "source";
+
+    /** Catalog key: the standard's variable label. */
+    String META_KEY_CATALOG_LABEL = META_KEY_CATALOG_PREFIX + "label";
+
+    /**
+     * Catalog key: the variable's code list(s), {@code "; "}-joined, each as
+     * {@code "NAME (C-code)"}, e.g. {@code "SEX (C66731)"}.
+     */
+    String META_KEY_CATALOG_CODELISTS = META_KEY_CATALOG_PREFIX + "codelists";
+
+    /** Catalog key: the CT package(s) the code lists were decoded with, {@code ", "}-joined. */
+    String META_KEY_CATALOG_CT = META_KEY_CATALOG_PREFIX + "ct";
+
+    /**
+     * Catalog flag {@code "true"}: the shown label was supplied by the catalog, not by the data set
+     * or the define.
+     */
+    String META_KEY_CATALOG_LABEL_SUPPLIED = META_KEY_CATALOG_PREFIX + "labelSupplied";
+
+    /**
+     * Catalog flag {@code "true"}: the shown display format was supplied by the catalog, not by the
+     * data set or the define.
+     */
+    String META_KEY_CATALOG_FORMAT_SUPPLIED = META_KEY_CATALOG_PREFIX + "formatSupplied";
+
+    /**
+     * Whether a metadata key annotates the column as <b>loaded or displayed</b> rather than
+     * describing the data: the two load-time format flags
+     * ({@link #META_KEY_HAS_UNMAPPED_FORMAT_VALUES}, {@link #META_KEY_DISPLAY_FORMAT_UNAVAILABLE})
+     * and every {@link #META_KEY_CATALOG_PREFIX catalog} key. A writer skips these keys, so a file
+     * never carries them back as live values.
+     *
+     * @param aKey
+     *            the metadata key.
+     * @return {@code true} for a load-time or display-time annotation.
+     */
+    static boolean isLoadTimeAnnotation(String aKey)
+    {
+        return META_KEY_HAS_UNMAPPED_FORMAT_VALUES.equals(aKey)
+                || META_KEY_DISPLAY_FORMAT_UNAVAILABLE.equals(aKey)
+                || aKey.startsWith(META_KEY_CATALOG_PREFIX);
+    }
+
+
+    /**
      * Returns the index of the column in the data table.
      *
      * @return the index of the column in the data table.<br/>
@@ -172,5 +227,35 @@ public interface IDataTableColumnMeta
     {
         return getMetaData(META_KEY_DISPLAY_FORMAT_UNAVAILABLE) instanceof String reason ? reason
                 : null;
+    }
+
+
+    /**
+     * Whether the shown label was supplied by the library's standard catalog
+     * ({@link #META_KEY_CATALOG_LABEL_SUPPLIED} is {@code "true"} or {@link Boolean#TRUE}).
+     *
+     * @return {@code true} for a catalog-supplied label.
+     */
+    default boolean isCatalogLabelSupplied()
+    {
+        return isTrueFlag(getMetaData(META_KEY_CATALOG_LABEL_SUPPLIED));
+    }
+
+
+    /**
+     * Whether the shown display format was supplied by the library's standard catalog
+     * ({@link #META_KEY_CATALOG_FORMAT_SUPPLIED} is {@code "true"} or {@link Boolean#TRUE}).
+     *
+     * @return {@code true} for a catalog-supplied display format.
+     */
+    default boolean isCatalogFormatSupplied()
+    {
+        return isTrueFlag(getMetaData(META_KEY_CATALOG_FORMAT_SUPPLIED));
+    }
+
+
+    private static boolean isTrueFlag(@Nullable Object aValue)
+    {
+        return Boolean.TRUE.equals(aValue) || "true".equals(aValue);
     }
 }

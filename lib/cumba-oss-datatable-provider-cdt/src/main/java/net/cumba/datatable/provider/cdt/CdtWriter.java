@@ -288,16 +288,15 @@ public final class CdtWriter
             // F-prov-cdt-04: route the key through safeIdent, matching writeDatasetHeader's own
             // hygiene - a key is data too, and one containing whitespace or '=' would otherwise
             // tokenize back into something other than the key it started as.
-            // The two load-time format annotations are skipped: they describe the format catalog
-            // of the table as loaded, which the written file does not carry, and a reader would
-            // otherwise get them back as live values (PLAN-unavailable-display-format-highlight
-            // D5).
+            // The load-time annotations are skipped: the two format flags describe the format
+            // catalog of the table as loaded (PLAN-unavailable-display-format-highlight D5) and
+            // the .catalog.* keys the standard catalog of the library as opened
+            // (PLAN-feature-library-open-options R3b) - the written file carries neither, and a
+            // reader would otherwise get them back as live values.
             for (String key : c.getMetaDataKeys())
             {
                 Object val = c.getMetaData(key);
-                if (val == null
-                        || IDataTableColumnMeta.META_KEY_HAS_UNMAPPED_FORMAT_VALUES.equals(key)
-                        || IDataTableColumnMeta.META_KEY_DISPLAY_FORMAT_UNAVAILABLE.equals(key))
+                if (val == null || IDataTableColumnMeta.isLoadTimeAnnotation(key))
                 {
                     continue;
                 }
