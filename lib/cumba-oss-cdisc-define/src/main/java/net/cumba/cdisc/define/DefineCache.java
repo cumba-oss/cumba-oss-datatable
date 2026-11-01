@@ -8,11 +8,14 @@ import java.lang.ref.Reference;
 import java.lang.ref.SoftReference;
 import java.lang.ref.WeakReference;
 import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.function.Function;
 
 import lombok.Getter;
 import lombok.NonNull;
@@ -79,6 +82,34 @@ public class DefineCache
      * SS_SHOULD_BE_STATIC, and {@code DefineCacheSeamTest} reads this field by name.
      */
     private final long cacheTimeout1 = Duration.ofSeconds(2).toMillis();
+
+    /**
+     * Maps a {@code file:} URI with a host to its path: {@code Path::of} in production (the UNC
+     * path on Windows; it refuses every host elsewhere). A test injects one that accepts a host on
+     * any platform (PLAN-file-uri-unc-access FU2, the seam of FU-D2).
+     */
+    private final Function<URI, Path> hostResolver;
+
+    /**
+     * The stamp of a {@code file:} URI with a host whose modification time cannot be read (the
+     * share is gone, the file missing): an entry is never valid against it, not even against the
+     * same stamp (FU2, review M3).
+     */
+    static final long UNREADABLE = Long.MIN_VALUE;
+
+    /** A cache that maps a host URI through {@code Path.of}. */
+    public DefineCache()
+    {
+        this(Path::of);
+    }
+
+
+    /** Visible for tests: a cache with the host route's resolver injected. */
+    DefineCache(Function<URI, Path> aHostResolver)
+    {
+        hostResolver = aHostResolver;
+    }
+
 
     /**
      * Retrieve the define for the given URI from the cache or load it.
@@ -154,8 +185,35 @@ public class DefineCache
     }
 
 
+    /**
+     * The modification time of the define at {@code aUri}, compared on revalidation. A
+     * {@code file:} URI with a host that {@code Path.of} accepts (a Windows UNC path, incl.
+     * {@code localhost}) is read through that path, and a failure there is {@link #UNREADABLE},
+     * which invalidates the entry (PLAN-file-uri-unc-access FU2); every other URI keeps
+     * {@link java.io.File#lastModified()} — 0 for a missing file, a non-{@code file:} URI, or a
+     * host {@code Path.of} refuses (Linux, macOS), so such an entry is never re-checked.
+     *
+     * @param aUri
+     *            the define's URI.
+     * @return the modification time in milliseconds, 0 when none can be read, or
+     *         {@link #UNREADABLE}.
+     */
     protected long getLastModified(URI aUri)
     {
+        Path host = hostPath(aUri);
+        if (host != null)
+        {
+            try
+            {
+                return Files.getLastModifiedTime(host).toMillis();
+            }
+            catch (IOException | RuntimeException ex)
+            {
+                LOGGER.log(Level.WARNING, () -> "Cannot read the modification time of " + host
+                        + " (" + ex + "); the cached define is read again.");
+                return UNREADABLE;
+            }
+        }
         try
         {
             File f = URIHelper.asFile(aUri);
@@ -165,6 +223,31 @@ public class DefineCache
         {
             LOGGER.log(Level.ERROR, ex.getMessage(), ex);
             return 0;
+        }
+    }
+
+
+    /**
+     * The path of a {@code file:} URI with a host, or {@code null} when the URI is not one or the
+     * resolver refuses its host ({@code Path.of} throws {@link IllegalArgumentException} —
+     * {@code InvalidPathException} is one — for every host off Windows): the dispatch rule of
+     * {@code URIHelper.openStream} (FU1). The fragment is dropped first.
+     */
+    private @Nullable Path hostPath(URI aUri)
+    {
+        String authority = aUri.getAuthority();
+        if (!"file".equalsIgnoreCase(aUri.getScheme()) || authority == null || authority.isEmpty())
+        {
+            return null;
+        }
+        URI bare = aUri.getFragment() == null ? aUri : URIHelper.replaceFragment(aUri, null);
+        try
+        {
+            return hostResolver.apply(bare);
+        }
+        catch (IllegalArgumentException ex)
+        {
+            return null;
         }
     }
 
@@ -184,8 +267,10 @@ public class DefineCache
             return res;
         }
 
-        if (aEntry.getLastModified() != getLastModified(aEntry))
+        long lastModified = getLastModified(aEntry);
+        if (lastModified == UNREADABLE || aEntry.getLastModified() != lastModified)
         {
+            // FU2: an unreadable host-route stamp never compares equal, not even to itself
             return null;
         }
 
@@ -275,7 +360,7 @@ public class DefineCache
 
         /**
          * The last modified date of the element that can be accessed by {@link #uri}. This might be
-         * 0 if not available.
+         * 0 if not available, or {@link DefineCache#UNREADABLE} for a host-route failure.
          */
         @Getter
         @Setter
