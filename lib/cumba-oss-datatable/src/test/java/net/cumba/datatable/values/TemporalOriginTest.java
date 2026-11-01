@@ -19,7 +19,8 @@ import org.junit.jupiter.api.Test;
  *
  * <ul>
  * <li>{@code SASFormatFactory.SAS_DATE_EPOCH} / {@code SAS_DATETIME_EPOCH} — {@code LocalDate} /
- * {@code LocalDateTime} {@code 1960-01-01}</li>
+ * {@code LocalDateTime} {@code 1960-01-01} (delegates since, removed as dead in 2026-11, the SAS
+ * calendar of FC1-Q3 reads {@link TemporalOrigin#toLocalDate})</li>
  * <li>{@code CdtValues.SAS_EPOCH} — {@code LocalDate} {@code 1960-01-01}</li>
  * <li>{@code ExcelTableProvider.ExcelRow.SAS_DATETIME_EPOCH_MILLIS} — {@code -315619200000L}</li>
  * <li>{@code ParquetTableProvider.SAS_EPOCH_OFFSET_DAYS} / {@code _SECONDS} — {@code 3653} and
