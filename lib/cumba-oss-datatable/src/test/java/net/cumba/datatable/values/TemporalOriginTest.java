@@ -6,6 +6,7 @@ package net.cumba.datatable.values;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -175,5 +176,28 @@ class TemporalOriginTest
                 "the fraction of a second is dropped");
         assertThrows(DateTimeParseException.class,
                 () -> TemporalOrigin.toSasSecond(LocalDateTime.of(4000, 2, 29, 12, 0)));
+    }
+
+
+    @Test
+    void aCountOutsideLocalDatesRangeThrowsADateTimeExceptionForEveryLong()
+    {
+        // review fold LOW-1: plusDays overflowed near Long.MIN_VALUE with an ArithmeticException,
+        // which the exporters do not catch (an RDS export of a DATE9. DOUBLE of -1e19 aborted)
+        for (long day : new long[]
+        {
+                Long.MIN_VALUE, Long.MAX_VALUE, (long) -1e19, (long) 1e19, Long.MIN_VALUE / 2,
+                -400_000_000_000L, 400_000_000_000L
+        })
+        {
+            assertThrows(DateTimeException.class, () -> TemporalOrigin.toLocalDate(day),
+                    Long.toString(day));
+        }
+        assertThrows(DateTimeException.class, () -> TemporalOrigin.toLocalDateTime(Long.MIN_VALUE));
+        assertThrows(DateTimeException.class, () -> TemporalOrigin.toLocalDateTime(Long.MAX_VALUE));
+        // the bounds themselves: LocalDate.MIN is still a date, one day below it is not
+        long min = LocalDate.MIN.toEpochDay() - LocalDate.of(1960, 1, 1).toEpochDay();
+        assertEquals(LocalDate.MIN, TemporalOrigin.toLocalDate(min));
+        assertThrows(DateTimeException.class, () -> TemporalOrigin.toLocalDate(min - 1));
     }
 }

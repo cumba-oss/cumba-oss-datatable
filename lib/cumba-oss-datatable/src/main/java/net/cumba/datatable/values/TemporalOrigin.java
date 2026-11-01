@@ -3,6 +3,7 @@ package net.cumba.datatable.values;
 // OSS-IDENTITY datatable-sas-calendar: byte-identical in cumba-datatable and cumba-oss-datatable.
 // Edit in cumba-datatable, then copy; check_oss_identity.py fails on any divergence.
 
+import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -102,6 +103,14 @@ public final class TemporalOrigin
     /** The years whose 29 February SAS does not have are the multiples of this. */
     private static final int SKIPPED_LEAP_CYCLE = 4000;
 
+    /**
+     * The day counts {@code LocalDate} holds before SAS's correction; outside, {@code plusDays}
+     * overflows its {@code long} arithmetic and throws {@code ArithmeticException}.
+     */
+    private static final long MIN_PLAIN_DAY = LocalDate.MIN.toEpochDay() - ORIGIN_EPOCH_DAY;
+
+    private static final long MAX_PLAIN_DAY = LocalDate.MAX.toEpochDay() - ORIGIN_EPOCH_DAY;
+
     private TemporalOrigin()
     {
     }
@@ -135,11 +144,18 @@ public final class TemporalOrigin
      * @param aSasDay
      *            days since {@link #ORIGIN_DATE}.
      * @return the date: {@code 745154} is 4000-03-01, {@code 2936547} is 9999-12-31.
-     * @throws java.time.DateTimeException
-     *             when the date is outside {@code LocalDate}'s range.
+     * @throws DateTimeException
+     *             when the date is outside {@code LocalDate}'s range, for every {@code long} (never
+     *             an {@code ArithmeticException}).
      */
     public static LocalDate toLocalDate(long aSasDay)
     {
+        if (aSasDay < MIN_PLAIN_DAY || aSasDay > MAX_PLAIN_DAY)
+        {
+            // every caller handles a DateTimeException; an ArithmeticException aborted an export
+            throw new DateTimeException(
+                    "SAS day count " + aSasDay + " is outside LocalDate's range");
+        }
         LocalDate plain = ORIGIN_DATE.plusDays(aSasDay);
         long skipped = skippedBefore(plain);
         if (skipped == 0)
