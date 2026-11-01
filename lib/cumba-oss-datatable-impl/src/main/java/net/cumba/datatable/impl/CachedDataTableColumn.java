@@ -95,11 +95,20 @@ public class CachedDataTableColumn extends AbstractDataTableColumn
 
     /**
      * The reader over the final buffer, built as the LAST action of {@link #complete()}
-     * (PLAN-feature-merged-table-performance design 4.1.4: no write follows {@code complete()} in
-     * main code). Published without {@code volatile} on purpose: every reader holds only
-     * {@code final} fields, so a thread that sees the reference sees a fully built reader
-     * (final-field semantics), and a thread that still sees {@code null} answers the per-call
-     * reader, which is right too — the race can cost only speed, never an answer.
+     * (PLAN-feature-merged-table-performance design 4.1.4). Once it is set, no value may be added,
+     * replaced or truncated ({@link #requireLoading()}): every write method refuses, so the buffer
+     * a reader captured is the column's for good.
+     *
+     * <p>
+     * Why reading it without {@code volatile} is correct: the column is read the way
+     * {@code IDataTable}'s concurrent-reads contract states — readers receive the table (and so its
+     * columns) through a happens-before edge after loading completed (a thread start, an executor
+     * hand-off, a concurrent collection), so they see this field, {@code valueCount} (which
+     * {@code complete(long)} may still raise after the reader was built) and the buffer as loading
+     * left them. The reader itself holds only {@code final} fields, so even a reference obtained
+     * through a data race shows a fully built reader (final-field semantics); that covers the
+     * reader, not the column's own non-final fields, which rest on the happens-before edge above.
+     * </p>
      */
     private @Nullable IColumnReader completedReader;
 
@@ -130,7 +139,29 @@ public class CachedDataTableColumn extends AbstractDataTableColumn
      */
     public void setExpectedSize(int aLength)
     {
+        if (aLength < dataBuffer.size())
+        {
+            requireLoading(); // a truncation of a frozen column
+        }
         dataBuffer.setExpectedSize(aLength);
+    }
+
+
+    /**
+     * Refuses a write once {@link #complete()} has frozen the column: the reader built there
+     * captured the buffer, so a later write would make the reader and {@code getDataValue}
+     * disagree.
+     *
+     * @throws IllegalStateException
+     *             when the column is complete.
+     */
+    private void requireLoading()
+    {
+        if (completedReader != null)
+        {
+            throw new IllegalStateException("column " + getIndex()
+                    + " is complete: no value may be added, replaced or truncated");
+        }
     }
 
 
@@ -152,6 +183,7 @@ public class CachedDataTableColumn extends AbstractDataTableColumn
      */
     public void addElement(@Nullable Object aElement)
     {
+        requireLoading();
         dataBuffer.setValue(valueCount, aElement);
         valueCount++;
     }
@@ -167,6 +199,7 @@ public class CachedDataTableColumn extends AbstractDataTableColumn
      */
     public void addElement(double aElement)
     {
+        requireLoading();
         dataBuffer.setValue(valueCount, aElement);
         valueCount++;
     }
@@ -182,6 +215,7 @@ public class CachedDataTableColumn extends AbstractDataTableColumn
      */
     public void addElement(long aElement)
     {
+        requireLoading();
         dataBuffer.setValue(valueCount, aElement);
         valueCount++;
     }
@@ -200,6 +234,7 @@ public class CachedDataTableColumn extends AbstractDataTableColumn
      */
     public void setElement(int aIndex, @Nullable Object aElement)
     {
+        requireLoading();
         dataBuffer.setValue(aIndex, aElement);
         valueCount = Math.max(valueCount, aIndex + 1);
     }
@@ -218,6 +253,7 @@ public class CachedDataTableColumn extends AbstractDataTableColumn
      */
     public void setElement(int aIndex, double aElement)
     {
+        requireLoading();
         dataBuffer.setValue(aIndex, aElement);
         valueCount = Math.max(valueCount, aIndex + 1);
     }
@@ -236,6 +272,7 @@ public class CachedDataTableColumn extends AbstractDataTableColumn
      */
     public void setElement(int aIndex, long aElement)
     {
+        requireLoading();
         dataBuffer.setValue(aIndex, aElement);
         valueCount = Math.max(valueCount, aIndex + 1);
     }

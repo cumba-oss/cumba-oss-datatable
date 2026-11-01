@@ -33,10 +33,11 @@ import net.cumba.datatable.values.MissingValue;
  * No read answers a sentinel: NaN is never a value (value-semantics: <i>"NaN is not a value — only
  * the physical carrier"</i>). A typed read of a missing cell, a typed read for another declared
  * type, and {@link #missingValue} of a present cell throw {@link IllegalStateException}; an invalid
- * row throws {@link IndexOutOfBoundsException} wherever the boxed read would. There is no
- * cross-type numeric read: a caller that wants a LONG as a double writes
- * {@code (double) longValue(row)}, so a loss beyond 2^53 is visible where it happens. BOOLEAN,
- * OTHER and every further type have no typed read; {@link #value(long)} is their read.
+ * row throws {@link IndexOutOfBoundsException} wherever the boxed read would — on every read, the
+ * row being checked before the type and the cell. There is no cross-type numeric read: a caller
+ * that wants a LONG as a double writes {@code (double) longValue(row)}, so a loss beyond 2^53 is
+ * visible where it happens. BOOLEAN, OTHER and every further type have no typed read;
+ * {@link #value(long)} is their read.
  * </p>
  *
  * <p>

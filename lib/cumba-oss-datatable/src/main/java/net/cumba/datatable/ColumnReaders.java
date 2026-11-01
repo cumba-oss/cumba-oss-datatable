@@ -244,8 +244,9 @@ public final class ColumnReaders
         @Override
         public double doubleValue(long aRow)
         {
+            IDataValue dv = source.apply(aRow); // an invalid row throws first
             requireType(type, DataValueType.DOUBLE);
-            IDataValue dv = present(aRow);
+            requirePresent(aRow, dv);
             if (dv.getValue() instanceof Double d)
             {
                 return d;
@@ -257,8 +258,9 @@ public final class ColumnReaders
         @Override
         public long longValue(long aRow)
         {
+            IDataValue dv = source.apply(aRow); // an invalid row throws first
             requireType(type, DataValueType.LONG);
-            IDataValue dv = present(aRow);
+            requirePresent(aRow, dv);
             if (dv.getValue() instanceof Long l)
             {
                 return l;
@@ -270,8 +272,9 @@ public final class ColumnReaders
         @Override
         public String stringValue(long aRow)
         {
+            IDataValue dv = source.apply(aRow); // an invalid row throws first
             requireType(type, DataValueType.STRING);
-            IDataValue dv = present(aRow);
+            requirePresent(aRow, dv);
             if (dv.getValue() instanceof String s)
             {
                 return s;
@@ -294,15 +297,13 @@ public final class ColumnReaders
         }
 
 
-        private IDataValue present(long aRow)
+        private static void requirePresent(long aRow, IDataValue aValue)
         {
-            IDataValue dv = source.apply(aRow);
-            if (dv.isMissingOrInvalid())
+            if (aValue.isMissingOrInvalid())
             {
                 throw new IllegalStateException(
-                        "row " + aRow + " is missing (" + dv + "): ask isMissing first");
+                        "row " + aRow + " is missing (" + aValue + "): ask isMissing first");
             }
-            return dv;
         }
 
 

@@ -142,9 +142,12 @@ public class ColumnCachedDataTable extends AbstractDataTable
      *
      * <p>
      * The held column's own reader when it reads its storage directly ({@code kind() == DIRECT}),
-     * for the EXACT table class only — what {@code KeyCellReader.of} classifies as its direct arm.
-     * A subclass (it may override the reads), a column index the metadata names but the held
-     * columns lack, and a column that does not read directly answer the boxing
+     * for the EXACT table class only — what {@code KeyCellReader.of} classifies as its direct arm —
+     * and only while the table's row bound is that column's (no row count set on the table, and the
+     * column as long as the table): the column's reader checks rows against the column, while
+     * {@code getDataValue(row, c)} checks them against the table. A subclass (it may override the
+     * reads), a column index the metadata names but the held columns lack, a column of another
+     * length than the table, and a column that does not read directly answer the boxing
      * {@link ColumnReaders#table(IDataTable, int)}. The class of the column is never named: the
      * held reader's kind decides.
      * </p>
@@ -152,7 +155,8 @@ public class ColumnCachedDataTable extends AbstractDataTable
     @Override
     public IColumnReader reader(int aColumn)
     {
-        if (getClass() == ColumnCachedDataTable.class && aColumn >= 0 && aColumn < columns.length)
+        if (getClass() == ColumnCachedDataTable.class && aColumn >= 0 && aColumn < columns.length
+                && rowCount < 0 && columns[aColumn].getRowCount() == getRowCount())
         {
             IColumnReader held = columns[aColumn].reader();
             if (held.kind() == IColumnReader.Kind.DIRECT)

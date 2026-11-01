@@ -55,7 +55,8 @@ final class CachedColumnReaders
      */
     static IColumnReader of(CachedDataTableColumn aColumn, IDataBuffer aBuffer)
     {
-        IColumnReader arm = arm(aColumn, aBuffer);
+        // a column built without a declared type (tests, a type-less metadata column) boxes
+        IColumnReader arm = aColumn.getType() == null ? null : arm(aColumn, aBuffer);
         return arm != null ? arm : new Boxing(aColumn);
     }
 
@@ -88,6 +89,14 @@ final class CachedColumnReaders
     static IColumnReader perCall(CachedDataTableColumn aColumn)
     {
         return new PerCall(aColumn);
+    }
+
+
+    /** The column's declared type, {@code OTHER} for a column built without one. */
+    private static DataValueType declaredOrOther(CachedDataTableColumn aColumn)
+    {
+        DataValueType type = aColumn.getType();
+        return type == null ? DataValueType.OTHER : type;
     }
 
 
@@ -194,14 +203,18 @@ final class CachedColumnReaders
         }
 
 
-        /** The index of a present cell for a typed read of {@code aAsked}; throws otherwise. */
+        /**
+         * The index of a present cell for a typed read of {@code aAsked}; throws otherwise — the
+         * row first ({@code IndexOutOfBoundsException}, as the boxed read), then the type, then a
+         * missing cell.
+         */
         final int presentIndex(long aRow, DataValueType aAsked)
         {
+            int i = index(aRow);
             if (type != aAsked)
             {
                 throw wrongType(type, aAsked);
             }
-            int i = index(aRow);
             if (i >= size || missingAt(i) != null)
             {
                 throw missing(aRow);
@@ -213,6 +226,7 @@ final class CachedColumnReaders
         @Override
         public double doubleValue(long aRow)
         {
+            index(aRow); // an invalid row throws first, as the boxed read does
             throw wrongType(type, DataValueType.DOUBLE);
         }
 
@@ -220,6 +234,7 @@ final class CachedColumnReaders
         @Override
         public long longValue(long aRow)
         {
+            index(aRow); // an invalid row throws first, as the boxed read does
             throw wrongType(type, DataValueType.LONG);
         }
 
@@ -227,6 +242,7 @@ final class CachedColumnReaders
         @Override
         public String stringValue(long aRow)
         {
+            index(aRow); // an invalid row throws first, as the boxed read does
             throw wrongType(type, DataValueType.STRING);
         }
 
@@ -419,7 +435,7 @@ final class CachedColumnReaders
         Boxing(CachedDataTableColumn aColumn)
         {
             column = aColumn;
-            type = aColumn.getType();
+            type = declaredOrOther(aColumn);
         }
 
 
@@ -548,7 +564,7 @@ final class CachedColumnReaders
         PerCall(CachedDataTableColumn aColumn)
         {
             column = aColumn;
-            type = aColumn.getType();
+            type = declaredOrOther(aColumn);
         }
 
 
@@ -580,11 +596,12 @@ final class CachedColumnReaders
 
         private void requirePresent(long aRow, DataValueType aAsked)
         {
+            MissingValue mv = column.keyMissingValue(aRow); // the row check first
             if (type != aAsked)
             {
                 throw wrongType(type, aAsked);
             }
-            if (column.keyMissingValue(aRow) != null)
+            if (mv != null)
             {
                 throw missing(aRow);
             }

@@ -28,7 +28,8 @@ import net.cumba.datatable.values.MissingValue;
  * box's raw value exactly ({@code -0.0} kept, a {@code long} beyond 2^53 exact, {@code ""} present)
  * — or throws where the box contradicts the declared type (a source whose metadata names one type
  * and whose cells carry another): a reader never answers a value the box does not hold; every typed
- * read of another type throws. Past the last row and before the first, the reader throws
+ * read of another type throws. Past the last row and before the first, every read — each typed
+ * read, of the reader's type or another, included: the row is checked before the type — throws
  * {@link IndexOutOfBoundsException} wherever the boxed read does.
  * </p>
  */
@@ -224,6 +225,11 @@ public final class ColumnReaderContract
         String at = aWhere + ", row " + aRow + " outside the source: ";
         outOfBounds(at + "isMissing", () -> aReader.isMissing(aRow));
         outOfBounds(at + "value", () -> aReader.value(aRow));
+        outOfBounds(at + "missingValue", () -> aReader.missingValue(aRow));
+        // every typed read, its own type or another: the row is checked before the type
+        outOfBounds(at + "doubleValue", () -> aReader.doubleValue(aRow));
+        outOfBounds(at + "longValue", () -> aReader.longValue(aRow));
+        outOfBounds(at + "stringValue", () -> aReader.stringValue(aRow));
     }
 
 

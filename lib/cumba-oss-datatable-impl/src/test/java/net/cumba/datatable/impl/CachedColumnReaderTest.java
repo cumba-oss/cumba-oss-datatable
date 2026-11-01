@@ -167,6 +167,75 @@ class CachedColumnReaderTest
     }
 
 
+    /**
+     * A column built without a declared type (this twin's buffer factory accepts one; a type-less
+     * metadata column reaches one through CdtWriterTest's direct table) completes, and its reader
+     * boxes, typed OTHER: building the reader in complete() must never make loading throw.
+     */
+    @Test
+    void aColumnWithoutAType_completes_andReadsBoxed()
+    {
+        @SuppressWarnings("NullAway")
+        CachedDataTableColumn col = new CachedDataTableColumn(0, null);
+        col.addElement("raw");
+        col.addElement(MissingValue.MIS_C);
+        col.complete();
+        IColumnReader r = col.reader();
+        assertEquals(DataValueType.OTHER, r.type());
+        assertEquals(IColumnReader.Kind.DIRECT, r.kind());
+        assertEquals("raw", col.getValue(0), "the raw value, which is all such a column serves");
+        assertThrows(IndexOutOfBoundsException.class, () -> r.stringValue(2));
+    }
+
+
+    /**
+     * Review L1: the table's row bound is the table's. A column longer than the table (a ragged
+     * table) and a table whose row count was set below its columns' read through the table's own
+     * boxed read ({@code SLOW}), so a row past the table throws exactly as {@code getDataValue}
+     * does.
+     */
+    @Test
+    void aTableWhoseRowBoundIsNotTheColumns_readsSlow()
+    {
+        CachedDataTableColumn shortColumn = column(DataValueType.STRING, "a", "b");
+        CachedDataTableColumn longColumn = column(DataValueType.STRING, "w", "x", "y", "z");
+        DataTableMeta twoColumns = meta("K", "L");
+        ColumnCachedDataTable ragged = new ColumnCachedDataTable(twoColumns, shortColumn,
+                longColumn);
+        assertEquals(IColumnReader.Kind.DIRECT, ragged.reader(0).kind());
+        assertEquals(IColumnReader.Kind.SLOW, ragged.reader(1).kind());
+        ColumnReaderContract.checkTable(ragged, 0);
+        ColumnReaderContract.checkTable(ragged, 1);
+        ColumnCachedDataTable cut = new ColumnCachedDataTable(meta("K"),
+                column(DataValueType.STRING, "a", "b", "c"));
+        cut.setRowCount(2);
+        assertEquals(IColumnReader.Kind.SLOW, cut.reader(0).kind());
+        ColumnReaderContract.checkTable(cut, 0);
+    }
+
+
+    /**
+     * Review L2: once complete, the column refuses every write that would change what its reader
+     * captured — an added or replaced value, a buffer swap, a truncation; a larger expected size
+     * changes no value and is allowed.
+     */
+    @Test
+    void aCompleteColumn_refusesWrites()
+    {
+        CachedDataTableColumn col = column(DataValueType.DOUBLE, 1.5, 2.5);
+        assertThrows(IllegalStateException.class, () -> col.addElement((Object) 3.5));
+        assertThrows(IllegalStateException.class, () -> col.addElement(3.5));
+        assertThrows(IllegalStateException.class, () -> col.addElement(3L));
+        assertThrows(IllegalStateException.class, () -> col.setElement(0, (Object) 3.5));
+        assertThrows(IllegalStateException.class, () -> col.setElement(0, 3.5));
+        assertThrows(IllegalStateException.class, () -> col.setElement(0, 3L));
+        assertThrows(IllegalStateException.class, () -> col.setExpectedSize(1));
+        col.setExpectedSize(100);
+        assertEquals(1.5, col.reader().doubleValue(0));
+        assertEquals(2, col.getRowCount());
+    }
+
+
     /** A subclass of the column may override the reads: it reads the boxing way, {@code SLOW}. */
     @Test
     void aColumnSubclass_readsSlow()
