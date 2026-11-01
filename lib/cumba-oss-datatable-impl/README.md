@@ -22,7 +22,7 @@ contract module, which the conformance engine compiles against alone.
 - `net.cumba.datatable.impl` (column caching, support classes) and its
   subpackages `databuffer`, `view` (sort / filter / merge views),
   `merge`, `index`, `library` (with the `.dblib` format), `metadata`,
-  `provider` + `io` (provider bases and factories) and `support`
+  `provider` + `io` (provider bases and factories)
 
 ## SPI registrations
 

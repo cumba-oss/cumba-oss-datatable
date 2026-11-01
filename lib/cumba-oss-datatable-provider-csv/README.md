@@ -29,7 +29,7 @@ Read-only CSV provider for the Cumba OSS data-table SPI. Built on
 | Module | Scope | Why |
 |---|---|---|
 | `cumba-oss-datatable` | compile | the provider SPI contract |
-| `cumba-oss-datatable-impl` | compile | `CachedDataTableColumn` / `ColumnCachedDataTable` |
+| `cumba-oss-datatable-impl` | compile | `CachedDataTableColumn` (`ColumnCachedDataTable` is the contract's) |
 
 ## Notes
 
