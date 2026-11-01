@@ -10,8 +10,11 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import net.cumba.datatable.ColumnReaders;
 import net.cumba.datatable.DataTableMeta;
+import net.cumba.datatable.IColumnReader;
 import net.cumba.datatable.IDataTable;
+import net.cumba.datatable.values.DataValueType;
 import net.cumba.datatable.values.GroupKeyPolicy;
 import net.cumba.datatable.values.IDataValue;
 import org.jspecify.annotations.Nullable;
@@ -646,5 +649,86 @@ public final class RelrecLinks
         }
         return GroupKeyPolicy.KEEP_MISSING_KEYS
                 .textKeyIdentity(aTable.getColumn(aCol).getDataValue(aRow));
+    }
+
+
+    /**
+     * Column {@code aCol}'s reader, resolved once for a loop over its rows
+     * ({@link IDataTable#reader(int)}, {@code PLAN-feature-merged-table-performance} P1b) — the
+     * per-column form of {@link #cell(IDataTable, int, long)} and
+     * {@link #keyCell(IDataTable, int, long)}, which box a data value per cell.
+     *
+     * @param aTable
+     *            the table.
+     * @param aCol
+     *            the column, {@code -1} for absent.
+     * @return the reader, or {@code null} for an absent column.
+     */
+    public static @Nullable IColumnReader reader(IDataTable aTable, int aCol)
+    {
+        return aCol < 0 ? null : aTable.reader(aCol);
+    }
+
+
+    /**
+     * {@link #cell(IDataTable, int, long)} through the column's reader: exactly the raw text of the
+     * cell ({@code value(row).getValueAsString()}), {@code null} for a missing cell or an absent
+     * column ({@code null} reader) — a STRING cell read without a data value.
+     *
+     * @param aReader
+     *            the column's reader ({@link #reader(IDataTable, int)}), {@code null} for absent.
+     * @param aRow
+     *            the row.
+     * @return the text or {@code null}.
+     */
+    public static @Nullable String cell(@Nullable IColumnReader aReader, long aRow)
+    {
+        if (aReader == null)
+        {
+            return null;
+        }
+        if (aReader.kind() != IColumnReader.Kind.SLOW && aReader.type() == DataValueType.STRING)
+        {
+            if (aReader.isMissing(aRow))
+            {
+                return null;
+            }
+            try
+            {
+                return aReader.stringValue(aRow);
+            }
+            catch (IllegalStateException ex)
+            {
+                // a union row read through a SLOW member whose box is not text: the box decides
+                return boxedText(aReader, aRow);
+            }
+        }
+        return boxedText(aReader, aRow);
+    }
+
+
+    /** The raw text of the reader's boxed cell, {@code null} for a missing one. */
+    private static @Nullable String boxedText(IColumnReader aReader, long aRow)
+    {
+        IDataValue dv = aReader.value(aRow);
+        return dv.isMissingOrInvalid() ? null : dv.getValueAsString();
+    }
+
+
+    /**
+     * {@link #keyCell(IDataTable, int, long)} through the column's reader: exactly
+     * {@code GroupKeyPolicy.KEEP_MISSING_KEYS.textKeyIdentity(value(row))}
+     * ({@link ColumnReaders#textKeyIdentity}), {@code ""} for an absent column ({@code null}
+     * reader).
+     *
+     * @param aReader
+     *            the column's reader ({@link #reader(IDataTable, int)}), {@code null} for absent.
+     * @param aRow
+     *            the row.
+     * @return the identity object (a {@link String} or a {@code MissingValue}).
+     */
+    public static Object keyCell(@Nullable IColumnReader aReader, long aRow)
+    {
+        return aReader == null ? "" : ColumnReaders.textKeyIdentity(aReader, aRow);
     }
 }

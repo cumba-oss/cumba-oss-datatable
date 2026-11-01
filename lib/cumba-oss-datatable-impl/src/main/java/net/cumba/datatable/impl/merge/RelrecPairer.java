@@ -19,6 +19,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.IntFunction;
 import net.cumba.datatable.DataTableMeta;
+import net.cumba.datatable.IColumnReader;
 import net.cumba.datatable.IDataTable;
 import net.cumba.datatable.merge.DatasetResolver;
 import net.cumba.datatable.merge.JoinToken;
@@ -266,11 +267,11 @@ final class RelrecPairer
             }
             boolean numeric = aPrimaryIndex.isNumeric(aLink.srcIdvar());
             String srcNorm = JoinToken.normalize(aLink.srcIdvarval(), numeric);
+            ScanReaders readers = ScanReaders.of(aPrimary, pStudyIdx, pSubjIdx, pIdvarIdx);
             long pRows = aPrimary.getRowCount();
             for (long r = 0; r < pRows; r++)
             {
-                if (scanKey(aLink, aPrimary, pStudyIdx, pSubjIdx, pIdvarIdx, r, srcNorm, numeric,
-                        aLink.srcIdentity()) != null)
+                if (scanKey(aLink, readers, r, srcNorm, numeric, aLink.srcIdentity()) != null)
                 {
                     aAddressed.set((int) r);
                 }
@@ -676,9 +677,9 @@ final class RelrecPairer
         }
         boolean tNumeric = ColumnKind.isNumeric(tm.getColumn(tIdvarIdx).getType());
         String tgtNorm = JoinToken.normalize(aLink.tgtIdvarval(), tNumeric);
+        ScanReaders tReaders = ScanReaders.of(aTarget, tStudyIdx, tSubjIdx, tIdvarIdx);
         KeyRows targetIndex = KeyRows.buildSparse(Math.toIntExact(aTarget.getRowCount()),
-                r -> scanKey(aLink, aTarget, tStudyIdx, tSubjIdx, tIdvarIdx, r, tgtNorm, tNumeric,
-                        aLink.tgtIdentity()));
+                r -> scanKey(aLink, tReaders, r, tgtNorm, tNumeric, aLink.tgtIdentity()));
 
         DataTableMeta pm = aPrimary.getMetaData();
         int pStudyIdx = pm.getColumnIndex(STUDYID);
@@ -690,11 +691,11 @@ final class RelrecPairer
         }
         boolean pNumeric = ColumnKind.isNumeric(pm.getColumn(pIdvarIdx).getType());
         String srcNorm = JoinToken.normalize(aLink.srcIdvarval(), pNumeric);
+        ScanReaders pReaders = ScanReaders.of(aPrimary, pStudyIdx, pSubjIdx, pIdvarIdx);
         long pRows = aPrimary.getRowCount();
         for (long r = 0; r < pRows; r++)
         {
-            RelrecKey key = scanKey(aLink, aPrimary, pStudyIdx, pSubjIdx, pIdvarIdx, r, srcNorm,
-                    pNumeric, aLink.srcIdentity());
+            RelrecKey key = scanKey(aLink, pReaders, r, srcNorm, pNumeric, aLink.srcIdentity());
             int id = key == null ? KeyRows.NOT_FOUND : targetIndex.find(key);
             if (id == KeyRows.NOT_FOUND)
             {
@@ -718,14 +719,15 @@ final class RelrecPairer
      * SIDE for this table: in SDTM both sides share the relationship's subject but may name more
      * identifiers (a device record of a subject), under SEND the sides may name different subjects
      * or pools (OD-3). {@code aSubjIdx} holds the identity's columns, or {@code USUBJID} alone when
-     * the identity is empty.
+     * the identity is empty. Every cell is read through the column readers {@code aReaders}
+     * resolved once for the scan ({@code PLAN-feature-merged-table-performance} P1b: this scan
+     * carried 82 % of a sdtm-big run's per-cell data-value allocation, one boxed read per cell per
+     * link).
      */
-    @SuppressWarnings("checkstyle:ParameterNumber")
-    private static @Nullable RelrecKey scanKey(Link aLink, IDataTable aTable, int aStudyIdx,
-            int[] aSubjIdx, int aIdvarIdx, long aRow, @Nullable String aIdvarFilter,
-            boolean aNumeric, List<SubjectId> aIdentity)
+    private static @Nullable RelrecKey scanKey(Link aLink, ScanReaders aReaders, long aRow,
+            @Nullable String aIdvarFilter, boolean aNumeric, List<SubjectId> aIdentity)
     {
-        String idv = RelrecLinks.cell(aTable, aIdvarIdx, aRow);
+        String idv = RelrecLinks.cell(aReaders.idvar(), aRow);
         if (idv == null)
         {
             return null;
@@ -735,7 +737,7 @@ final class RelrecPairer
         {
             return null;
         }
-        Object study = RelrecLinks.keyCell(aTable, aStudyIdx, aRow);
+        Object study = RelrecLinks.keyCell(aReaders.study(), aRow);
         if (RelrecLinks.isNonBlank(aLink.study()) && !study.equals(aLink.studyKey()))
         {
             return null;
@@ -743,12 +745,13 @@ final class RelrecPairer
         if (aIdentity.isEmpty())
         {
             // No subject named: the join is within the subject, the row's own USUBJID.
-            return new RelrecKey(study, RelrecLinks.keyCell(aTable, aSubjIdx[0], aRow),
+            return new RelrecKey(study, RelrecLinks.keyCell(aReaders.subject()[0], aRow),
                     aLink.recordLevel() ? "" : idvNorm);
         }
-        for (int i = 0; i < aSubjIdx.length; i++)
+        IColumnReader[] subject = aReaders.subject();
+        for (int i = 0; i < subject.length; i++)
         {
-            if (!RelrecLinks.keyCell(aTable, aSubjIdx[i], aRow).equals(aIdentity.get(i).key()))
+            if (!RelrecLinks.keyCell(subject[i], aRow).equals(aIdentity.get(i).key()))
             {
                 return null;
             }
@@ -759,7 +762,62 @@ final class RelrecPairer
         return new RelrecKey(study, "", aLink.recordLevel() ? "" : idvNorm);
     }
 
+    /**
+     * The column readers one scan reads through, resolved once per scan
+     * ({@link RelrecLinks#reader(IDataTable, int)}): the {@code IDVAR} column, the {@code STUDYID}
+     * column ({@code null} when the table lacks it: its key is {@code ""}) and the subject columns.
+     * Immutable; a scan's readers are its own.
+     */
+    private static final class ScanReaders
+    {
+
+        private final @Nullable IColumnReader idvar;
+
+        private final @Nullable IColumnReader study;
+
+        private final IColumnReader[] subject;
+
+        private ScanReaders(IDataTable aTable, int aStudyIdx, int[] aSubjIdx, int aIdvarIdx)
+        {
+            idvar = RelrecLinks.reader(aTable, aIdvarIdx);
+            study = RelrecLinks.reader(aTable, aStudyIdx);
+            subject = new IColumnReader[aSubjIdx.length];
+            for (int i = 0; i < subject.length; i++)
+            {
+                subject[i] = aTable.reader(aSubjIdx[i]);
+            }
+        }
+
+
+        static ScanReaders of(IDataTable aTable, int aStudyIdx, int[] aSubjIdx, int aIdvarIdx)
+        {
+            return new ScanReaders(aTable, aStudyIdx, aSubjIdx, aIdvarIdx);
+        }
+
+
+        @Nullable
+        IColumnReader idvar()
+        {
+            return idvar;
+        }
+
+
+        @Nullable
+        IColumnReader study()
+        {
+            return study;
+        }
+
+
+        /** The subject columns' readers, in identity order; the scan does not modify the array. */
+        IColumnReader[] subject()
+        {
+            return subject;
+        }
+    }
+
     // ---- table index ----
+
 
     /**
      * Lazily builds, per {@code (IDVAR column, subject columns)}, one {@link KeyRows} index for one
