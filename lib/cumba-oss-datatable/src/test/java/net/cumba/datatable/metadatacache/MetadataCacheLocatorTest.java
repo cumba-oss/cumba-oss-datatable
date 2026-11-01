@@ -443,4 +443,37 @@ class MetadataCacheLocatorTest
         }
     }
 
+
+    /**
+     * ⛔ UP2-D3, fail closed (U7 part 2 review MED-1): a locked value that is not a usable path (a
+     * Windows path pasted with its quotes, a NUL) is refused LOUDLY, naming the property — never
+     * read as "not locked", which would let the user's own environment variable or {@code -D} stand
+     * in for the location the administrator locked (the licence lock's precedent: an unparseable
+     * locked path is refused, never treated as unset).
+     */
+    @Test
+    void lockedStore_unusable_failsClosedNamingTheProperty(@TempDir Path aTmp)
+    {
+        java.util.Map<String, @Nullable String> props = new java.util.HashMap<>();
+        props.put(MetadataCacheLocator.SP_METADATA_STORE_LOCKED, "bad\0path");
+        props.put(MetadataCacheLocator.SP_METADATA_STORE, aTmp.resolve("user").toString());
+        withProperties(props, () ->
+        {
+            UnaryOperator<String> env = name -> MetadataCacheLocator.ENV_METADATA_STORE.equals(name)
+                    ? aTmp.resolve("env").toString()
+                    : null;
+            IllegalStateException locked = assertThrows(IllegalStateException.class,
+                    MetadataCacheLocator::lockedStore);
+            assertTrue(locked.getMessage().contains(MetadataCacheLocator.SP_METADATA_STORE_LOCKED),
+                    locked.getMessage());
+            IllegalStateException effective = assertThrows(IllegalStateException.class,
+                    () -> MetadataCacheLocator.effectiveStore(env));
+            assertTrue(
+                    effective.getMessage().contains(MetadataCacheLocator.SP_METADATA_STORE_LOCKED),
+                    effective.getMessage());
+            // the engine's ambient chain is untouched by the lock (UP2-D5)
+            assertEquals(aTmp.resolve("env"), MetadataCacheLocator.configuredStore(env));
+        });
+    }
+
 }

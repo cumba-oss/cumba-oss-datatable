@@ -165,14 +165,46 @@ public final class MetadataCacheLocator
 
 
     /**
-     * The store an administrator locked: {@link #SP_METADATA_STORE_LOCKED}, parsed like a tier.
+     * The store an administrator locked: {@link #SP_METADATA_STORE_LOCKED}, parsed like a tier —
+     * except that an unusable value <b>fails closed</b>.
+     *
+     * <p>
+     * ⛔ An unusable locked value (a Windows path pasted with its quotes, a NUL) is refused, never
+     * read as "not locked": falling through would let the user's own environment variable or
+     * {@code -D} stand in for the location the administrator locked (PLAN-feature-ui-platform
+     * UP2-D3; the licence lock's precedent, {@code LicenseLoader}: an unparseable locked path is
+     * refused, never treated as unset). A blank value is no lock — the application clears the
+     * property when the setting is not locked.
+     * </p>
      *
      * @return the locked path, or {@code null} when the location is not locked (the property is
-     *         unset, blank or unusable — an unusable value is logged).
+     *         unset or blank).
+     * @throws IllegalStateException
+     *             when the property is set to a value that is not a usable path; the message names
+     *             the property and the value.
      */
     public static @Nullable Path lockedStore()
     {
-        return parseTier(System.getProperty(SP_METADATA_STORE_LOCKED), SP_METADATA_STORE_LOCKED);
+        String value = System.getProperty(SP_METADATA_STORE_LOCKED);
+        if (value == null || value.isBlank())
+        {
+            return null;
+        }
+        try
+        {
+            // No trim, as for every tier: the locked value is used as given.
+            return Path.of(value);
+        }
+        catch (InvalidPathException ex)
+        {
+            throw new IllegalStateException(
+                    "The metadata store location locked by the administrator ("
+                            + SP_METADATA_STORE_LOCKED + " = \"" + value
+                            + "\") is not a usable path: " + ex.getMessage()
+                            + " -- refusing to fall back to another location; correct"
+                            + " or remove the lock.",
+                    ex);
+        }
     }
 
 
@@ -187,6 +219,9 @@ public final class MetadataCacheLocator
      * </p>
      *
      * @return the effective configured path, or {@code null} when nothing is locked or configured.
+     * @throws IllegalStateException
+     *             when the location is locked to an unusable value ({@link #lockedStore()}): a
+     *             broken lock never falls back to the user's tiers.
      */
     public static @Nullable Path effectiveStore()
     {
@@ -201,6 +236,8 @@ public final class MetadataCacheLocator
      * @param aEnv
      *            the environment-variable lookup.
      * @return the effective configured path, or {@code null}.
+     * @throws IllegalStateException
+     *             when the location is locked to an unusable value.
      */
     static @Nullable Path effectiveStore(UnaryOperator<String> aEnv)
     {
