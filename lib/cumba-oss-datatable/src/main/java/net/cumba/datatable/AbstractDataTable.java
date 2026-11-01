@@ -1,11 +1,6 @@
-package net.cumba.datatable.impl;
+package net.cumba.datatable;
 
 import lombok.Getter;
-import net.cumba.datatable.ColumnContent;
-import net.cumba.datatable.ColumnContentScan;
-import net.cumba.datatable.DataTableMeta;
-import net.cumba.datatable.ExMsgs;
-import net.cumba.datatable.IDataTable;
 import org.jspecify.annotations.Nullable;
 
 /**

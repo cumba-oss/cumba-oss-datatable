@@ -30,7 +30,7 @@ import org.jspecify.annotations.Nullable;
  * </p>
  * <p>
  * ⚠ It implements {@link IDataTable} <b>directly</b> rather than extending
- * {@code net.cumba.datatable.impl.AbstractDataTable}, which is what the corej copies did. That is
+ * {@code net.cumba.datatable.AbstractDataTable}, which is what the corej copies did. That is
  * deliberate and load-bearing: this testkit depends on {@code cumba-datatable} (the API) and
  * <b>not</b> on {@code cumba-datatable-impl}, so every consumer stays off the implementation
  * module. {@code IDataTable} carries 27 {@code default} methods, so only a handful need bodies.

@@ -124,4 +124,28 @@
         <Bug pattern="EI_EXPOSE_REP2" />
     </Match>
 
+    <!-- ==== Moved with their classes from cumba-oss-datatable-impl (PLAN-datatable-api-for-engine-mq13 R-S1) ==== -->
+
+    <Match>
+        <!-- MC_OVERRIDABLE_METHOD_CALL_IN_CONSTRUCTOR: the constructors set the metadata through the inherited
+             AbstractDataTable.setMetaData (already @SuppressWarnings("this-escape")).
+             Not made final: the class is shared with the published cumba-oss-datatable jars, where final
+             on a public type is an API change; both twins take the same decision. -->
+        <Class name="net.cumba.datatable.ColumnCachedDataTable" />
+        <Method name="&lt;init&gt;" />
+        <Bug pattern="MC_OVERRIDABLE_METHOD_CALL_IN_CONSTRUCTOR" />
+    </Match>
+
+    <Match>
+        <!-- EI_EXPOSE_REP2: KeyMatchIndex.CompositeKey takes ownership of the component array (documented on
+             the constructor: "the array is owned by the key from here on and must not be modified"); a
+             defensive copy would allocate on every composite probe of the join hot path. The constructor
+             became public when the class moved to the contract module (PLAN-datatable-api-for-engine-mq13
+             P0 step 4) so the implementation's KeyedMatcher still builds it; package-private before, which
+             SpotBugs does not report. -->
+        <Class name="net.cumba.datatable.merge.KeyMatchIndex$CompositeKey" />
+        <Method name="&lt;init&gt;" />
+        <Bug pattern="EI_EXPOSE_REP2" />
+    </Match>
+
 </FindBugsFilter>

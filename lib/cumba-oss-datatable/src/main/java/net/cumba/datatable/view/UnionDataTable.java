@@ -1,4 +1,4 @@
-package net.cumba.datatable.impl.view;
+package net.cumba.datatable.view;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -9,14 +9,14 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.StringJoiner;
+import net.cumba.datatable.AbstractDataTable;
 import net.cumba.datatable.DataTableColumnMeta;
 import net.cumba.datatable.DataTableMeta;
+import net.cumba.datatable.DataTableMetaEncodings;
 import net.cumba.datatable.ExMsgs;
 import net.cumba.datatable.IColumnReader;
 import net.cumba.datatable.IDataTable;
 import net.cumba.datatable.help.CDT;
-import net.cumba.datatable.impl.AbstractDataTable;
-import net.cumba.datatable.impl.provider.DataTableMetaSupport;
 import net.cumba.datatable.values.DataValueSupport;
 import net.cumba.datatable.values.DataValueType;
 import net.cumba.datatable.values.IDataValue;
@@ -47,7 +47,7 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * Encoding: the union carries the members' <b>agreed</b> {@code Encoding} / {@code EncodingSource}
  * pair (owner ruling B2-Q4 ⓐ, 2026-10-16;
- * {@link DataTableMetaSupport#putAgreedEncoding(DataTableMeta.DataTableMetaBuilder, DataTableMeta...)}):
+ * {@link DataTableMetaEncodings#putAgreedEncoding(DataTableMeta.DataTableMetaBuilder, DataTableMeta...)}):
  * the common charset, {@code MIXED} when the members differ, neither key when any member has none;
  * the source agreed, else the least certain present. The rule engine evaluates sub-contexts over a
  * split domain and counts bytes in the evaluated table's {@code Encoding}, so the union reports
@@ -68,7 +68,7 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * Guards (checked in the constructor, all {@link IllegalArgumentException}): at least one member;
  * no {@code null} member or member metadata; members must agree on
- * {@link DataTableMeta#isColumnNameCaseSensitive()} (a <b>new</b> guard — {@link MergeDataTable}
+ * {@link DataTableMeta#isColumnNameCaseSensitive()} (a <b>new</b> guard — {@code MergeDataTable}
  * tolerates disagreement by ANDing the flags, but a row-stacking union cannot map columns across
  * members under two different equality rules); no member may report an unknown row count
  * ({@code -1}, permitted by {@link IDataTable#getRowCount()}); the summed row count must fit in
@@ -86,7 +86,7 @@ public final class UnionDataTable extends AbstractDataTable
 
     /**
      * Table-level custom metadata key listing the member table names, comma-joined in member order
-     * (e.g. {@code "lbch,lbhe,lbur"}). Naming follows {@link MergeDataTable#META_MERGED_FROM} — a
+     * (e.g. {@code "lbch,lbhe,lbur"}). Naming follows {@code MergeDataTable.META_MERGED_FROM} — a
      * <em>column</em>-level convention — rather than the {@code META_KEY_*} table-level keys of
      * {@code DataTableMetaSupport}; chosen deliberately so the two view classes read as a family.
      */
@@ -369,7 +369,7 @@ public final class UnionDataTable extends AbstractDataTable
                 .rowCount(aTotalRows)//
                 .totalRowCount(aTotalRows)//
                 .addMetaData(META_UNION_OF, memberNames.toString());
-        DataTableMetaSupport.putAgreedEncoding(builder, memberMetas);
+        DataTableMetaEncodings.putAgreedEncoding(builder, memberMetas);
         return builder.build();
     }
 

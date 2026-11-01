@@ -413,7 +413,7 @@ class CdtCoverageTest
                 0, net.cumba.datatable.values.DataValueType.STRING);
         col.addElement("v");
         col.complete();
-        IDataTable t = new net.cumba.datatable.impl.ColumnCachedDataTable(md, col);
+        IDataTable t = new net.cumba.datatable.ColumnCachedDataTable(md, col);
 
         Path out = tmp.resolve("hdr.cdt");
         IOException ex = assertThrows(IOException.class, () -> CdtWriter.write(t, out));
@@ -432,7 +432,7 @@ class CdtCoverageTest
                 0, net.cumba.datatable.values.DataValueType.STRING);
         col.addElement(value);
         col.complete();
-        return new net.cumba.datatable.impl.ColumnCachedDataTable(md, col);
+        return new net.cumba.datatable.ColumnCachedDataTable(md, col);
     }
 
 

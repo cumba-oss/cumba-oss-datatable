@@ -1,5 +1,7 @@
 package net.cumba.datatable.impl.databuffer;
 
+import net.cumba.datatable.INumericBuffer;
+
 /**
  * A {@link IDataBuffer} for numeric values. This defines some extra conversion methods and allows
  * to set and restore values without boxing.
@@ -11,9 +13,44 @@ package net.cumba.datatable.impl.databuffer;
  * element count (growth by {@code addValue}, bit packing), and what lies there is padding, not a
  * value (owner ruling DL-Q1 (a), 2026-10-24; both twins).
  * </p>
+ *
+ * <p>
+ * Every numeric buffer is an {@link INumericBuffer}, the contract's view of it that the engine
+ * names ({@code PLAN-datatable-api-for-engine-mq13} R8).
+ * </p>
  */
-public interface IDataBufferNumeric extends IDataBuffer
+public interface IDataBufferNumeric extends IDataBuffer, INumericBuffer
 {
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>
+     * {@link IDataBuffer}'s default; re-declared because {@link INumericBuffer} declares the method
+     * abstract (JLS 9.4.1.3).
+     * </p>
+     */
+    @Override
+    default void addValue(long aValue)
+    {
+        IDataBuffer.super.addValue(aValue);
+    }
+
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>
+     * {@link IDataBuffer}'s default; re-declared because {@link INumericBuffer} declares the method
+     * abstract (JLS 9.4.1.3).
+     * </p>
+     */
+    @Override
+    default long getEstimatedMemoryBytes()
+    {
+        return IDataBuffer.super.getEstimatedMemoryBytes();
+    }
+
 
     /**
      * Check if this data buffer can store the given double value in a way, that the same value is
@@ -86,6 +123,7 @@ public interface IDataBufferNumeric extends IDataBuffer
      *             if {@code aIndex} is negative or not below {@link #size()}: a read past the last
      *             element is a caller bug, never a value (owner ruling DL-Q1 (a), 2026-10-24).
      */
+    @Override
     long getValueAsLong(int aIndex);
 
 

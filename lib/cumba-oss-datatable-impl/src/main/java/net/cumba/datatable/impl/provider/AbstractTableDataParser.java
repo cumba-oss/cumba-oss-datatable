@@ -11,13 +11,13 @@ import java.util.stream.IntStream;
 import lombok.Getter;
 import lombok.NonNull;
 import lombok.Setter;
+import net.cumba.datatable.ColumnCachedDataTable;
 import net.cumba.datatable.DataTableColumnMeta;
 import net.cumba.datatable.DataTableMeta;
 import net.cumba.datatable.IDataTable;
 import net.cumba.datatable.help.AsyncSupport;
 import net.cumba.datatable.help.CDT;
 import net.cumba.datatable.impl.CachedDataTableColumn;
-import net.cumba.datatable.impl.ColumnCachedDataTable;
 import net.cumba.datatable.provider.IDataTableProvider;
 import org.jspecify.annotations.Nullable;
 

@@ -21,7 +21,6 @@ import net.cumba.datatable.IDataTable;
 import net.cumba.datatable.impl.databuffer.DataBufferFactory;
 import net.cumba.datatable.impl.databuffer.IDataBufferNumeric;
 import net.cumba.datatable.impl.view.DataTableViewBuffer;
-import net.cumba.datatable.impl.view.UnionDataTable;
 import net.cumba.datatable.impl.view.ViewDataTable;
 import net.cumba.datatable.manager.RelrecMergeSpec;
 import net.cumba.datatable.merge.Cardinality;
@@ -41,6 +40,7 @@ import net.cumba.datatable.merge.RelrecPartSpec;
 import net.cumba.datatable.merge.SuppMergeSpec;
 import net.cumba.datatable.merge.UnresolvedDataset;
 import net.cumba.datatable.values.IDataValue;
+import net.cumba.datatable.view.UnionDataTable;
 import org.jspecify.annotations.Nullable;
 
 /**

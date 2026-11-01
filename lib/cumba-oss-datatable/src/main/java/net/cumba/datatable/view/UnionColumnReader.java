@@ -1,4 +1,4 @@
-package net.cumba.datatable.impl.view;
+package net.cumba.datatable.view;
 
 // OSS-IDENTITY datatable-union: byte-identical in cumba-datatable and cumba-oss-datatable.
 // Edit in cumba-datatable, then copy; check_oss_identity.py fails on any divergence.

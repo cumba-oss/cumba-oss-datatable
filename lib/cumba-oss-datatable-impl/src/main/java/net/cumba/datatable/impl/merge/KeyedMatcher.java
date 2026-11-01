@@ -16,6 +16,7 @@ import net.cumba.datatable.merge.DegenerateJoinKeyException;
 import net.cumba.datatable.merge.JoinKeyTypeMismatchException;
 import net.cumba.datatable.merge.KeyColumn;
 import net.cumba.datatable.merge.KeyDropWarning;
+import net.cumba.datatable.merge.KeyMatchIndex;
 import net.cumba.datatable.merge.KeyedMergeSpec;
 import net.cumba.datatable.merge.MalformedSidedKeyException;
 import net.cumba.datatable.merge.UnresolvedQualifiedKeyException;

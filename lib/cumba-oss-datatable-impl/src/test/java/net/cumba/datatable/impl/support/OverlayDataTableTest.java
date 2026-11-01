@@ -8,14 +8,15 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.URI;
+import net.cumba.datatable.AbstractDataTable;
 import net.cumba.datatable.DataTableColumnMeta;
 import net.cumba.datatable.DataTableMeta;
 import net.cumba.datatable.IDataTable;
-import net.cumba.datatable.impl.AbstractDataTable;
 import net.cumba.datatable.values.DataValueDouble;
 import net.cumba.datatable.values.DataValueString;
 import net.cumba.datatable.values.DataValueType;
 import net.cumba.datatable.values.IDataValue;
+import net.cumba.datatable.view.OverlayDataTable;
 import org.junit.jupiter.api.Test;
 
 /**

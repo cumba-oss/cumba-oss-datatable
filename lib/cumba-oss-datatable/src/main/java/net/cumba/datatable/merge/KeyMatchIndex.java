@@ -1,4 +1,4 @@
-package net.cumba.datatable.impl.merge;
+package net.cumba.datatable.merge;
 
 // OSS-IDENTITY datatable-merge: byte-identical in cumba-datatable and cumba-oss-datatable.
 // Edit in cumba-datatable, then copy; check_oss_identity.py fails on any divergence.
@@ -265,11 +265,15 @@ public final class KeyMatchIndex
         private final int hash;
 
         /**
+         * Creates the key; public since the class moved to the contract module, so the
+         * implementation's matcher still builds it ({@code PLAN-datatable-api-for-engine-mq13} P0
+         * step 4).
+         *
          * @param aParts
          *            the component identities; the array is owned by the key from here on and must
          *            not be modified.
          */
-        CompositeKey(Object[] aParts)
+        public CompositeKey(Object[] aParts)
         {
             parts = aParts;
             hash = Arrays.hashCode(aParts);

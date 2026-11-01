@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.util.ArrayList;
 import java.util.List;
 import net.cumba.datatable.IDataTable;
-import net.cumba.datatable.impl.view.UnionDataTable;
 import net.cumba.datatable.merge.JoinType;
 import net.cumba.datatable.merge.KeyColumn;
 import net.cumba.datatable.merge.KeyedMergeSpec;
@@ -15,6 +14,7 @@ import net.cumba.datatable.merge.MergedTable;
 import net.cumba.datatable.merge.MergedTables;
 import net.cumba.datatable.merge.SuppMergeSpec;
 import net.cumba.datatable.testkit.IDataTableReadConcurrencyContract;
+import net.cumba.datatable.view.UnionDataTable;
 import org.junit.jupiter.api.Test;
 
 /**

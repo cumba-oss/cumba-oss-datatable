@@ -10,12 +10,13 @@ import static net.cumba.datatable.impl.provider.DataTableMetaSupport.META_KEY_EN
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
+import net.cumba.datatable.ColumnCachedDataTable;
 import net.cumba.datatable.DataTableColumnMeta;
 import net.cumba.datatable.DataTableMeta;
 import net.cumba.datatable.IDataTable;
 import net.cumba.datatable.impl.CachedDataTableColumn;
-import net.cumba.datatable.impl.ColumnCachedDataTable;
 import net.cumba.datatable.values.DataValueType;
+import net.cumba.datatable.view.UnionDataTable;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 

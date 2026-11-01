@@ -15,10 +15,8 @@ import net.cumba.datatable.DataTableColumnMeta;
 import net.cumba.datatable.IDataTable;
 import net.cumba.datatable.impl.databuffer.DataBufferFactory;
 import net.cumba.datatable.impl.databuffer.IDataBufferNumeric;
-import net.cumba.datatable.impl.support.OverlayDataTable;
 import net.cumba.datatable.impl.view.DataTableViewBuffer;
 import net.cumba.datatable.impl.view.MergeDataTable;
-import net.cumba.datatable.impl.view.UnionDataTable;
 import net.cumba.datatable.impl.view.ViewDataTable;
 import net.cumba.datatable.merge.JoinType;
 import net.cumba.datatable.merge.KeyColumn;
@@ -26,6 +24,8 @@ import net.cumba.datatable.merge.KeyedMergeSpec;
 import net.cumba.datatable.merge.MergeKind;
 import net.cumba.datatable.merge.MergedTable;
 import net.cumba.datatable.merge.MergedTables;
+import net.cumba.datatable.view.OverlayDataTable;
+import net.cumba.datatable.view.UnionDataTable;
 import org.junit.jupiter.api.Test;
 
 /**

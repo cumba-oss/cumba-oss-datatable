@@ -3,14 +3,14 @@ package net.cumba.datatable.impl.merge;
 // OSS-IDENTITY datatable-merge: byte-identical in cumba-datatable and cumba-oss-datatable.
 // Edit in cumba-datatable, then copy; check_oss_identity.py fails on any divergence.
 
+import net.cumba.datatable.ColumnCachedDataTable;
 import net.cumba.datatable.IDataTable;
 import net.cumba.datatable.IDataTableColumn;
 import net.cumba.datatable.impl.CachedDataTableColumn;
-import net.cumba.datatable.impl.ColumnCachedDataTable;
-import net.cumba.datatable.impl.view.UnionDataTable;
 import net.cumba.datatable.values.DataValueType;
 import net.cumba.datatable.values.GroupKeyPolicy;
 import net.cumba.datatable.values.MissingValue;
+import net.cumba.datatable.view.UnionDataTable;
 import org.jspecify.annotations.Nullable;
 
 /**

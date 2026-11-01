@@ -12,17 +12,18 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Stream;
+import net.cumba.datatable.AbstractDataTable;
 import net.cumba.datatable.ColumnContent;
 import net.cumba.datatable.ColumnContent.Fill;
 import net.cumba.datatable.ColumnContent.Uniformity;
 import net.cumba.datatable.DataTableColumnMeta;
 import net.cumba.datatable.DataTableMeta;
 import net.cumba.datatable.IDataTable;
-import net.cumba.datatable.impl.support.OverlayDataTable;
 import net.cumba.datatable.impl.view.MergeDataTable;
-import net.cumba.datatable.impl.view.UnionDataTable;
 import net.cumba.datatable.impl.view.ViewDataTable;
 import net.cumba.datatable.values.DataValueType;
+import net.cumba.datatable.view.OverlayDataTable;
+import net.cumba.datatable.view.UnionDataTable;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
@@ -119,25 +120,35 @@ class WrapperContentGenerationTest
             module = module.getParent();
         }
         assertTrue(module != null, "no module directory above " + Path.of("").toAbsolutePath());
-        Path root = module.resolve("src").resolve("main").resolve("java");
+        // The subclasses live in this module and, since PLAN-datatable-api-for-engine-mq13, in the
+        // contract module beside it (ColumnCachedDataTable, OverlayDataTable, UnionDataTable): walk
+        // both, each of which must exist.
+        Path contract = module.resolveSibling("cumba-oss-datatable").resolve("src").resolve("main")
+                .resolve("java");
+        assertTrue(Files.isDirectory(contract), "no contract module source tree at " + contract);
+        List<Path> sources = new ArrayList<>();
+        for (Path root : List.of(module.resolve("src").resolve("main").resolve("java"), contract))
+        {
+            try (Stream<Path> files = Files.walk(root))
+            {
+                files.filter(f -> f.toString().endsWith(".java")).sorted().forEach(sources::add);
+            }
+        }
         List<String> seen = new ArrayList<>();
         List<String> offenders = new ArrayList<>();
-        try (Stream<Path> files = Files.walk(root))
+        for (Path p : sources)
         {
-            for (Path p : files.filter(f -> f.toString().endsWith(".java")).sorted().toList())
+            String src = Files.readString(p, StandardCharsets.UTF_8);
+            if (!SUBCLASS.matcher(src).find())
             {
-                String src = Files.readString(p, StandardCharsets.UTF_8);
-                if (!SUBCLASS.matcher(src).find())
-                {
-                    continue;
-                }
-                String name = p.getFileName().toString().replace(".java", "");
-                seen.add(name);
-                boolean folds = src.contains("sourceContentGeneration()");
-                if (!folds && !OWNERS.contains(name))
-                {
-                    offenders.add(name + " (" + p + ")");
-                }
+                continue;
+            }
+            String name = p.getFileName().toString().replace(".java", "");
+            seen.add(name);
+            boolean folds = src.contains("sourceContentGeneration()");
+            if (!folds && !OWNERS.contains(name))
+            {
+                offenders.add(name + " (" + p + ")");
             }
         }
         assertTrue(seen.size() >= 6, "the roster walk found too few subclasses: " + seen);

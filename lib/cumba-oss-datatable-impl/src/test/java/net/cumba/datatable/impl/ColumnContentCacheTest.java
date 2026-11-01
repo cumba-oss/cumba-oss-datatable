@@ -9,15 +9,17 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import net.cumba.datatable.AbstractDataTable;
+import net.cumba.datatable.ColumnCachedDataTable;
 import net.cumba.datatable.ColumnContent;
 import net.cumba.datatable.ColumnContent.Fill;
 import net.cumba.datatable.ColumnContent.Uniformity;
 import net.cumba.datatable.DataTableColumnMeta;
 import net.cumba.datatable.DataTableMeta;
 import net.cumba.datatable.IDataTable;
-import net.cumba.datatable.impl.view.UnionDataTable;
 import net.cumba.datatable.values.DataValueType;
 import net.cumba.datatable.values.MissingValue;
+import net.cumba.datatable.view.UnionDataTable;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 

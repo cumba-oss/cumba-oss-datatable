@@ -159,9 +159,9 @@ class DsjTableProviderParallelTest
     /**
      * Parallel-merge native-row-order invariant. Providers do not sort on load, so both the
      * single-threaded and parallel paths return their underlying
-     * {@link net.cumba.datatable.impl.ColumnCachedDataTable} directly. The invariant exercised here
-     * is that row {@code N} of the buffer corresponds to the {@code N}-th NDJSON line on both paths
-     * — i.e. the parallel chunked load stitches chunks back together in file order.
+     * {@link net.cumba.datatable.ColumnCachedDataTable} directly. The invariant exercised here is
+     * that row {@code N} of the buffer corresponds to the {@code N}-th NDJSON line on both paths —
+     * i.e. the parallel chunked load stitches chunks back together in file order.
      *
      * <p>
      * Exposed through two checks: (1) the {@code FILEORDER} witness column carries

@@ -9,11 +9,11 @@ import net.cumba.datatable.ColumnContent;
 import net.cumba.datatable.ColumnContent.Fill;
 import net.cumba.datatable.ColumnContent.Uniformity;
 import net.cumba.datatable.DataTableColumnMeta;
-import net.cumba.datatable.impl.support.OverlayDataTable;
 import net.cumba.datatable.impl.view.ViewDataTable;
 import net.cumba.datatable.values.DataValueSupport;
 import net.cumba.datatable.values.DataValueType;
 import net.cumba.datatable.values.MissingValue;
+import net.cumba.datatable.view.OverlayDataTable;
 import org.junit.jupiter.api.Test;
 
 /**

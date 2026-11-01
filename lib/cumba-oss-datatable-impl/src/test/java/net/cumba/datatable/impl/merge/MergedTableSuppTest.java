@@ -21,7 +21,6 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import net.cumba.datatable.DataTableColumnMeta;
 import net.cumba.datatable.IDataTable;
-import net.cumba.datatable.impl.view.UnionDataTable;
 import net.cumba.datatable.merge.KeyColumn;
 import net.cumba.datatable.merge.KeyedMergeSpec;
 import net.cumba.datatable.merge.MalformedSidedKeyException;
@@ -37,6 +36,7 @@ import net.cumba.datatable.merge.MergedTables;
 import net.cumba.datatable.merge.SuppMergeSpec;
 import net.cumba.datatable.merge.UnresolvedDataset;
 import net.cumba.datatable.values.DataValueType;
+import net.cumba.datatable.view.UnionDataTable;
 import org.junit.jupiter.api.Test;
 
 /**

@@ -1,15 +1,8 @@
-package net.cumba.datatable.impl;
+package net.cumba.datatable;
 
 import java.util.List;
-import lombok.AccessLevel;
 import lombok.CustomLog;
 import lombok.Setter;
-import net.cumba.datatable.ColumnReaders;
-import net.cumba.datatable.DataTableMeta;
-import net.cumba.datatable.ExMsgs;
-import net.cumba.datatable.IColumnReader;
-import net.cumba.datatable.IDataTable;
-import net.cumba.datatable.IDataTableColumn;
 import net.cumba.datatable.values.IDataValue;
 import org.jspecify.annotations.Nullable;
 
@@ -24,7 +17,13 @@ public class ColumnCachedDataTable extends AbstractDataTable
 
     private final IDataTableColumn[] columns;
 
-    @Setter(AccessLevel.PROTECTED)
+    /**
+     * The row count set explicitly, or {@code -1} for the first column's. Its setter is public
+     * since the class moved to the contract module: the implementation's tests in the old package
+     * set it ({@code PLAN-datatable-api-for-engine-mq13} P0 step 4; protected before, which the
+     * package reached).
+     */
+    @Setter
     private long rowCount = -1;
 
     /**
@@ -105,7 +104,7 @@ public class ColumnCachedDataTable extends AbstractDataTable
      *
      * <p>
      * Delegates to the column's own fast path
-     * ({@link CachedDataTableColumn#isEmptyOrMissing(long)}) rather than boxing the cell.
+     * ({@code CachedDataTableColumn.isEmptyOrMissing(long)}) rather than boxing the cell.
      * </p>
      */
     @Override

@@ -17,6 +17,7 @@ import net.cumba.datatable.DataTableColumnMeta;
 import net.cumba.datatable.DataTableColumnMeta.DataTableColumnMetaBuilder;
 import net.cumba.datatable.DataTableMeta;
 import net.cumba.datatable.DataTableMeta.DataTableMetaBuilder;
+import net.cumba.datatable.DataTableMetaEncodings;
 import net.cumba.datatable.help.CDT;
 import net.cumba.datatable.help.URIHelper;
 import net.cumba.datatable.impl.io.LocalFileUris;
@@ -89,7 +90,7 @@ public class DataTableMetaSupport
      * ({@link #setEncoding(String, String)}); the rule engine reads it as
      * {@code extract_metadata("encoding")}.
      */
-    public static final String META_KEY_ENCODING = "Encoding";
+    public static final String META_KEY_ENCODING = DataTableMetaEncodings.META_KEY_ENCODING;
 
     /**
      * Where {@value #META_KEY_ENCODING} came from: {@value #ENCODING_SOURCE_DECLARED},
@@ -97,13 +98,13 @@ public class DataTableMetaSupport
      * {@value #ENCODING_SOURCE_DEFAULT}. Read by the rule engine as
      * {@code extract_metadata("encoding_source")}.
      */
-    public static final String META_KEY_ENCODING_SOURCE = "EncodingSource";
+    public static final String META_KEY_ENCODING_SOURCE = DataTableMetaEncodings.META_KEY_ENCODING_SOURCE;
 
     /** The {@value #META_KEY_ENCODING} of a table whose strings decoded with several charsets. */
-    public static final String ENCODING_MIXED = "MIXED";
+    public static final String ENCODING_MIXED = DataTableMetaEncodings.ENCODING_MIXED;
 
     /** The file declares the charset (a sas7bdat header byte, R's string marks or RDS header). */
-    public static final String ENCODING_SOURCE_DECLARED = "DECLARED";
+    public static final String ENCODING_SOURCE_DECLARED = DataTableMetaEncodings.ENCODING_SOURCE_DECLARED;
 
     /**
      * The format fixes the charset (CDT, Dataset-JSON, Parquet, XLSX, a JSON API, Delta).
@@ -116,16 +117,16 @@ public class DataTableMetaSupport
      * decode" (owner ruling B2-Q3 ⓒ, 2026-10-16).
      * </p>
      */
-    public static final String ENCODING_SOURCE_FORMAT = "FORMAT";
+    public static final String ENCODING_SOURCE_FORMAT = DataTableMetaEncodings.ENCODING_SOURCE_FORMAT;
 
     /** A charset other than the default was requested through the provider's charset property. */
-    public static final String ENCODING_SOURCE_CONFIGURED = "CONFIGURED";
+    public static final String ENCODING_SOURCE_CONFIGURED = DataTableMetaEncodings.ENCODING_SOURCE_CONFIGURED;
 
     /**
      * The provider's default charset: nothing declared or requested one, or what was declared or
      * requested could not be used and the reader fell back.
      */
-    public static final String ENCODING_SOURCE_DEFAULT = "DEFAULT";
+    public static final String ENCODING_SOURCE_DEFAULT = DataTableMetaEncodings.ENCODING_SOURCE_DEFAULT;
 
     /**
      * The physical source format the provider parsed the table from (CX-2). Lower-case key: it is
@@ -396,36 +397,7 @@ public class DataTableMetaSupport
      */
     public static void putAgreedEncoding(DataTableMetaBuilder aBuilder, DataTableMeta... aMembers)
     {
-        String encoding = null;
-        String source = null;
-        for (DataTableMeta member : aMembers)
-        {
-            if (!(member.getMetaData(META_KEY_ENCODING) instanceof String memberEncoding)
-                    || !(member
-                            .getMetaData(META_KEY_ENCODING_SOURCE) instanceof String memberSource))
-            {
-                return;
-            }
-            if (encoding == null || source == null)
-            {
-                encoding = memberEncoding;
-                source = memberSource;
-                continue;
-            }
-            if (!encoding.equals(memberEncoding))
-            {
-                encoding = ENCODING_MIXED;
-            }
-            if (encodingSourceCertainty(memberSource) < encodingSourceCertainty(source))
-            {
-                source = memberSource;
-            }
-        }
-        if (encoding != null && source != null)
-        {
-            aBuilder.addMetaData(META_KEY_ENCODING, encoding);
-            aBuilder.addMetaData(META_KEY_ENCODING_SOURCE, source);
-        }
+        DataTableMetaEncodings.putAgreedEncoding(aBuilder, aMembers);
     }
 
 
@@ -442,42 +414,7 @@ public class DataTableMetaSupport
      */
     public static Object @Nullable [] withoutEncoding(Object @Nullable [] aMetaTable)
     {
-        if (aMetaTable == null)
-        {
-            return null;
-        }
-        List<Object> kept = new ArrayList<>(aMetaTable.length);
-        for (int i = 0; i + 1 < aMetaTable.length; i += 2)
-        {
-            Object key = aMetaTable[i];
-            if (!META_KEY_ENCODING.equals(key) && !META_KEY_ENCODING_SOURCE.equals(key))
-            {
-                kept.add(key);
-                kept.add(aMetaTable[i + 1]);
-            }
-        }
-        return kept.isEmpty() ? null : kept.toArray();
-    }
-
-
-    /**
-     * The certainty rank of an {@value #META_KEY_ENCODING_SOURCE} value: {@code DEFAULT} 0,
-     * {@code CONFIGURED} 1, {@code FORMAT} 2, {@code DECLARED} 3, anything else -1.
-     *
-     * @param aSource
-     *            the source value.
-     * @return its rank; lower is less certain.
-     */
-    private static int encodingSourceCertainty(String aSource)
-    {
-        return switch (aSource)
-        {
-        case ENCODING_SOURCE_DEFAULT -> 0;
-        case ENCODING_SOURCE_CONFIGURED -> 1;
-        case ENCODING_SOURCE_FORMAT -> 2;
-        case ENCODING_SOURCE_DECLARED -> 3;
-        default -> -1;
-        };
+        return DataTableMetaEncodings.withoutEncoding(aMetaTable);
     }
 
 
