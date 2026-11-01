@@ -170,6 +170,9 @@ final class RelrecPairer
     {
     }
 
+    /** The rows of a subject the table does not hold. */
+    private static final int[] NO_ROWS = new int[0];
+
     private RelrecPairer()
     {
     }
@@ -188,13 +191,37 @@ final class RelrecPairer
      */
     static Pairing resolve(RelrecLinks.Links aLinks, IDataTable aPrimary, DatasetResolver aResolver)
     {
+        return resolve(aLinks, aPrimary, aResolver, true);
+    }
+
+
+    /**
+     * {@link #resolve(RelrecLinks.Links, IDataTable, DatasetResolver)} with the scan strategy
+     * named: {@code aSubjectIndex} reads a scanned side that names its subject through the side's
+     * {@linkplain TableIndex#scanRows subject index} (production); {@code false} scans every row of
+     * every scanned side — the full scan as it was, kept as the test oracle of the subject index
+     * (PLAN-feature-merged-table-performance P1d).
+     *
+     * @param aLinks
+     *            the links of the primary domain.
+     * @param aPrimary
+     *            the primary dataset.
+     * @param aResolver
+     *            the resolver for the related domains.
+     * @param aSubjectIndex
+     *            whether a scan reads only the rows of the side's subject.
+     * @return the pairing.
+     */
+    static Pairing resolve(RelrecLinks.Links aLinks, IDataTable aPrimary, DatasetResolver aResolver,
+            boolean aSubjectIndex)
+    {
         List<String> rdomains = new ArrayList<>();
         List<IDataTable> relatedTables = new ArrayList<>();
         List<Pair> pairs = new ArrayList<>();
         List<String> unresolved = new ArrayList<>();
         List<DomainIssue> issues = new ArrayList<>();
         BitSet addressed = new BitSet(Math.toIntExact(aPrimary.getRowCount()));
-        TableIndex primaryIndex = new TableIndex(aPrimary);
+        TableIndex primaryIndex = new TableIndex(aPrimary, aSubjectIndex);
         for (RelrecLinks.DomainLinks e : aLinks.domains())
         {
             String rdomain = e.rdomain();
@@ -228,7 +255,8 @@ final class RelrecPairer
                         + " is merged (RELREC rows " + rowList(rows) + ")", rows));
                 continue;
             }
-            joinDomain(rdomain, e.links(), aPrimary, primaryIndex, target, ordinal, pairs, issues);
+            joinDomain(rdomain, e.links(), aPrimary, primaryIndex, target, ordinal, pairs, issues,
+                    aSubjectIndex);
         }
         pairs.sort(Comparator.comparingInt(Pair::primaryRow).thenComparingInt(Pair::ordinal)
                 .thenComparingInt(Pair::relatedRow).thenComparingInt(Pair::relationship));
@@ -268,12 +296,14 @@ final class RelrecPairer
             boolean numeric = aPrimaryIndex.isNumeric(aLink.srcIdvar());
             String srcNorm = JoinToken.normalize(aLink.srcIdvarval(), numeric);
             ScanReaders readers = ScanReaders.of(aPrimary, pStudyIdx, pSubjIdx, pIdvarIdx);
-            long pRows = aPrimary.getRowCount();
-            for (long r = 0; r < pRows; r++)
+            int[] rows = aPrimaryIndex.scanRows(aLink.srcIdentity(), pSubjIdx);
+            int count = rows == null ? Math.toIntExact(aPrimary.getRowCount()) : rows.length;
+            for (int i = 0; i < count; i++)
             {
+                int r = rows == null ? i : rows[i];
                 if (scanKey(aLink, readers, r, srcNorm, numeric, aLink.srcIdentity()) != null)
                 {
-                    aAddressed.set((int) r);
+                    aAddressed.set(r);
                 }
             }
             return;
@@ -357,9 +387,9 @@ final class RelrecPairer
     @SuppressWarnings("checkstyle:ParameterNumber")
     private static void joinDomain(String aRdomain, List<Link> aLinks, IDataTable aPrimary,
             TableIndex aPrimaryIndex, IDataTable aTarget, int aOrdinal, List<Pair> aOut,
-            List<DomainIssue> aIssues)
+            List<DomainIssue> aIssues, boolean aSubjectIndex)
     {
-        TableIndex targetIndex = new TableIndex(aTarget);
+        TableIndex targetIndex = new TableIndex(aTarget, aSubjectIndex);
         Set<PairKey> seen = new HashSet<>();
         Map<String, List<Long>> targetLacks = new LinkedHashMap<>();
         Map<String, List<Long>> primaryLacks = new LinkedHashMap<>();
@@ -546,7 +576,8 @@ final class RelrecPairer
                 || !aPrimaryIndex.hasSubject(aLink.srcIdentity())
                 || !aTargetIndex.hasSubject(aLink.tgtIdentity()))
         {
-            joinByScan(aLink, aOrdinal, aPrimary, aTarget, aOut, aSeen);
+            joinByScan(aLink, aOrdinal, aPrimary, aTarget, aPrimaryIndex, aTargetIndex, aOut,
+                    aSeen);
             return;
         }
         String pValue = Objects.requireNonNull(JoinToken.normalize(aLink.srcIdvarval(),
@@ -587,7 +618,8 @@ final class RelrecPairer
     {
         if (!aLink.srcIdentity().isEmpty())
         {
-            joinByScan(aLink, aOrdinal, aPrimary, aTarget, aOut, aSeen);
+            joinByScan(aLink, aOrdinal, aPrimary, aTarget, aPrimaryIndex, aTargetIndex, aOut,
+                    aSeen);
             return;
         }
         KeyRows pIndex = aPrimaryIndex.byColumn(aLink.srcIdvar(), List.of());
@@ -664,8 +696,10 @@ final class RelrecPairer
      * {@code (STUDYID, subject)}; dataset-level: join on {@code (STUDYID, subject,
      * normKey(IDVAR-cell))}. When the RELREC row names a study, both sides are filtered to it.
      */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     private static void joinByScan(Link aLink, int aOrdinal, IDataTable aPrimary,
-            IDataTable aTarget, List<Pair> aOut, Set<PairKey> aSeen)
+            IDataTable aTarget, TableIndex aPrimaryIndex, TableIndex aTargetIndex, List<Pair> aOut,
+            Set<PairKey> aSeen)
     {
         DataTableMeta tm = aTarget.getMetaData();
         int tStudyIdx = tm.getColumnIndex(STUDYID);
@@ -679,6 +713,7 @@ final class RelrecPairer
         String tgtNorm = JoinToken.normalize(aLink.tgtIdvarval(), tNumeric);
         ScanReaders tReaders = ScanReaders.of(aTarget, tStudyIdx, tSubjIdx, tIdvarIdx);
         KeyRows targetIndex = KeyRows.buildSparse(Math.toIntExact(aTarget.getRowCount()),
+                aTargetIndex.scanRows(aLink.tgtIdentity(), tSubjIdx),
                 r -> scanKey(aLink, tReaders, r, tgtNorm, tNumeric, aLink.tgtIdentity()));
 
         DataTableMeta pm = aPrimary.getMetaData();
@@ -692,9 +727,11 @@ final class RelrecPairer
         boolean pNumeric = ColumnKind.isNumeric(pm.getColumn(pIdvarIdx).getType());
         String srcNorm = JoinToken.normalize(aLink.srcIdvarval(), pNumeric);
         ScanReaders pReaders = ScanReaders.of(aPrimary, pStudyIdx, pSubjIdx, pIdvarIdx);
-        long pRows = aPrimary.getRowCount();
-        for (long r = 0; r < pRows; r++)
+        int[] pScan = aPrimaryIndex.scanRows(aLink.srcIdentity(), pSubjIdx);
+        int pCount = pScan == null ? Math.toIntExact(aPrimary.getRowCount()) : pScan.length;
+        for (int i = 0; i < pCount; i++)
         {
+            int r = pScan == null ? i : pScan[i];
             RelrecKey key = scanKey(aLink, pReaders, r, srcNorm, pNumeric, aLink.srcIdentity());
             int id = key == null ? KeyRows.NOT_FOUND : targetIndex.find(key);
             if (id == KeyRows.NOT_FOUND)
@@ -704,7 +741,7 @@ final class RelrecPairer
             int end = targetIndex.end(id);
             for (int pos = targetIndex.start(id); pos < end; pos++)
             {
-                emit((int) r, targetIndex.row(pos), aOrdinal, aLink, aOut, aSeen);
+                emit(r, targetIndex.row(pos), aOrdinal, aLink, aOut, aSeen);
             }
         }
     }
@@ -837,10 +874,87 @@ final class RelrecPairer
 
         private final Map<String, KeyRows> byColumn = new HashMap<>();
 
-        TableIndex(IDataTable aTable)
+        /** Whether scans read through {@link #scanRows}' subject index (else every row). */
+        private final boolean subjectIndexed;
+
+        /** {@code subject columns → (subject key → its rows, ascending)}, built on first use. */
+        private final Map<String, Map<Object, int[]>> bySubject = new HashMap<>();
+
+        TableIndex(IDataTable aTable, boolean aSubjectIndexed)
         {
             table = aTable;
             studyIdx = aTable.getMetaData().getColumnIndex(STUDYID);
+            subjectIndexed = aSubjectIndexed;
+        }
+
+
+        /**
+         * The rows a scan of this table must read for a side that names {@code aIdentity} in the
+         * columns {@code aSubjIdx} (PLAN-feature-merged-table-performance P1d): exactly the rows
+         * whose subject columns key as the identity's keys, ascending — every other row fails
+         * {@code scanKey}'s subject comparison, so reading only these rows yields the same keys in
+         * the same order. {@code null} — read every row — for a side that names no subject (its key
+         * carries the row's own subject) or when the index is off (the oracle).
+         *
+         * <p>
+         * The index is built once per (table, subject columns) in one resolution, from the columns'
+         * readers (the same text-join key identity {@code scanKey} compares), and never changes
+         * afterwards; a {@code TableIndex} lives for one resolution and is not shared between
+         * threads.
+         * </p>
+         */
+        int @Nullable [] scanRows(List<SubjectId> aIdentity, int[] aSubjIdx)
+        {
+            if (!subjectIndexed || aIdentity.isEmpty())
+            {
+                return null;
+            }
+            Map<Object, int[]> index = bySubject.computeIfAbsent(Arrays.toString(aSubjIdx),
+                    _ -> subjectIndex(aSubjIdx));
+            int[] rows = index.get(identityKey(aIdentity));
+            return rows == null ? NO_ROWS : rows;
+        }
+
+
+        private Map<Object, int[]> subjectIndex(int[] aSubjIdx)
+        {
+            IColumnReader[] readers = new IColumnReader[aSubjIdx.length];
+            for (int i = 0; i < readers.length; i++)
+            {
+                readers[i] = table.reader(aSubjIdx[i]);
+            }
+            Map<Object, IntList> rows = new HashMap<>();
+            int n = Math.toIntExact(table.getRowCount());
+            for (int r = 0; r < n; r++)
+            {
+                Object key;
+                if (readers.length == 1)
+                {
+                    key = RelrecLinks.keyCell(readers[0], r);
+                }
+                else
+                {
+                    Object[] parts = new Object[readers.length];
+                    for (int i = 0; i < parts.length; i++)
+                    {
+                        parts[i] = RelrecLinks.keyCell(readers[i], r);
+                    }
+                    key = List.of(parts);
+                }
+                rows.computeIfAbsent(key, _ -> new IntList()).add(r);
+            }
+            Map<Object, int[]> frozen = new HashMap<>(rows.size() * 2);
+            for (Map.Entry<Object, IntList> e : rows.entrySet())
+            {
+                IntList list = e.getValue();
+                int[] array = new int[list.size()];
+                for (int i = 0; i < array.length; i++)
+                {
+                    array[i] = list.get(i);
+                }
+                frozen.put(e.getKey(), array);
+            }
+            return Map.copyOf(frozen);
         }
 
 
@@ -1071,12 +1185,34 @@ final class RelrecPairer
          */
         static KeyRows buildSparse(int aRowCount, IntFunction<@Nullable RelrecKey> aKeyOfRow)
         {
+            return buildSparse(aRowCount, null, aKeyOfRow);
+        }
+
+
+        /**
+         * As {@link #buildSparse(int, IntFunction)}, over only the rows {@code aRows} names (in
+         * ascending order; {@code null} for every row) — the rows a side's subject index says can
+         * take part; every other row would answer {@code null}.
+         *
+         * @param aRowCount
+         *            the table's row count.
+         * @param aRows
+         *            the candidate rows, ascending, or {@code null} for all.
+         * @param aKeyOfRow
+         *            the key of a row, or {@code null} when the row does not take part.
+         * @return the index, never {@code null}.
+         */
+        static KeyRows buildSparse(int aRowCount, int @Nullable [] aRows,
+                IntFunction<@Nullable RelrecKey> aKeyOfRow)
+        {
             Builder table = new Builder();
             int[] entryIds = new int[MIN_CAPACITY];
             int[] entryRows = new int[MIN_CAPACITY];
             int entries = 0;
-            for (int r = 0; r < aRowCount; r++)
+            int count = aRows == null ? aRowCount : aRows.length;
+            for (int i = 0; i < count; i++)
             {
+                int r = aRows == null ? i : aRows[i];
                 RelrecKey key = aKeyOfRow.apply(r);
                 if (key == null)
                 {
