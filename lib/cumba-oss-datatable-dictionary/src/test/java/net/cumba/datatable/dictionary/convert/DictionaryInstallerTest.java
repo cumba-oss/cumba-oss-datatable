@@ -710,9 +710,9 @@ class DictionaryInstallerTest
         };
         Path store = dir.resolve("store");
 
-        RuntimeException thrown = org.junit.jupiter.api.Assertions
-                .assertThrows(RuntimeException.class, () -> new DictionaryInstaller(store)
-                        .install(new LocalDictionarySource(raw), converter, "licence", false));
+        RuntimeException thrown = assertThrows(RuntimeException.class,
+                () -> new DictionaryInstaller(store).install(new LocalDictionarySource(raw),
+                        converter, "licence", false));
         assertTrue(String.valueOf(thrown.getMessage()).contains("changed while"),
                 String.valueOf(thrown.getMessage()));
         assertFalse(Files.exists(store.resolve("medrt")), "nothing written");
@@ -735,10 +735,8 @@ class DictionaryInstallerTest
         Files.createDirectory(versionDir.resolve("medrt.json.tmp"));
 
         DictionaryInstaller again = new DictionaryInstaller(dir);
-        org.junit.jupiter.api.Assertions.assertThrows(IOException.class,
-                () -> again.install(source(dir),
-                        converter("medrt", "2026.07.06", medrtJson("Changed", "N1")), "licence",
-                        false));
+        assertThrows(IOException.class, () -> again.install(source(dir),
+                converter("medrt", "2026.07.06", medrtJson("Changed", "N1")), "licence", false));
 
         assertTrue(java.util.Arrays.equals(before, Files.readAllBytes(written)),
                 "the previous file is untouched");
@@ -761,10 +759,8 @@ class DictionaryInstallerTest
         Files.writeString(blocker.resolve("keep.txt"), "makes the directory undeletable");
 
         DictionaryInstaller again = new DictionaryInstaller(dir);
-        IOException thrown = org.junit.jupiter.api.Assertions.assertThrows(IOException.class,
-                () -> again.install(source(dir),
-                        converter("medrt", "2026.07.06", medrtJson("Changed", "N1")), "licence",
-                        false));
+        IOException thrown = assertThrows(IOException.class, () -> again.install(source(dir),
+                converter("medrt", "2026.07.06", medrtJson("Changed", "N1")), "licence", false));
 
         assertEquals(1, thrown.getSuppressed().length,
                 java.util.Arrays.toString(thrown.getSuppressed()));
@@ -912,7 +908,7 @@ class DictionaryInstallerTest
     private static void writeLines(Path aDir, String aName, String... aLines) throws IOException
     {
         Files.writeString(aDir.resolve(aName), String.join("\n", aLines) + "\n",
-                java.nio.charset.StandardCharsets.UTF_8);
+                StandardCharsets.UTF_8);
     }
 
 

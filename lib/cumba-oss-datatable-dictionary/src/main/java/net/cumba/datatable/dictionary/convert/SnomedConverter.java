@@ -163,7 +163,7 @@ public final class SnomedConverter implements DictionaryConverter
         try (BufferedReader in = reader(aFile))
         {
             String header = in.readLine();
-            String name = RawDictionaryFiles.fileNameOf(aFile);
+            String name = fileNameOf(aFile);
             if (header == null)
             {
                 // WD6 (a): a description file without even its header line is refused

@@ -363,7 +363,7 @@ class MedDraConverterTest
     @Test
     void aHierarchyRowWithoutThePrimaryFlagIsRefused() throws IOException
     {
-        appendRefused("mdhier.asc",
+        assertAppendRefused("mdhier.asc",
                 "10019211$10019231$10019233$10029205$Headache$HEADACHES NEC"
                         + "$HEADACHES$NERVOUS SYSTEM DISORDERS$Nerv$$10029205",
                 "fewer than 12 $-separated fields");
@@ -371,7 +371,7 @@ class MedDraConverterTest
 
 
     /** Appends a line to a fixture file and asserts the conversion refuses it, naming the line. */
-    private void appendRefused(String aFile, String aLine, String aCheck) throws IOException
+    private void assertAppendRefused(String aFile, String aLine, String aCheck) throws IOException
     {
         writeDistribution();
         String text = Files.readString(raw.resolve(aFile), StandardCharsets.UTF_8);
@@ -390,30 +390,31 @@ class MedDraConverterTest
     @Test
     void aTermLineWithOneFieldIsRefused() throws IOException
     {
-        appendRefused("pt.asc", "10099999$", "fewer than 2 $-separated fields");
+        assertAppendRefused("pt.asc", "10099999$", "fewer than 2 $-separated fields");
     }
 
 
     @Test
     void aTermLineWithANonNumericCodeIsRefused() throws IOException
     {
-        appendRefused("llt.asc", "1001921X$Headache again$$",
+        assertAppendRefused("llt.asc", "1001921X$Headache again$$",
                 "field 0 is not an 8-digit MedDRA code");
-        appendRefused("soc.asc", "1002920A$Orphan SOC$", "field 0 is not an 8-digit MedDRA code");
+        assertAppendRefused("soc.asc", "1002920A$Orphan SOC$",
+                "field 0 is not an 8-digit MedDRA code");
     }
 
 
     @Test
     void aTermLineWithABlankNameIsRefused() throws IOException
     {
-        appendRefused("hlt.asc", "10099998$ $", "field 1 (the name) is blank");
+        assertAppendRefused("hlt.asc", "10099998$ $", "field 1 (the name) is blank");
     }
 
 
     @Test
     void aHierarchyRowWithAFlagOtherThanYOrNIsRefused() throws IOException
     {
-        appendRefused("mdhier.asc",
+        assertAppendRefused("mdhier.asc",
                 "10019211$10019231$10019233$10029205$Headache$HEADACHES NEC"
                         + "$HEADACHES$NERVOUS SYSTEM DISORDERS$Nerv$$10029205$X$",
                 "field 11 (the primary SOC flag) is neither Y nor N");
@@ -423,7 +424,7 @@ class MedDraConverterTest
     @Test
     void aHierarchyRowWithANonNumericCodeIsRefused() throws IOException
     {
-        appendRefused("mdhier.asc",
+        assertAppendRefused("mdhier.asc",
                 "10019211$1001923$10019233$10029205$Headache$HEADACHES NEC"
                         + "$HEADACHES$NERVOUS SYSTEM DISORDERS$Nerv$$10029205$Y$",
                 "field 1 is not an 8-digit MedDRA code");
