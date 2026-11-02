@@ -145,6 +145,33 @@ class DictionaryInstallerTest
     }
 
 
+    /**
+     * P9 (owner ruling 2026-11-02): a primary {@code mdhier.asc} row naming a SOC that
+     * {@code soc.asc} lacks aborts the install with file, line and code, and writes nothing.
+     */
+    @Test
+    void aMedDraHierarchyCodeAbsentFromItsLevelFileAbortsTheInstall(@TempDir Path aStore,
+            @TempDir Path aRaw)
+        throws IOException
+    {
+        writeMedDra(aRaw);
+        writeLines(aRaw, "mdhier.asc",
+                "10019211$10019231$10019233$10029205$Headache$Headaches NEC"
+                        + "$Headaches$Nervous system disorders$Nerv$$10029205$Y$",
+                "10019211$10019231$10019233$10099999$Headache$Headaches NEC"
+                        + "$Headaches$Orphan$Orph$$10099999$Y$");
+        DictionaryInstaller installer = new DictionaryInstaller(aStore);
+
+        IOException e = assertThrows(IOException.class,
+                () -> installer.install(source(aRaw), new MedDraConverter(), "licence", false));
+        assertTrue(
+                e.getMessage().startsWith(
+                        "mdhier.asc line 2: field 3 (the SOC code) 10099999 is not in soc.asc"),
+                e.getMessage());
+        assertFalse(Files.exists(aStore.resolve("meddra")), "nothing written");
+    }
+
+
     @Test
     void aB3DrugFileBesideAC3VersionFileFailsNamingTheVersionFile(@TempDir Path aStore,
             @TempDir Path aRaw)

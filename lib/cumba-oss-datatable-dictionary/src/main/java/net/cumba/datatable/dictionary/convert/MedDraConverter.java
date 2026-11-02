@@ -17,6 +17,7 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -42,8 +43,18 @@ import org.jspecify.annotations.Nullable;
  * delimiter-only line is no row, and any other line that fails a check aborts the conversion naming
  * the file and the line. A term file's line has at least two fields, field 0 an 8-digit code and a
  * non-blank field 1; an {@code mdhier.asc} row has at least 12 fields, 8-digit codes in fields 0-3
- * and {@code Y} or {@code N} in field 11. A primary row whose codes are absent from the level files
- * stays skipped (the vendor's own consistency, P9).
+ * and {@code Y} or {@code N} in field 11.
+ * </p>
+ *
+ * <p>
+ * <b>Every code is checked against its level file</b> (P9, owner ruling 2026-11-02): an
+ * {@code llt.asc} line's PT code (field 2) must be a code of {@code pt.asc}, and a <i>primary</i>
+ * {@code mdhier.asc} row's PT, HLT, HLGT and SOC codes (fields 0-3) must be codes of
+ * {@code pt.asc}, {@code hlt.asc}, {@code hlgt.asc} and {@code soc.asc}. The first miss aborts the
+ * conversion naming the file, the line, the field, the missing code and the level file it should be
+ * in. The check reads the code maps the level files already filled, never a file twice. A
+ * non-primary row is checked for its shape only: nothing is published from it, and the obligation
+ * for secondary paths is not confirmed against the (licensed) MedAscii format description.
  * </p>
  *
  * <h2>One preferred form per term <em>within a level</em>, enforced loudly</h2>
@@ -147,6 +158,8 @@ public final class MedDraConverter implements DictionaryConverter
 
     private static final String PRIMARY_FLAG = "Y";
 
+    private static final int PT_CODE_AT = 0;
+
     private static final int HLT_CODE_AT = 1;
 
     private static final int HLGT_CODE_AT = 2;
@@ -154,6 +167,9 @@ public final class MedDraConverter implements DictionaryConverter
     private static final int SOC_CODE_AT = 3;
 
     private static final int PRIMARY_FLAG_AT = 11;
+
+    /** {@code llt.asc}'s field naming the LLT's PT. */
+    private static final int LLT_PT_CODE_AT = 2;
 
     /** A MedDRA code: eight digits. */
     private static final Pattern CODE_SHAPE = Pattern.compile("\\d{8}");
@@ -183,11 +199,12 @@ public final class MedDraConverter implements DictionaryConverter
     @Override
     public ObjectNode convert(Path aRawDir) throws IOException
     {
-        Map<String, String> lltByCode = readTerms(aRawDir, "llt.asc");
-        Map<String, String> ptByCode = readTerms(aRawDir, "pt.asc");
-        Map<String, String> hltByCode = readTerms(aRawDir, "hlt.asc");
-        Map<String, String> hlgtByCode = readTerms(aRawDir, "hlgt.asc");
-        Map<String, String> socByCode = readTerms(aRawDir, "soc.asc");
+        // pt.asc first: llt.asc's PT codes are checked against it while llt.asc is read (P9)
+        Map<String, String> ptByCode = readTerms(aRawDir, PT, null);
+        Map<String, String> lltByCode = readTerms(aRawDir, LLT, ptByCode);
+        Map<String, String> hltByCode = readTerms(aRawDir, HLT, null);
+        Map<String, String> hlgtByCode = readTerms(aRawDir, HLGT, null);
+        Map<String, String> socByCode = readTerms(aRawDir, SOC, null);
 
         ObjectNode root = JsonNodeFactory.instance.objectNode();
         ObjectNode levels = root.putObject("levels");
@@ -272,9 +289,8 @@ public final class MedDraConverter implements DictionaryConverter
 
     /**
      * The primary-path ancestors, in file order — the legacy HLT/HLGT &rarr; SOC map and the
-     * level-scoped one (PT, HLT and HLGT names and codes). Rows whose SOC does not resolve against
-     * the level files carry nothing resolvable and are skipped; an unresolvable HLT, HLGT or PT
-     * code only drops that term.
+     * level-scoped one (PT, HLT and HLGT names and codes). Every code of a primary row resolves
+     * against its level file, or the conversion aborts naming the first that does not (P9).
      */
     private static PrimaryPaths primaryPaths(Path aRawDir, Map<String, String> aPtByCode,
             Map<String, String> aHltByCode, Map<String, String> aHlgtByCode,
@@ -303,27 +319,17 @@ public final class MedDraConverter implements DictionaryConverter
                 {
                     continue; // a non-primary path (N) is deliberately not published
                 }
-                String socCode = fields[SOC_CODE_AT].trim();
-                String soc = aSocByCode.get(socCode);
-                if (soc == null)
-                {
-                    continue;
-                }
+                String pt = resolve(fields, PT_CODE_AT, PT, aPtByCode, n, line);
+                String hlt = resolve(fields, HLT_CODE_AT, HLT, aHltByCode, n, line);
+                String hlgt = resolve(fields, HLGT_CODE_AT, HLGT, aHlgtByCode, n, line);
+                String soc = resolve(fields, SOC_CODE_AT, SOC, aSocByCode, n, line);
+                String ptCode = fields[PT_CODE_AT].trim();
                 String hltCode = fields[HLT_CODE_AT].trim();
-                String hlt = aHltByCode.get(hltCode);
-                if (hlt != null)
-                {
-                    out.computeIfAbsent(hlt, _ -> new LinkedHashSet<>()).add(soc);
-                }
                 String hlgtCode = fields[HLGT_CODE_AT].trim();
-                String hlgt = aHlgtByCode.get(hlgtCode);
-                if (hlgt != null)
-                {
-                    out.computeIfAbsent(hlgt, _ -> new LinkedHashSet<>()).add(soc);
-                }
-                String ptCode = fields[0].trim();
-                addPath(byLevel, PT, aPtByCode.get(ptCode), ptCode, hlt, hltCode, hlgt, hlgtCode,
-                        soc, socCode);
+                String socCode = fields[SOC_CODE_AT].trim();
+                out.computeIfAbsent(hlt, _ -> new LinkedHashSet<>()).add(soc);
+                out.computeIfAbsent(hlgt, _ -> new LinkedHashSet<>()).add(soc);
+                addPath(byLevel, PT, pt, ptCode, hlt, hltCode, hlgt, hlgtCode, soc, socCode);
                 addPath(byLevel, HLT, hlt, hltCode, null, null, hlgt, hlgtCode, soc, socCode);
                 addPath(byLevel, HLGT, hlgt, hlgtCode, null, null, null, null, soc, socCode);
             }
@@ -333,18 +339,49 @@ public final class MedDraConverter implements DictionaryConverter
 
 
     /**
-     * Files one primary row's ancestors under {@code aLevel}'s name and code (both, or neither when
-     * the name does not resolve); a {@code null} ancestor is not on the row.
+     * P9: the name of the code in field {@code aAt} of a primary {@code mdhier.asc} row, from its
+     * level file's code map; a code the level file lacks aborts the conversion naming the line, the
+     * field, the code and the level file.
+     */
+    private static String resolve(String[] aFields, int aAt, String aLevel,
+            Map<String, String> aByCode, long aLine, String aText)
+        throws IOException
+    {
+        String code = aFields[aAt].trim();
+        String name = aByCode.get(code);
+        if (name == null)
+        {
+            throw RawDictionaryFiles.malformed(HIERARCHY_FILE, aLine, aText,
+                    absent(aAt, aLevel, code));
+        }
+        return name;
+    }
+
+
+    /** The refusal text of a code absent from its level file. */
+    private static String absent(int aAt, String aLevel, String aCode)
+    {
+        return "field " + aAt + " (the " + aLevel + " code) " + aCode + " is not in "
+                + levelFile(aLevel);
+    }
+
+
+    /** A level's file: {@code pt.asc} for {@code PT}. */
+    private static String levelFile(String aLevel)
+    {
+        return aLevel.toLowerCase(Locale.ROOT) + ".asc";
+    }
+
+
+    /**
+     * Files one primary row's ancestors under {@code aLevel}'s name and code; a {@code null}
+     * ancestor is not on the row.
      */
     private static void addPath(Map<String, Map<String, Map<String, Set<String>>>> aByLevel,
-            String aLevel, @Nullable String aName, String aCode, @Nullable String aHlt,
+            String aLevel, String aName, String aCode, @Nullable String aHlt,
             @Nullable String aHltCode, @Nullable String aHlgt, @Nullable String aHlgtCode,
             String aSoc, String aSocCode)
     {
-        if (aName == null)
-        {
-            return;
-        }
         if (aHlt != null)
         {
             add(aByLevel, aLevel, aName, HLT, aHlt);
@@ -361,12 +398,8 @@ public final class MedDraConverter implements DictionaryConverter
 
 
     private static void add(Map<String, Map<String, Map<String, Set<String>>>> aByLevel,
-            String aLevel, @Nullable String aKey, String aParentLevel, String aTerm)
+            String aLevel, String aKey, String aParentLevel, String aTerm)
     {
-        if (aKey == null)
-        {
-            return;
-        }
         aByLevel.computeIfAbsent(aLevel, _ -> new LinkedHashMap<>())
                 .computeIfAbsent(aKey, _ -> new LinkedHashMap<>())
                 .computeIfAbsent(aParentLevel, _ -> new LinkedHashSet<>()).add(aTerm);
@@ -377,14 +410,21 @@ public final class MedDraConverter implements DictionaryConverter
      * Reads one level file into a code&rarr;name map, registering every name in that level's own
      * preferred-form table.
      *
+     * @param aPtByCode
+     *            {@code pt.asc}'s code map when reading {@code llt.asc}: each line's PT code (field
+     *            2) must be one of its codes (P9); {@code null} for the other level files
      * @throws IOException
-     *             when two names in this file fold to the same term but disagree on case
+     *             when a line fails a check, or two names in this file fold to the same term but
+     *             disagree on case
      */
-    private static Map<String, String> readTerms(Path aRawDir, String aFileName) throws IOException
+    private static Map<String, String> readTerms(Path aRawDir, String aLevel,
+            @Nullable Map<String, String> aPtByCode)
+        throws IOException
     {
+        String fileName = levelFile(aLevel);
         Map<String, String> preferred = new LinkedHashMap<>();
         Map<String, String> byCode = new LinkedHashMap<>();
-        try (BufferedReader in = reader(requiredFile(aRawDir, aFileName)))
+        try (BufferedReader in = reader(requiredFile(aRawDir, fileName)))
         {
             long n = 0;
             for (String line = in.readLine(); line != null; line = in.readLine())
@@ -397,26 +437,53 @@ public final class MedDraConverter implements DictionaryConverter
                 }
                 if (fields.length < 2)
                 {
-                    throw RawDictionaryFiles.malformed(aFileName, n, line,
+                    throw RawDictionaryFiles.malformed(fileName, n, line,
                             "fewer than 2 $-separated fields (code, name)");
                 }
                 String code = fields[0].trim();
                 String name = fields[1].trim();
                 if (!CODE_SHAPE.matcher(code).matches())
                 {
-                    throw RawDictionaryFiles.malformed(aFileName, n, line,
+                    throw RawDictionaryFiles.malformed(fileName, n, line,
                             "field 0 is not an 8-digit MedDRA code");
                 }
                 if (name.isEmpty())
                 {
-                    throw RawDictionaryFiles.malformed(aFileName, n, line,
+                    throw RawDictionaryFiles.malformed(fileName, n, line,
                             "field 1 (the name) is blank");
                 }
-                register(preferred, name, aFileName);
+                if (aPtByCode != null)
+                {
+                    checkPtLink(fields, aPtByCode, n, line);
+                }
+                register(preferred, name, fileName);
                 byCode.putIfAbsent(code, name);
             }
         }
         return byCode;
+    }
+
+
+    /**
+     * P9: an {@code llt.asc} line names its PT in field 2, and that PT is a code of {@code pt.asc};
+     * otherwise the conversion aborts naming the line (a missing link would leave the check nothing
+     * to check).
+     */
+    private static void checkPtLink(String[] aFields, Map<String, String> aPtByCode, long aLine,
+            String aText)
+        throws IOException
+    {
+        String ptCode = aFields.length > LLT_PT_CODE_AT ? aFields[LLT_PT_CODE_AT].trim() : "";
+        if (ptCode.isEmpty())
+        {
+            throw RawDictionaryFiles.malformed(levelFile(LLT), aLine, aText,
+                    "field " + LLT_PT_CODE_AT + " (the PT code) is blank");
+        }
+        if (!aPtByCode.containsKey(ptCode))
+        {
+            throw RawDictionaryFiles.malformed(levelFile(LLT), aLine, aText,
+                    absent(LLT_PT_CODE_AT, PT, ptCode));
+        }
     }
 
 

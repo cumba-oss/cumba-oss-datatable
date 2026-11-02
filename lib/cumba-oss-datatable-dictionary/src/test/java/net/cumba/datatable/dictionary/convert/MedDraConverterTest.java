@@ -16,6 +16,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.List;
 import net.cumba.datatable.dictionary.house.HouseDictionaryReader;
 import net.cumba.datatable.dictionary.house.HouseFormatValidator;
@@ -432,6 +433,101 @@ class MedDraConverterTest
                 "10019211$10019231$10019233$1002920X$Headache$HEADACHES NEC"
                         + "$HEADACHES$NERVOUS SYSTEM DISORDERS$Nerv$$10029205$Y$",
                 "field 3 is not an 8-digit MedDRA code");
+    }
+
+    // ------------------------------------------------------------------
+    // P9 (owner ruling 2026-11-02): cross-file integrity — every code a primary mdhier.asc row
+    // and every LLT names exists in its level file
+    // ------------------------------------------------------------------
+
+
+    @Test
+    void aPrimaryHierarchyRowWithAPtCodeAbsentFromPtAscIsRefused() throws IOException
+    {
+        assertAppendRefused("mdhier.asc",
+                "10099999$10019231$10019233$10029205$Orphan$HEADACHES NEC"
+                        + "$HEADACHES$NERVOUS SYSTEM DISORDERS$Nerv$$10029205$Y$",
+                "field 0 (the PT code) 10099999 is not in pt.asc");
+    }
+
+
+    @Test
+    void aPrimaryHierarchyRowWithAnHltCodeAbsentFromHltAscIsRefused() throws IOException
+    {
+        assertAppendRefused("mdhier.asc",
+                "10019211$10099999$10019233$10029205$Headache$Orphan"
+                        + "$HEADACHES$NERVOUS SYSTEM DISORDERS$Nerv$$10029205$Y$",
+                "field 1 (the HLT code) 10099999 is not in hlt.asc");
+    }
+
+
+    @Test
+    void aPrimaryHierarchyRowWithAnHlgtCodeAbsentFromHlgtAscIsRefused() throws IOException
+    {
+        assertAppendRefused("mdhier.asc",
+                "10019211$10019231$10099999$10029205$Headache$HEADACHES NEC"
+                        + "$Orphan$NERVOUS SYSTEM DISORDERS$Nerv$$10029205$Y$",
+                "field 2 (the HLGT code) 10099999 is not in hlgt.asc");
+    }
+
+
+    @Test
+    void aPrimaryHierarchyRowWithASocCodeAbsentFromSocAscIsRefused() throws IOException
+    {
+        assertAppendRefused("mdhier.asc",
+                "10019211$10019231$10019233$10099999$Headache$HEADACHES NEC"
+                        + "$HEADACHES$Orphan$Orph$$10099999$Y$",
+                "field 3 (the SOC code) 10099999 is not in soc.asc");
+    }
+
+
+    /** The first miss in field order is the one named: PT before HLT, HLGT and SOC. */
+    @Test
+    void aRowMissingSeveralCodesNamesTheFirstInFieldOrder() throws IOException
+    {
+        assertAppendRefused("mdhier.asc",
+                "10019211$10099997$10099998$10099999$Headache$Orphan$Orphan$Orphan"
+                        + "$Orph$$10099999$Y$",
+                "field 1 (the HLT code) 10099997 is not in hlt.asc");
+    }
+
+
+    @Test
+    void anLltWhosePtCodeIsAbsentFromPtAscIsRefused() throws IOException
+    {
+        assertAppendRefused("llt.asc", "10099996$Orphan LLT$10099999$",
+                "field 2 (the PT code) 10099999 is not in pt.asc");
+    }
+
+
+    /** An LLT without its PT link would leave the LLT &rarr; PT check nothing to check. */
+    @Test
+    void anLltWithoutAPtCodeIsRefused() throws IOException
+    {
+        assertAppendRefused("llt.asc", "10099996$Orphan LLT$", "field 2 (the PT code) is blank");
+        assertAppendRefused("llt.asc", "10099996$Orphan LLT$ $$", "field 2 (the PT code) is blank");
+    }
+
+
+    /**
+     * A non-primary row is checked for shape only, not against the level files: the obligation for
+     * secondary paths is not confirmed against the MedAscii format description (licensed, not in
+     * this repository), and the converter publishes nothing from a non-primary row.
+     */
+    @Test
+    void aNonPrimaryRowIsNotCheckedAgainstTheLevelFiles() throws IOException
+    {
+        writeDistribution();
+        Files.writeString(raw.resolve("mdhier.asc"),
+                "10019211$10099997$10099998$10099999$Headache$Orphan$Orphan$Orphan"
+                        + "$Orph$$10029205$N$\n",
+                StandardCharsets.UTF_8, StandardOpenOption.APPEND);
+
+        JsonNode hierarchy = converter.convert(raw).path("hierarchy");
+
+        assertEquals(List.of("Nervous system disorders"), ancestors(hierarchy, "Headaches NEC"),
+                hierarchy.toString());
+        assertFalse(hierarchy.toString().contains("Orphan"), hierarchy.toString());
     }
 
 
