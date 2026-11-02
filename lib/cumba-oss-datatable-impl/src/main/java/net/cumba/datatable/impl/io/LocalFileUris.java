@@ -11,8 +11,9 @@ import net.cumba.datatable.help.URIHelper;
 
 /**
  * The local {@link File} of a {@code file:} URI, by the dispatch rule of
- * {@link URIHelper#openStream(URI)} (PLAN-file-uri-unc-access FU5): a {@code file:} URI with a host
- * that {@code Path.of} accepts ({@code file://HOST/share/x}, a Windows UNC path, incl.
+ * {@link URIHelper#openStream(URI)} (PLAN-file-uri-unc-access FU5), whose one copy is
+ * {@link URIHelper#hostFilePath(URI, Function)}: a {@code file:} URI with a host that
+ * {@code Path.of} accepts ({@code file://HOST/share/x}, a Windows UNC path, incl.
  * {@code localhost}) is mapped through that path, its fragment dropped first; every other URI is
  * {@link File#File(URI)}, exactly as before — including a host {@code Path.of} refuses (every host
  * off Windows), which keeps that constructor's refusal.
@@ -55,24 +56,11 @@ public final class LocalFileUris
      * @throws IllegalArgumentException
      *             where {@link File#File(URI)} refuses the URI and the host route does not apply.
      */
-    @SuppressWarnings("PMD.EmptyCatchBlock")
     public static File asFile(URI aFileUri, Function<URI, Path> aHostResolver)
     {
-        String authority = aFileUri.getAuthority();
-        if ("file".equalsIgnoreCase(aFileUri.getScheme()) && authority != null
-                && !authority.isEmpty())
-        {
-            URI bare = aFileUri.getFragment() == null ? aFileUri
-                    : URIHelper.replaceFragment(aFileUri, null);
-            try
-            {
-                return aHostResolver.apply(bare).toFile();
-            }
-            catch (IllegalArgumentException _)
-            {
-                // A host the resolver refuses (Path.of off Windows): today's route below.
-            }
-        }
-        return new File(aFileUri);
+        // the host route is URIHelper's one copy of the rule (PLAN-file-uri-host-path-helper); a
+        // host the resolver refuses (Path.of off Windows) takes today's route below
+        Path host = URIHelper.hostFilePath(aFileUri, aHostResolver);
+        return host != null ? host.toFile() : new File(aFileUri);
     }
 }

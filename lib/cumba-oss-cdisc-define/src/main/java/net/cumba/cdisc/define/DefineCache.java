@@ -232,26 +232,12 @@ public class DefineCache
 
     /**
      * The path of a {@code file:} URI with a host, or {@code null} when the URI is not one or the
-     * resolver refuses its host ({@code Path.of} throws {@link IllegalArgumentException} —
-     * {@code InvalidPathException} is one — for every host off Windows): the dispatch rule of
-     * {@code URIHelper.openStream} (FU1). The fragment is dropped first.
+     * resolver refuses its host: {@link URIHelper#hostFilePath(URI, Function)}, the one copy of the
+     * dispatch rule of {@code URIHelper.openStream} (FU1, PLAN-file-uri-host-path-helper).
      */
     private @Nullable Path hostPath(URI aUri)
     {
-        String authority = aUri.getAuthority();
-        if (!"file".equalsIgnoreCase(aUri.getScheme()) || authority == null || authority.isEmpty())
-        {
-            return null;
-        }
-        URI bare = aUri.getFragment() == null ? aUri : URIHelper.replaceFragment(aUri, null);
-        try
-        {
-            return hostResolver.apply(bare);
-        }
-        catch (IllegalArgumentException ex)
-        {
-            return null;
-        }
+        return URIHelper.hostFilePath(aUri, hostResolver);
     }
 
 

@@ -140,26 +140,12 @@ class LocalCacheSupport
 
     /**
      * The path of a {@code file:} URI with a host, or {@code null} when it has none or the resolver
-     * refuses the host ({@code Path.of} throws {@link IllegalArgumentException} —
-     * {@code InvalidPathException} is one — for every host off Windows). The fragment is dropped
-     * first: {@code Path.of} refuses one, and member URIs carry {@code #member}.
+     * refuses the host: {@link URIHelper#hostFilePath(URI, Function)}, the one copy of the rule
+     * (PLAN-file-uri-host-path-helper). Every caller has checked the {@code file:} scheme already.
      */
     private @Nullable Path hostPath(URI aUri)
     {
-        String authority = aUri.getAuthority();
-        if (authority == null || authority.isEmpty())
-        {
-            return null;
-        }
-        URI bare = aUri.getFragment() == null ? aUri : URIHelper.replaceFragment(aUri, null);
-        try
-        {
-            return hostResolver.apply(bare);
-        }
-        catch (IllegalArgumentException ex)
-        {
-            return null;
-        }
+        return URIHelper.hostFilePath(aUri, hostResolver);
     }
 
 
