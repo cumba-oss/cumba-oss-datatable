@@ -528,7 +528,7 @@ class ValueMapDictionaryTest
     {
         ValueMapDictionary d = ValueMapDictionary
                 .parse(MAPPER.readTree("{\"type\":\"x\",\"pairs\":{\"reg\":{\"C1\":\"k\"}}}"));
-        assertFalse(d.codeDecodePair("reg", "C1", "K", false));
+        assertFalse(d.codeDecodePair("reg", "C1", "\u212A", false));
         assertTrue(d.codeDecodePair("reg", "C1", "K", false));
     }
 
@@ -574,11 +574,11 @@ class ValueMapDictionaryTest
                         ValueMapDictionary.foldEquals(a, b), (int) x + " / " + (int) y);
             }
         }
-        assertEquals(ValueMapDictionary.fold("µ").equals(ValueMapDictionary.fold("Μ")),
-                ValueMapDictionary.foldEquals("µ", "Μ"));
-        assertTrue(ValueMapDictionary.foldEquals("µ", "Μ"), "µ upper-folds to Μ");
+        assertEquals(ValueMapDictionary.fold("µ").equals(ValueMapDictionary.fold("\u039C")),
+                ValueMapDictionary.foldEquals("µ", "\u039C"));
+        assertTrue(ValueMapDictionary.foldEquals("µ", "\u039C"), "µ upper-folds to \u039C");
         assertTrue(ValueMapDictionary.foldEquals("ß", "SS"));
-        assertFalse(ValueMapDictionary.foldEquals("K", "k"));
+        assertFalse(ValueMapDictionary.foldEquals("\u212A", "k"));
         assertTrue(ValueMapDictionary.foldEquals("Headache", "HEADACHE"));
         assertFalse(ValueMapDictionary.foldEquals("Headache", "Nausea"));
     }
