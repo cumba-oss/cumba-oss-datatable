@@ -64,8 +64,7 @@ public class BdatVarParser
         length = aVar.getLength();
         offset = aVar.getOffset().intValue();
         charset = aCharset;
-        asciiCompatible = type == VariableType.CHARACTER
-                && SasTextDecoding.isAsciiCompatible(aCharset);
+        asciiCompatible = SasTextDecoding.isAsciiCompatible(aCharset);
         byteOrder = aByteOrder;
     }
 

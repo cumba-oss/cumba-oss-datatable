@@ -257,6 +257,110 @@ class BdatUndecodableTextTest
                 "no encoding was declared: " + e.getMessage());
     }
 
+
+    /**
+     * The origin of the charset sits in parentheses after its name, and the remedy closes the
+     * message; both mention the declared encoding or the "Charset" option, so each is asserted in
+     * its own position (XU-P4).
+     */
+    @Test
+    void theMessageNamesWhereTheCharsetCameFromAndTheRemedyThatFits() throws IOException
+    {
+        URI uri = write(patch(fixture(), "CELL-MARK", 4, 0x92));
+        for (String[] path : PATHS)
+        {
+            String declared = String.valueOf(
+                    assertThrows(IOException.class, () -> load(uri, Map.of(), path[0], path[1]))
+                            .getMessage());
+            assertNames(declared, "charset UTF-8 (the file's declared encoding): bytes 92");
+            assertTrue(declared.endsWith(BdatTableProvider.REMEDY_DECLARED), declared);
+
+            String chosen = String.valueOf(assertThrows(IOException.class, () -> load(uri,
+                    Map.of(BdatTableProvider.PROP_CHARSET, "UTF-8"), path[0], path[1]))
+                            .getMessage());
+            assertNames(chosen, "charset UTF-8 (the \"Charset\" option): bytes 92");
+            assertTrue(chosen.endsWith(BdatTableProvider.REMEDY_OVERRIDE), chosen);
+        }
+    }
+
+
+    /** A column whose name does not decode is named by its 1-based number (D9). */
+    @Test
+    void anUndecodableColumnNameNamesTheColumnByItsNumber() throws IOException
+    {
+        URI uri = write(patch(fixture(), "TXT", 2, 0x92));
+
+        IOException e = assertThrows(IOException.class, () -> load(uri, Map.of(), null, null));
+        assertNames(e.getMessage(), "undecodable",
+                "the name of variable column 2 cannot be decoded", "UTF-8", "92");
+        IOException meta = assertThrows(IOException.class, () -> new BdatTableProvider()
+                .provideMetaData(uri, BdatProviderSupplier.FI_BDAT, Map.of()));
+        assertNames(meta.getMessage(), "the name of variable column 2 cannot be decoded");
+    }
+
+
+    /** The metadata-only read adopts the "Charset" option as a load does. */
+    @Test
+    void theMetadataReadDecodesWithTheCharsetOption() throws IOException
+    {
+        URI uri = write(patch(fixture(), "COLUMN-LBL", 6, 0x92));
+
+        DataTableMeta meta = new BdatTableProvider().provideMetaData(uri,
+                BdatProviderSupplier.FI_BDAT,
+                Map.of(BdatTableProvider.PROP_CHARSET, "windows-1252"));
+
+        assertEquals("COLUMN’LBL", meta.getColumn(meta.getColumnIndex("TXT")).getLabel());
+        assertEquals("CONFIGURED", meta.getMetaData("EncodingSource"));
+        assertEquals("windows-1252", meta.getMetaData("Encoding"));
+    }
+
+
+    @Test
+    void theCharsetIsTheOneOptionOfAFileAndOfALibraryMember() throws IOException
+    {
+        URI uri = write(fixture());
+        BdatTableProvider provider = new BdatTableProvider();
+        assertEquals(List.of(BdatTableProvider.PROP_CHARSET),
+                provider.getProviderProperties(uri, BdatProviderSupplier.FI_BDAT));
+        assertEquals(List.of(BdatTableProvider.PROP_CHARSET), provider
+                .getProviderProperties(new FolderMember(uri), BdatProviderSupplier.FI_BDAT));
+    }
+
+
+    @Test
+    void aMessageNamesTheFileByTheLastSegmentOfItsUri()
+    {
+        assertEquals("dm.sas7bdat",
+                BdatTableProvider.sourceLabel(URI.create("file:///study/sdtm/dm.sas7bdat")));
+        assertEquals("dm.sas7bdat",
+                BdatTableProvider.sourceLabel(URI.create("http://h/dm.sas7bdat")));
+        // an opaque URI has no path: the URI itself
+        assertEquals("urn:study:dm", BdatTableProvider.sourceLabel(URI.create("urn:study:dm")));
+    }
+
+
+    /** {@code -Dbdat.parallel=false} (any case) selects the serial loop; anything else does not. */
+    @Test
+    void theParallelLoaderIsOnUnlessTheSwitchSaysFalse()
+    {
+        String old = System.getProperty("bdat.parallel");
+        try
+        {
+            System.clearProperty("bdat.parallel");
+            assertTrue(BdatTableProvider.isParallelEnabled());
+            System.setProperty("bdat.parallel", "FALSE");
+            assertFalse(BdatTableProvider.isParallelEnabled());
+            System.setProperty("bdat.parallel", "false");
+            assertFalse(BdatTableProvider.isParallelEnabled());
+            System.setProperty("bdat.parallel", "true");
+            assertTrue(BdatTableProvider.isParallelEnabled());
+        }
+        finally
+        {
+            setOrClear("bdat.parallel", old);
+        }
+    }
+
     /** A member of a folder library: the provider loads it through its URI. */
     private record FolderMember(URI uri) implements ILibraryMember
     {

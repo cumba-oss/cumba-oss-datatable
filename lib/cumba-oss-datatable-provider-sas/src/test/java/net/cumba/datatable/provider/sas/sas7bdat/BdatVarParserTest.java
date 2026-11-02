@@ -403,4 +403,21 @@ class BdatVarParserTest
                 }));
         assertEquals("92", e.getHexBytes());
     }
+
+
+    /**
+     * An auto-detecting charset decides from the bytes, so an all-ASCII value can be ISO-2022-JP
+     * text ({@code ESC $ B ... ESC ( B}): it must reach the charset, not the ASCII fast path, which
+     * would hand back the escape sequence as text.
+     */
+    @Test
+    void anAllAsciiValueReachesAnAutoDetectingCharset()
+    {
+        BdatVarParser parser = new BdatVarParser(testVar(VariableType.CHARACTER, 8, 0L),
+                java.nio.charset.Charset.forName("x-JISAutoDetect"), ByteOrder.LITTLE_ENDIAN);
+        assertEquals("\u4E9C", parser.parseString(new byte[]
+        {
+                0x1B, '$', 'B', '0', '!', 0x1B, '(', 'B'
+        }));
+    }
 }

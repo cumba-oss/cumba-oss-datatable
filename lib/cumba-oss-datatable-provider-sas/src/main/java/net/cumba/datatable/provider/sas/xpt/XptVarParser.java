@@ -45,8 +45,7 @@ public class XptVarParser
         offset = aOffset;
         length = variable.getLength();
         charset = aCharset;
-        asciiCompatible = type == VariableType.CHARACTER
-                && SasTextDecoding.isAsciiCompatible(aCharset);
+        asciiCompatible = SasTextDecoding.isAsciiCompatible(aCharset);
     }
 
 

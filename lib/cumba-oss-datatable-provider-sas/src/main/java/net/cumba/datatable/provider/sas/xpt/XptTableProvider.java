@@ -447,11 +447,6 @@ public class XptTableProvider extends AbstractDataTableProvider
         dtms.setTable(aUri, aDataSet.getName());
         dtms.setFileFormat("XPORT", "5");
         dtms.setDatasetSize(aUri);
-        String dsLabel = aDataSet.getLabel();
-        if (dsLabel != null && !CDT.isBlankOrNull(dsLabel))
-        {
-            dtms.getTableMeta().label(dsLabel);
-        }
 
         List<VariableXpt> vars = aDataSet.getVariables();
         for (int i = 0; i < vars.size(); i++)
@@ -548,11 +543,6 @@ public class XptTableProvider extends AbstractDataTableProvider
         // aFile is what was actually parsed: for a non-file URI provide(URI, FileInfo) downloads
         // to a temp file first, so this reports a real size where stat'ing the URI reports none.
         dtms.setDatasetSize(aFile, aUri);
-        String dsLabel = aDataSet.getLabel();
-        if (dsLabel != null && !CDT.isBlankOrNull(dsLabel))
-        {
-            dtms.getTableMeta().label(dsLabel);
-        }
         List<VariableXpt> vars = aDataSet.getVariables();
 
         for (int i = 0; i < vars.size(); i++)
@@ -726,6 +716,8 @@ public class XptTableProvider extends AbstractDataTableProvider
         {
             b.addMetaData(META_KEY_MODIFIED, META_TIMESTAMP.format(aDataSet.getModified()));
         }
+        // The one place the data set label is set, for the load and the metadata read alike; a
+        // blank one leaves a define pre-fill in place.
         String dsLabel = aDataSet.getLabel();
         if (dsLabel != null && !CDT.isBlankOrNull(dsLabel))
         {
