@@ -296,18 +296,60 @@ class SnomedConverterTest
     }
 
 
-    /** A row that stops before the term column is skipped, never read past its end. */
+    /**
+     * A row that stops before the term column is refused (WD6 (a)), never read past its end — it
+     * used to be skipped silently.
+     */
     @Test
-    void aRowEndingBeforeTheTermColumnIsSkipped() throws IOException
+    void aRowEndingBeforeTheTermColumnIsRefused() throws IOException
     {
         String synonym = "900000000000013009";
         write(raw, FILE_NAME, String.join("\t", "1", "20240901", "1", "m", "100", "en", synonym),
                 row("2", "1", "200", synonym, "Nausea"));
 
-        ObjectNode doc = converter.convert(raw);
+        IOException e = assertThrows(IOException.class, () -> converter.convert(raw));
+        assertTrue(
+                e.getMessage().startsWith(FILE_NAME + " line 2: fewer than 8 tab-separated cells"),
+                e.getMessage());
+    }
 
-        assertEquals("{\"200\":\"Nausea\"}", doc.path("pairs").path("snomed").toString());
-        assertEquals("{\"200\":\"200\"}", doc.path("levels").path("SNOMEDCD").toString());
+
+    @Test
+    void anEmptyDescriptionFileIsRefused() throws IOException
+    {
+        Files.writeString(raw.resolve(FILE_NAME), "", StandardCharsets.UTF_8);
+
+        IOException e = assertThrows(IOException.class, () -> converter.convert(raw));
+        assertTrue(e.getMessage().contains(FILE_NAME) && e.getMessage().contains("header"),
+                e.getMessage());
+    }
+
+
+    @Test
+    void anActiveRowWithABlankTermIsRefused() throws IOException
+    {
+        String synonym = "900000000000013009";
+        write(raw, FILE_NAME, row("1", "1", "100", synonym, "Headache"),
+                row("2", "1", "200", synonym, " "));
+
+        IOException e = assertThrows(IOException.class, () -> converter.convert(raw));
+        assertTrue(
+                e.getMessage()
+                        .startsWith(FILE_NAME
+                                + " line 3: an active description with a blank conceptId or term"),
+                e.getMessage());
+    }
+
+
+    @Test
+    void anInactiveRowWithABlankTermStaysSkipped() throws IOException
+    {
+        String synonym = "900000000000013009";
+        write(raw, FILE_NAME, row("1", "1", "100", synonym, "Headache"),
+                row("2", "0", "200", synonym, " "));
+
+        assertEquals("{\"100\":\"Headache\"}",
+                converter.convert(raw).path("pairs").path("snomed").toString());
     }
 
 

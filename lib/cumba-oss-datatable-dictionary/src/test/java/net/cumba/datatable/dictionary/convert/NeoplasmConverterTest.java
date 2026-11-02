@@ -166,11 +166,11 @@ class NeoplasmConverterTest
 
 
     /**
-     * A neoplasm-codelist row that stops before the submission value column is skipped, never read
-     * past its end.
+     * A neoplasm-codelist row that stops before the submission value column is refused (WD6 (a)),
+     * never read past its end — it used to be skipped silently.
      */
     @Test
-    void aRowEndingBeforeTheSubmissionValueIsSkipped() throws IOException
+    void aRowEndingBeforeTheSubmissionValueIsRefused() throws IOException
     {
         Files.writeString(raw.resolve("SEND Terminology.txt"),
                 "Code\tCodelist Code\tCodelist Extensible (Yes/No)\tCodelist Name\t"
@@ -178,8 +178,45 @@ class NeoplasmConverterTest
                         + "C3768\tC88025\tYes\tNeoplasm Type\tADENOMA, MALIGNANT\n",
                 StandardCharsets.UTF_8);
 
-        assertEquals("{\"ADENOMA, MALIGNANT\":\"MALIGNANT\"}",
-                converter.convert(raw).path("attributes").path("neoplasm").toString());
+        IOException e = assertThrows(IOException.class, () -> converter.convert(raw));
+        assertTrue(
+                e.getMessage().startsWith(
+                        "SEND Terminology.txt line 2: fewer than 5 tab-separated cells"),
+                e.getMessage());
+    }
+
+
+    @Test
+    void aHeaderWithoutTheSubmissionValueColumnIsRefused() throws IOException
+    {
+        Files.writeString(raw.resolve("SEND Terminology.txt"),
+                "Code\tCodelist Code\tCodelist Name\tValue\n"
+                        + "C3768\tC88025\tNeoplasm Type\tADENOMA, MALIGNANT\n",
+                StandardCharsets.UTF_8);
+
+        IOException e = assertThrows(IOException.class, () -> converter.convert(raw));
+        assertTrue(e.getMessage().contains("'CDISC Submission Value'"), e.getMessage());
+        Files.writeString(raw.resolve("SEND Terminology.txt"), "", StandardCharsets.UTF_8);
+        e = assertThrows(IOException.class, () -> converter.convert(raw));
+        assertTrue(e.getMessage().contains("is empty"), e.getMessage());
+    }
+
+
+    /** The columns are found by name: a reordered terminology converts identically. */
+    @Test
+    void reorderedColumnsAreFoundByName() throws IOException
+    {
+        writeDistribution();
+        ObjectNode expected = converter.convert(raw);
+        Files.writeString(raw.resolve("SEND Terminology.txt"),
+                String.join("\n", " cdisc submission value \tCode\tCODELIST CODE",
+                        "Neoplasm Type\tC88025\t", "ADENOMA, BENIGN\tC2853\tC88025",
+                        "ADENOMA, MALIGNANT\tC3768\tC88025",
+                        "LYMPHOMA MALIGNANT, MALIGNANT\tC3208\tC88025", "NORMAL\tC9999\tC88025",
+                        "DERMATITIS\tC0001\tC66768", "") + "\n",
+                StandardCharsets.UTF_8);
+
+        assertEquals(expected, converter.convert(raw));
     }
 
 

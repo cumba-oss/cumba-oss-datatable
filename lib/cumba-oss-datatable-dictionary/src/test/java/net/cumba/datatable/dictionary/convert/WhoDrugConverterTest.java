@@ -192,33 +192,177 @@ class WhoDrugConverterTest
         assertTrue(thrown.getMessage().contains("drug names"), thrown.getMessage());
     }
 
+    // ------------------------------------------------------------------
+    // Every line is checked (PLAN-whodrug-format-guard-and-c3 T1 / T2, WD2)
+    // ------------------------------------------------------------------
 
-    /** Likewise two drug codes within DD.txt — the DRUGCD level has its own preferred forms. */
-    @Test
-    void aWithinLevelCaseConflictAmongDrugCodesAbortsTheConversion() throws IOException
+
+    /** Writes DD.txt (the INA / version files of {@link #writeDistribution} stay). */
+    private void drugFile(String... aLines) throws IOException
     {
         writeDistribution();
-        Files.writeString(raw.resolve("DD.txt"), ddRow("00000a", "01", "001", "ASPIRIN") + "\n"
-                + ddRow("00000A", "01", "001", "IBUPROFEN") + "\n", StandardCharsets.UTF_8);
-
-        IOException thrown = assertThrows(IOException.class, () -> converter.convert(raw));
-
-        assertTrue(thrown.getMessage().contains("'00000a01001'"), thrown.getMessage());
-        assertTrue(thrown.getMessage().contains("drug codes"), thrown.getMessage());
+        Files.writeString(raw.resolve("DD.txt"), String.join("\n", aLines) + "\n",
+                StandardCharsets.UTF_8);
     }
 
 
-    /** Likewise two ATC codes within INA.txt. */
-    @Test
-    void aWithinLevelCaseConflictAmongAtcCodesAbortsTheConversion() throws IOException
+    private void atcFile(String... aLines) throws IOException
     {
         writeDistribution();
-        Files.writeString(raw.resolve("INA.txt"), inaRow("n02", "1", "Analgesics") + "\n"
-                + inaRow("N02", "1", "Other analgesics") + "\n", StandardCharsets.UTF_8);
+        Files.writeString(raw.resolve("INA.txt"), String.join("\n", aLines) + "\n",
+                StandardCharsets.UTF_8);
+    }
 
+
+    /** A refusal: an IOException naming the file, the line and the check. */
+    private void assertRefused(String aFile, int aLine, String aCheck)
+    {
         IOException thrown = assertThrows(IOException.class, () -> converter.convert(raw));
+        String m = thrown.getMessage();
+        assertTrue(m.startsWith(aFile + " line " + aLine + ": "), m);
+        assertTrue(m.contains(aCheck), m);
+        assertTrue(m.endsWith("not a WHODrug B3 fixed-width line; C3 and .csv distributions are"
+                + " not supported yet"), m);
+    }
 
-        assertTrue(thrown.getMessage().contains("ATC codes"), thrown.getMessage());
+
+    @Test
+    void aDrugLineTooShortForTheNameIsRefused() throws IOException
+    {
+        drugFile(ddRow("000001", "01", "001", "ASPIRIN"), "00000201001");
+        assertRefused("DD.txt", 2, "shorter than 31 characters");
+    }
+
+
+    /** P4: the drug-code case conflict this input used to provoke is refused by the shape now. */
+    @Test
+    void aNonNumericDrugRecordNumberIsRefused() throws IOException
+    {
+        drugFile(ddRow("00000a", "01", "001", "ASPIRIN"),
+                ddRow("00000A", "01", "001", "IBUPROFEN"));
+        assertRefused("DD.txt", 1, "the drug record number [0:6] is not 6 digits");
+    }
+
+
+    @Test
+    void aNonNumericSequenceIsRefused() throws IOException
+    {
+        drugFile(ddRow("000001", "0A", "001", "ASPIRIN"));
+        assertRefused("DD.txt", 1, "sequence 1 [6:8] is not 2 digits");
+        drugFile(ddRow("000001", "01", "00X", "ASPIRIN"));
+        assertRefused("DD.txt", 1, "sequence 2 [8:11] is not 3 digits");
+    }
+
+
+    @Test
+    void aBlankDrugNameIsRefused() throws IOException
+    {
+        drugFile(ddRow("000001", "01", "001", "ASPIRIN"), ddRow("000002", "01", "001", "   "));
+        assertRefused("DD.txt", 2, "the drug name [30:] is blank");
+    }
+
+
+    /** A delimited (C3 / CSV-shaped) line, longer than 30: refused by the sequence check. */
+    @Test
+    void aDelimitedLineInTheDrugFileIsRefused() throws IOException
+    {
+        drugFile("000001,01,001,ACETYLSALICYLIC ACID TABLETS");
+        assertRefused("DD.txt", 1, "sequence 1 [6:8] is not 2 digits");
+    }
+
+
+    /** P4: the ATC-code case conflict this input used to provoke is refused by the shape now. */
+    @Test
+    void aMalformedAtcCodeIsRefused() throws IOException
+    {
+        atcFile(inaRow("n02", "2", "Analgesics"), inaRow("N02", "2", "Other analgesics"));
+        assertRefused("INA.txt", 1, "[0:7] is not an ATC code");
+    }
+
+
+    /** P1: level 1 is one letter. */
+    @Test
+    void aLevelOneAtcCodeIsAccepted() throws IOException
+    {
+        atcFile(inaRow("N", "1", "Nervous system"), inaRow("N02", "2", "Analgesics"));
+        JsonNode doc = converter.convert(raw);
+        assertEquals("N", doc.at("/levels/ATCCD/N").asText());
+        assertEquals("Nervous system", doc.at("/decodes/ATCCD/N").asText());
+    }
+
+
+    @Test
+    void anAtcLevelDisagreeingWithTheCodeLengthIsRefused() throws IOException
+    {
+        atcFile(inaRow("N02BA", "4", "Salicylic acid"), inaRow("N02", "1", "Analgesics"));
+        assertRefused("INA.txt", 2,
+                "the level digit [7] '1' disagrees with the 3-character code N02");
+    }
+
+
+    /** P3: a blank text no longer publishes a code without its text. */
+    @Test
+    void anAtcLineWithoutTextIsRefused() throws IOException
+    {
+        atcFile(inaRow("N02", "2", "Analgesics"), inaRow("M01A", "3", "   "));
+        assertRefused("INA.txt", 2, "the ATC text [8:] is blank");
+        atcFile(inaRow("N02", "2", "Analgesics"), pad("M01A") + "3");
+        assertRefused("INA.txt", 2, "shorter than 9 characters");
+    }
+
+
+    /** P2: blank lines are no rows — the conversion equals the blank-free one. */
+    @Test
+    void blankLinesAreNoRows() throws IOException
+    {
+        writeDistribution();
+        ObjectNode plain = converter.convert(raw);
+        Files.writeString(raw.resolve("DD.txt"),
+                "\n" + Files.readString(raw.resolve("DD.txt")) + "   \n\n", StandardCharsets.UTF_8);
+        Files.writeString(raw.resolve("INA.txt"),
+                " \n" + Files.readString(raw.resolve("INA.txt")) + "\t\n", StandardCharsets.UTF_8);
+        assertEquals(plain, converter.convert(raw));
+    }
+
+
+    /** P5: a .csv package (March 2026 on) is refused by BOTH entry points, naming the change. */
+    @Test
+    void aCsvPackageIsRefusedNamingTheCsvChange() throws IOException
+    {
+        Files.writeString(raw.resolve("DD.csv"), "DrugRecordNumber;Seq1;Seq2\n",
+                StandardCharsets.UTF_8);
+        Files.writeString(raw.resolve("INA.csv"), "ATC;Level;Text\n", StandardCharsets.UTF_8);
+        for (IOException e : List.of(
+                assertThrows(IOException.class, () -> converter.versionOf(raw)),
+                assertThrows(IOException.class, () -> converter.convert(raw))))
+        {
+            assertTrue(e.getMessage().contains(".csv"), e.getMessage());
+            assertTrue(e.getMessage().contains("March 2026"), e.getMessage());
+            assertFalse(e instanceof NoSuchFileException, "the reason is the format, not a file");
+        }
+    }
+
+
+    /** P6: a version line that is no B3 release tail is refused, never decoded. */
+    @Test
+    void aVersionTailThatIsNoMonthIsRefused() throws IOException
+    {
+        writeDistribution();
+        Files.writeString(raw.resolve("version.txt"), "WHODrug GLOBALC3XYZ12\n",
+                StandardCharsets.UTF_8);
+        IOException e = assertThrows(IOException.class, () -> converter.versionOf(raw));
+        assertTrue(e.getMessage().contains("version.txt"), e.getMessage());
+        assertTrue(e.getMessage().contains("not supported"), e.getMessage());
+        assertFalse(e.getMessage().contains("March 2026"), e.getMessage());
+    }
+
+
+    @Test
+    void versionOfRefusesADirectoryWithoutTheDrugFile()
+    {
+        NoSuchFileException e = assertThrows(NoSuchFileException.class,
+                () -> converter.versionOf(raw));
+        assertTrue(e.getMessage().contains("DD.txt"), e.getMessage());
     }
 
     // ------------------------------------------------------------------
@@ -265,6 +409,9 @@ class WhoDrugConverterTest
     @Test
     void aFiveCharacterVersionLineIsDecoded() throws IOException
     {
+        // P6: versionOf needs a B3 package, so the fixture carries a minimal DD.txt
+        Files.writeString(raw.resolve("DD.txt"), ddRow("000001", "01", "001", "ASPIRIN") + "\n",
+                StandardCharsets.UTF_8);
         Files.writeString(raw.resolve("version.txt"), "Mar21\n", StandardCharsets.UTF_8);
 
         assertEquals("MAR_2021", converter.versionOf(raw));
@@ -281,6 +428,9 @@ class WhoDrugConverterTest
     @Test
     void reportsNoVersionWhenTheVersionFileIsAbsent() throws IOException
     {
+        // P6: versionOf needs a B3 package, so the fixture carries a minimal DD.txt
+        Files.writeString(raw.resolve("DD.txt"), ddRow("000001", "01", "001", "ASPIRIN") + "\n",
+                StandardCharsets.UTF_8);
         assertEquals("", converter.versionOf(raw));
     }
 
@@ -424,7 +574,7 @@ class WhoDrugConverterTest
                         ddRow("000003", "02", "001", "ORPHAN TRADE NAME"), "") + "\n",
                 StandardCharsets.UTF_8);
         Files.writeString(raw.resolve("INA.txt"),
-                String.join("\n", inaRow("N02", "1", "Analgesics"),
+                String.join("\n", inaRow("N02", "2", "Analgesics"),
                         inaRow("N02BA", "4", "Salicylic acid and derivatives"),
                         inaRow("N02BA01", "5", "Acetylsalicylic acid"),
                         inaRow("M01A", "3", "Antiinflammatory and antirheumatic products"), "")

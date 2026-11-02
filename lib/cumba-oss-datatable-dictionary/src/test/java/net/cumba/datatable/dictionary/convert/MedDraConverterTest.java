@@ -356,19 +356,77 @@ class MedDraConverterTest
     }
 
 
-    /** A hierarchy row too short to carry the primary flag is skipped, never read past its end. */
+    /**
+     * A hierarchy row too short to carry the primary flag is refused (WD6 (a)), never read past its
+     * end — it used to be skipped silently.
+     */
     @Test
-    void aHierarchyRowWithoutThePrimaryFlagIsSkipped() throws IOException
+    void aHierarchyRowWithoutThePrimaryFlagIsRefused() throws IOException
+    {
+        appendRefused("mdhier.asc",
+                "10019211$10019231$10019233$10029205$Headache$HEADACHES NEC"
+                        + "$HEADACHES$NERVOUS SYSTEM DISORDERS$Nerv$$10029205",
+                "fewer than 12 $-separated fields");
+    }
+
+
+    /** Appends a line to a fixture file and asserts the conversion refuses it, naming the line. */
+    private void appendRefused(String aFile, String aLine, String aCheck) throws IOException
     {
         writeDistribution();
-        ObjectNode expected = converter.convert(raw);
-        String mdhier = Files.readString(raw.resolve("mdhier.asc"), StandardCharsets.UTF_8);
-        Files.writeString(raw.resolve("mdhier.asc"),
-                mdhier + "10019211$10019231$10019233$10029205$Headache$HEADACHES NEC$HEADACHES"
-                        + "$NERVOUS SYSTEM DISORDERS$Nerv$$10029205\n",
-                StandardCharsets.UTF_8);
+        String text = Files.readString(raw.resolve(aFile), StandardCharsets.UTF_8);
+        if (!text.isEmpty() && !text.endsWith("\n"))
+        {
+            text += "\n";
+        }
+        long lineNo = text.lines().count() + 1;
+        Files.writeString(raw.resolve(aFile), text + aLine + "\n", StandardCharsets.UTF_8);
+        IOException e = assertThrows(IOException.class, () -> converter.convert(raw));
+        assertTrue(e.getMessage().startsWith(aFile + " line " + lineNo + ": " + aCheck),
+                e.getMessage());
+    }
 
-        assertEquals(expected, converter.convert(raw));
+
+    @Test
+    void aTermLineWithOneFieldIsRefused() throws IOException
+    {
+        appendRefused("pt.asc", "10099999$", "fewer than 2 $-separated fields");
+    }
+
+
+    @Test
+    void aTermLineWithANonNumericCodeIsRefused() throws IOException
+    {
+        appendRefused("llt.asc", "1001921X$Headache again$$",
+                "field 0 is not an 8-digit MedDRA code");
+        appendRefused("soc.asc", "1002920A$Orphan SOC$", "field 0 is not an 8-digit MedDRA code");
+    }
+
+
+    @Test
+    void aTermLineWithABlankNameIsRefused() throws IOException
+    {
+        appendRefused("hlt.asc", "10099998$ $", "field 1 (the name) is blank");
+    }
+
+
+    @Test
+    void aHierarchyRowWithAFlagOtherThanYOrNIsRefused() throws IOException
+    {
+        appendRefused("mdhier.asc",
+                "10019211$10019231$10019233$10029205$Headache$HEADACHES NEC"
+                        + "$HEADACHES$NERVOUS SYSTEM DISORDERS$Nerv$$10029205$X$",
+                "field 11 (the primary SOC flag) is neither Y nor N");
+    }
+
+
+    @Test
+    void aHierarchyRowWithANonNumericCodeIsRefused() throws IOException
+    {
+        appendRefused("mdhier.asc",
+                "10019211$1001923$10019233$10029205$Headache$HEADACHES NEC"
+                        + "$HEADACHES$NERVOUS SYSTEM DISORDERS$Nerv$$10029205$Y$",
+                "field 1 is not an 8-digit MedDRA code");
     }
 
 

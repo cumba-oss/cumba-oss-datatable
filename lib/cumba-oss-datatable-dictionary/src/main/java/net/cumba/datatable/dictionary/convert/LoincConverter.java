@@ -106,17 +106,26 @@ public final class LoincConverter implements DictionaryConverter
             }
             int codeAt = requiredColumn(header, CODE_COLUMN, file);
             int nameAt = requiredColumn(header, NAME_COLUMN, file);
+            String fileName = RawDictionaryFiles.fileNameOf(file);
+            long n = 1;
             for (List<String> row = readRecord(in); row != null; row = readRecord(in))
             {
+                n++;
+                if (row.size() == 1 && row.get(0).isBlank())
+                {
+                    continue; // an empty line is no record
+                }
+                // WD6 (a): a short record or a blank code aborts, naming the record
                 if (row.size() <= Math.max(codeAt, nameAt))
                 {
-                    continue;
+                    throw refused(fileName, n, row, "fewer than " + (Math.max(codeAt, nameAt) + 1)
+                            + " fields (" + CODE_COLUMN + " and " + NAME_COLUMN + ")");
                 }
                 String code = row.get(codeAt).trim();
                 String name = row.get(nameAt).trim();
                 if (code.isEmpty())
                 {
-                    continue;
+                    throw refused(fileName, n, row, "a blank " + CODE_COLUMN);
                 }
                 codesLevel.putIfAbsent(ValueMapDictionary.fold(code), code);
                 if (!name.isEmpty())
@@ -212,6 +221,16 @@ public final class LoincConverter implements DictionaryConverter
     private static long minorOf(String aVersion)
     {
         return Long.parseLong(aVersion.substring(aVersion.indexOf('.') + 1));
+    }
+
+
+    /** A malformed record: the file, the 1-based record number, the check, an excerpt. */
+    private static IOException refused(String aFile, long aRecord, List<String> aRow, String aCheck)
+    {
+        String text = String.join(",", aRow);
+        String excerpt = text.length() <= 60 ? text : text.substring(0, 60) + "…";
+        return new IOException(
+                aFile + " record " + aRecord + ": " + aCheck + " ('" + excerpt + "')");
     }
 
 

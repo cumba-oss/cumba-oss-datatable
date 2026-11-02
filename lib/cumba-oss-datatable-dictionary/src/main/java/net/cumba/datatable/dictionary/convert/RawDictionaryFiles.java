@@ -388,6 +388,30 @@ final class RawDictionaryFiles
         return Objects.toString(aPath.getFileName(), "");
     }
 
+    /** The longest line excerpt a refusal quotes. */
+    private static final int EXCERPT = 60;
+
+    /**
+     * The refusal of a malformed line (PLAN-whodrug-format-guard-and-c3 WD2 / WD6 (a): any
+     * malformed line aborts the conversion): the file, the 1-based line, the failed check and an
+     * excerpt of the line (at most 60 characters).
+     *
+     * @param aFile
+     *            the file name.
+     * @param aLine
+     *            the 1-based line (or record) number.
+     * @param aText
+     *            the line.
+     * @param aCheck
+     *            the check it failed.
+     * @return the exception to throw.
+     */
+    static IOException malformed(String aFile, long aLine, String aText, String aCheck)
+    {
+        String excerpt = aText.length() <= EXCERPT ? aText : aText.substring(0, EXCERPT) + "…";
+        return new IOException(aFile + " line " + aLine + ": " + aCheck + " ('" + excerpt + "')");
+    }
+
 
     /** Copies a map into a JSON object, preserving insertion order. */
     static void putAll(ObjectNode aTarget, Map<String, String> aEntries)

@@ -5,6 +5,7 @@ package net.cumba.datatable.dictionary.convert;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -195,4 +196,33 @@ class UniiConverterTest
         assertEquals("{\"ASPIRIN\":\"ASPIRIN\"}", doc.path("levels").path("SRS").toString());
     }
 
+    // ------------------------------------------------------------------
+    // Every line is checked (PLAN-whodrug-format-guard-and-c3 T10 / T11, WD6 (a))
+    // ------------------------------------------------------------------
+
+
+    @Test
+    void aShortRowIsRefused() throws IOException
+    {
+        Files.writeString(raw.resolve("UNII_Records_4Aug2026.txt"),
+                "UNII\tDISPLAY_NAME\nR16CO5Y76E\tASPIRIN\nK9M7X2Q1P4\n", StandardCharsets.UTF_8);
+
+        IOException e = assertThrows(IOException.class, () -> converter.convert(raw));
+        assertTrue(e.getMessage().startsWith("UNII_Records_4Aug2026.txt line 3: fewer than 2"),
+                e.getMessage());
+    }
+
+
+    /** The positional fallback reading the wrong column is caught by the UNII code shape. */
+    @Test
+    void aCodeThatIsNoUniiIsRefused() throws IOException
+    {
+        Files.writeString(raw.resolve("UNII_Records_4Aug2026.txt"),
+                "SUBSTANCE\tCODE\nASPIRIN\tR16CO5Y76E\n", StandardCharsets.UTF_8);
+
+        IOException e = assertThrows(IOException.class, () -> converter.convert(raw));
+        assertTrue(e.getMessage().startsWith(
+                "UNII_Records_4Aug2026.txt line 2: 'ASPIRIN' (column 1) is not a 10-character UNII"),
+                e.getMessage());
+    }
 }

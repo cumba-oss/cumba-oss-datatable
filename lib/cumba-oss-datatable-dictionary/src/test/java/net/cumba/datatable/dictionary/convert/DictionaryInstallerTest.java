@@ -6,11 +6,13 @@ package net.cumba.datatable.dictionary.convert;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
@@ -112,6 +114,55 @@ class DictionaryInstallerTest
 
         assertNull(installer.install(source(dir), converter("medrt", "", "{}"), null, false));
         assertTrue(installer.getReport().getSkipped().get(0).contains("no version"));
+    }
+
+
+    /**
+     * PLAN-whodrug-format-guard-and-c3 T2b (review H1): the installer asks {@code versionOf} first,
+     * so a {@code .csv} package (March 2026 on) must fail THERE with its real reason — before, it
+     * ended as "declares no version". And a B3 {@code DD.txt} beside a C3-shaped
+     * {@code version.txt} fails naming the version file.
+     */
+    @Test
+    void aWhoDrugCsvPackageIsRefusedOnTheInstallPathWithTheCsvReason(@TempDir Path aStore,
+            @TempDir Path aRaw)
+        throws IOException
+    {
+        Files.writeString(aRaw.resolve("DD.csv"), "DrugRecordNumber;Seq1;Seq2\n",
+                StandardCharsets.UTF_8);
+        Files.writeString(aRaw.resolve("INA.csv"), "ATC;Level;Text\n", StandardCharsets.UTF_8);
+        Files.writeString(aRaw.resolve("version.csv"), "Release;Mar26\n", StandardCharsets.UTF_8);
+        DictionaryInstaller installer = new DictionaryInstaller(aStore);
+
+        IOException e = assertThrows(IOException.class,
+                () -> installer.install(source(aRaw), new WhoDrugConverter(), null, false));
+        assertTrue(e.getMessage().contains(".csv") && e.getMessage().contains("March 2026"),
+                e.getMessage());
+        assertFalse(e.getMessage().contains("declares no version"), e.getMessage());
+        assertTrue(installer.getReport().getSkipped().isEmpty(),
+                "not reported as a versionless skip: " + installer.getReport().getSkipped());
+        assertFalse(Files.exists(aStore.resolve("whodrug")), "nothing written");
+    }
+
+
+    @Test
+    void aB3DrugFileBesideAC3VersionFileFailsNamingTheVersionFile(@TempDir Path aStore,
+            @TempDir Path aRaw)
+        throws IOException
+    {
+        Files.writeString(aRaw.resolve("DD.txt"),
+                "00000101001" + "4" + " ".repeat(18) + "ASPIRIN\n", StandardCharsets.UTF_8);
+        Files.writeString(aRaw.resolve("version.txt"), "WHODrug Global C3 Format 2026\n",
+                StandardCharsets.UTF_8);
+        DictionaryInstaller installer = new DictionaryInstaller(aStore);
+
+        IOException e = assertThrows(IOException.class,
+                () -> installer.install(source(aRaw), new WhoDrugConverter(), null, false));
+        assertTrue(
+                e.getMessage().contains("version.txt") && e.getMessage().contains("not supported"),
+                e.getMessage());
+        assertFalse(e.getMessage().contains("March 2026"), e.getMessage());
+        assertFalse(e.getMessage().contains("declares no version"), e.getMessage());
     }
 
     // ------------------------------------------------------------------

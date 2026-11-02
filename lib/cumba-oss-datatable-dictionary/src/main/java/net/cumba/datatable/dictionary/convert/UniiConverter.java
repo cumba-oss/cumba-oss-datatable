@@ -67,6 +67,9 @@ public final class UniiConverter implements DictionaryConverter
 
     private static final String NAME_COLUMN = "DISPLAY_NAME";
 
+    /** A UNII: ten upper-case letters or digits. */
+    private static final Pattern UNII_SHAPE = Pattern.compile("[0-9A-Z]{10}");
+
     @Override
     public String type()
     {
@@ -94,15 +97,30 @@ public final class UniiConverter implements DictionaryConverter
             }
             int codeAt = columnOf(header, CODE_COLUMN, 0);
             int nameAt = columnOf(header, NAME_COLUMN, 1);
+            String fileName = RawDictionaryFiles.fileNameOf(file);
+            long n = 1;
             for (String line = in.readLine(); line != null; line = in.readLine())
             {
+                n++;
+                if (line.isBlank())
+                {
+                    continue; // a blank line is no record
+                }
+                // WD6 (a): a short record, or a code that is no UNII (the positional fallback
+                // reading another column), aborts naming the line
                 String[] parts = cells(line);
                 if (parts.length <= Math.max(codeAt, nameAt))
                 {
-                    continue;
+                    throw RawDictionaryFiles.malformed(fileName, n, line, "fewer than "
+                            + (Math.max(codeAt, nameAt) + 1) + " tab-separated cells");
                 }
                 String code = parts[codeAt].trim();
                 String name = parts[nameAt].trim();
+                if (!code.isEmpty() && !UNII_SHAPE.matcher(code).matches())
+                {
+                    throw RawDictionaryFiles.malformed(fileName, n, line, "'" + code + "' (column "
+                            + (codeAt + 1) + ") is not a 10-character UNII");
+                }
                 if (code.isEmpty() || name.isEmpty())
                 {
                     // A record with no UNII or no display name answers nothing; emitting it would

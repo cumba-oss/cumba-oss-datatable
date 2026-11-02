@@ -16,7 +16,10 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import net.cumba.datatable.dictionary.house.ValueMapDictionary;
 
 /**
@@ -101,6 +104,32 @@ import net.cumba.datatable.dictionary.house.ValueMapDictionary;
  * to case — a published preferred name is written in that name's preferred form (an identity
  * mapping on real B3 data, whose names are uniformly upper-case).
  * </p>
+ *
+ * <h2>Every line is checked (PLAN-whodrug-format-guard-and-c3 WD2)</h2>
+ *
+ * <p>
+ * The B3 files are read by position, so a file of another layout would otherwise be sliced into a
+ * well-formed dictionary of garbage. Every non-blank line is therefore checked, and the first line
+ * that fails a check aborts the conversion with an {@link IOException} naming the file, the 1-based
+ * line, the check and an excerpt of the line; a blank line is no row. {@code DD.txt}: longer than
+ * 30 characters, {@code [0:6]} six digits, {@code [6:8]} two, {@code [8:11]} three, {@code [30:]} a
+ * non-blank name. {@code INA.txt}: at least 9 characters, {@code [0:7]} an ATC code
+ * ({@code [A-Z](\d{2}([A-Z]([A-Z](\d{2})?)?)?)?}) whose level digit {@code [7]} agrees with its
+ * length (1 ↔ 1 character, 2 ↔ 3, 3 ↔ 4, 4 ↔ 5, 5 ↔ 7), {@code [8:]} a non-blank text.
+ * {@code version.txt}: its first non-empty line ends in a month and two digits. The checks cover
+ * the documented layout; {@code [11:30]} is not checked until a real pre-2026 release has been
+ * measured (P10).
+ * </p>
+ *
+ * <h2>C3 and the {@code .csv} packages are refused</h2>
+ *
+ * <p>
+ * Since the March 2026 release UMC delivers WHODrug only as {@code .csv} files (B3 and C3 alike);
+ * neither that format nor C3 has a public file description, so a directory without {@code DD.txt}
+ * that holds {@code .csv} files is refused with a message naming the change, by {@link #versionOf}
+ * and {@link #convert} alike (the installer asks {@code versionOf} first), and a {@code DD.txt} or
+ * {@code version.txt} that is not B3-shaped is refused as not supported.
+ * </p>
  */
 public final class WhoDrugConverter implements DictionaryConverter
 {
@@ -127,6 +156,25 @@ public final class WhoDrugConverter implements DictionaryConverter
 
     private static final int ATC_TEXT_AT = 8;
 
+    private static final int ATC_LEVEL_AT = 7;
+
+    private static final String NOT_B3 = "not a WHODrug B3 fixed-width line; C3 and .csv"
+            + " distributions are not supported yet";
+
+    private static final Pattern DRUG_RECORD = Pattern.compile("\\d{6}");
+
+    private static final Pattern SEQUENCE_1 = Pattern.compile("\\d{2}");
+
+    private static final Pattern SEQUENCE_2 = Pattern.compile("\\d{3}");
+
+    /** An ATC code of any of the five levels (P1: level 1 is one letter). */
+    private static final Pattern ATC_CODE = Pattern
+            .compile("[A-Z](\\d{2}([A-Z]([A-Z](\\d{2})?)?)?)?");
+
+    /** The release tail of {@code version.txt}: a month abbreviation and two digits. */
+    private static final Pattern RELEASE_TAIL = Pattern
+            .compile("(?i).*(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)\\d{2}");
+
     /**
      * One {@code DD.txt} row: its 11-character drug code, the drug record it belongs to, its
      * sequences 1 and 2, its name.
@@ -146,6 +194,7 @@ public final class WhoDrugConverter implements DictionaryConverter
     @Override
     public ObjectNode convert(Path aRawDir) throws IOException
     {
+        checkB3Package(aRawDir);
         List<DrugName> drugNames = readDrugNames(requiredFile(aRawDir, DRUG_FILE));
         Map<String, String> preferredNameByRecord = new LinkedHashMap<>();
         for (DrugName row : drugNames)
@@ -172,8 +221,8 @@ public final class WhoDrugConverter implements DictionaryConverter
         Map<String, String> atcDecodes = new LinkedHashMap<>();
         readAtcIndex(requiredFile(aRawDir, ATC_FILE), atcCodesLevel, atcTextsLevel, atcDecodes);
 
-        // DF24 (a): every drug code, decoded to its own row's name
-        Map<String, String> drugCodesPreferred = new LinkedHashMap<>();
+        // DF24 (a): every drug code, decoded to its own row's name. Drug codes are digits only
+        // (checked per line), so no two can disagree on case: no preferred-form table (P4).
         Map<String, String> drugCodesLevel = new LinkedHashMap<>();
         Map<String, String> drugCodeDecodes = new LinkedHashMap<>();
         for (DrugName row : drugNames)
@@ -182,7 +231,6 @@ public final class WhoDrugConverter implements DictionaryConverter
             {
                 continue; // a repeated code keeps its first row, like every other level
             }
-            register(drugCodesPreferred, row.code(), DRUG_FILE + " drug codes");
             drugCodesLevel.putIfAbsent(ValueMapDictionary.fold(row.code()), row.code());
             drugCodeDecodes.put(row.code(), row.name());
         }
@@ -215,6 +263,7 @@ public final class WhoDrugConverter implements DictionaryConverter
     @Override
     public String versionOf(Path aRawDir) throws IOException
     {
+        checkB3Package(aRawDir);
         Path file = aRawDir.resolve(VERSION_FILE);
         if (!Files.isRegularFile(file))
         {
@@ -229,9 +278,16 @@ public final class WhoDrugConverter implements DictionaryConverter
                 v = line.trim();
             }
         }
-        if (v.length() < 5)
+        if (v.isEmpty())
         {
             return "";
+        }
+        if (!RELEASE_TAIL.matcher(v).matches())
+        {
+            // P6: a C3- or otherwise-shaped release line is never decoded into a B3 release name
+            throw new IOException(VERSION_FILE + ": '" + v
+                    + "' is not a WHODrug B3 release line (it must end in a month and two digits);"
+                    + " C3 and .csv distributions are not supported yet");
         }
         return ValueMapDictionary.fold(v.substring(v.length() - 5, v.length() - 2)) + "_20"
                 + v.substring(v.length() - 2);
@@ -243,21 +299,42 @@ public final class WhoDrugConverter implements DictionaryConverter
         List<DrugName> out = new ArrayList<>();
         try (BufferedReader in = reader(aFile))
         {
+            int n = 0;
             for (String line = in.readLine(); line != null; line = in.readLine())
             {
+                n++;
+                if (line.isBlank())
+                {
+                    continue; // P2: a blank line is no row
+                }
                 if (line.length() <= NAME_AT)
                 {
-                    continue;
+                    throw refused(DRUG_FILE, n, line, "shorter than " + (NAME_AT + 1)
+                            + " characters (the name starts at " + (NAME_AT + 1) + ")");
                 }
-                String record = line.substring(0, RECORD_END).trim();
+                String record = line.substring(0, RECORD_END);
+                String sequence1 = line.substring(RECORD_END, SEQUENCE_1_END);
+                String sequence2 = line.substring(SEQUENCE_1_END, SEQUENCE_2_END);
                 String name = line.substring(NAME_AT).trim();
-                if (record.isEmpty() || name.isEmpty())
+                if (!DRUG_RECORD.matcher(record).matches())
                 {
-                    continue;
+                    throw refused(DRUG_FILE, n, line,
+                            "the drug record number [0:6] is not 6 digits");
                 }
-                out.add(new DrugName(line.substring(0, SEQUENCE_2_END).trim(), record,
-                        line.substring(RECORD_END, SEQUENCE_1_END),
-                        line.substring(SEQUENCE_1_END, SEQUENCE_2_END), name));
+                if (!SEQUENCE_1.matcher(sequence1).matches())
+                {
+                    throw refused(DRUG_FILE, n, line, "sequence 1 [6:8] is not 2 digits");
+                }
+                if (!SEQUENCE_2.matcher(sequence2).matches())
+                {
+                    throw refused(DRUG_FILE, n, line, "sequence 2 [8:11] is not 3 digits");
+                }
+                if (name.isEmpty())
+                {
+                    throw refused(DRUG_FILE, n, line, "the drug name [30:] is blank");
+                }
+                out.add(new DrugName(record + sequence1 + sequence2, record, sequence1, sequence2,
+                        name));
             }
         }
         return out;
@@ -268,27 +345,45 @@ public final class WhoDrugConverter implements DictionaryConverter
             Map<String, String> aTextsLevel, Map<String, String> aDecodes)
         throws IOException
     {
-        Map<String, String> codesPreferred = new LinkedHashMap<>();
+        // ATC codes are upper-case letters and digits only (checked per line), so no two can
+        // disagree on case: only the texts keep a preferred-form table (P4)
         Map<String, String> textsPreferred = new LinkedHashMap<>();
         try (BufferedReader in = reader(aFile))
         {
+            int n = 0;
             for (String line = in.readLine(); line != null; line = in.readLine())
             {
-                String code = line.substring(0, Math.min(ATC_CODE_END, line.length())).trim();
-                if (code.isEmpty())
+                n++;
+                if (line.isBlank())
                 {
-                    continue;
+                    continue; // P2: a blank line is no row
                 }
-                register(codesPreferred, code, ATC_FILE + " ATC codes");
+                if (line.length() <= ATC_TEXT_AT)
+                {
+                    throw refused(ATC_FILE, n, line, "shorter than " + (ATC_TEXT_AT + 1)
+                            + " characters (code [0:7], level [7], text from 9)");
+                }
+                String code = line.substring(0, ATC_CODE_END).trim();
+                if (!ATC_CODE.matcher(code).matches())
+                {
+                    throw refused(ATC_FILE, n, line, "[0:7] is not an ATC code");
+                }
+                char level = line.charAt(ATC_LEVEL_AT);
+                if (level != levelOf(code))
+                {
+                    throw refused(ATC_FILE, n, line, "the level digit [7] '" + level
+                            + "' disagrees with the " + code.length() + "-character code " + code);
+                }
+                String text = line.substring(ATC_TEXT_AT).trim();
+                if (text.isEmpty())
+                {
+                    throw refused(ATC_FILE, n, line, "the ATC text [8:] is blank"); // P3
+                }
                 aCodesLevel.putIfAbsent(ValueMapDictionary.fold(code), code);
-                String text = line.length() > ATC_TEXT_AT ? line.substring(ATC_TEXT_AT).trim() : "";
-                if (!text.isEmpty())
-                {
-                    register(textsPreferred, text, ATC_FILE + " ATC texts");
-                    aTextsLevel.putIfAbsent(ValueMapDictionary.fold(text), text);
-                    // one line per code: the first text of a repeated code wins, as in the levels
-                    aDecodes.putIfAbsent(code, text);
-                }
+                register(textsPreferred, text, ATC_FILE + " ATC texts");
+                aTextsLevel.putIfAbsent(ValueMapDictionary.fold(text), text);
+                // one line per code: the first text of a repeated code wins, as in the levels
+                aDecodes.putIfAbsent(code, text);
             }
         }
     }
@@ -312,6 +407,61 @@ public final class WhoDrugConverter implements DictionaryConverter
                     + "disagree on case; the house format admits one preferred form per term "
                     + "within a level");
         }
+    }
+
+
+    /** The level digit of an ATC code of the given length: 1, 3, 4, 5, 7 characters. */
+    private static char levelOf(String aCode)
+    {
+        return switch (aCode.length())
+        {
+        case 1 -> '1';
+        case 3 -> '2';
+        case 4 -> '3';
+        case 5 -> '4';
+        default -> '5'; // 7, the only other length the ATC pattern admits
+        };
+    }
+
+
+    /**
+     * P5 (WD3): refuse a directory that is no B3 package before anything reads it — the installer
+     * asks {@link #versionOf} first, so the check sits at the top of both entry points. Without a
+     * regular {@code DD.txt}, a directory holding {@code .csv} files is named as the March 2026
+     * {@code .csv} delivery; any other is refused for the missing file.
+     */
+    private static void checkB3Package(Path aRawDir) throws IOException
+    {
+        Path drugs = aRawDir.resolve(DRUG_FILE);
+        if (Files.isRegularFile(drugs))
+        {
+            return;
+        }
+        boolean csv = false;
+        if (Files.isDirectory(aRawDir))
+        {
+            try (Stream<Path> files = Files.list(aRawDir))
+            {
+                csv = files.anyMatch(f -> Files.isRegularFile(f)
+                        && f.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".csv"));
+            }
+        }
+        if (csv)
+        {
+            throw new IOException(aRawDir + " holds .csv files but no " + DRUG_FILE
+                    + ": since the March 2026 release UMC delivers WHODrug only as .csv files (B3"
+                    + " and C3 alike), and .csv packages are not supported yet; install a B3"
+                    + " fixed-width .txt release (" + DRUG_FILE + ", " + ATC_FILE + ")");
+        }
+        requiredFile(aRawDir, DRUG_FILE);
+    }
+
+
+    private static IOException refused(String aFile, int aLine, String aText, String aCheck)
+    {
+        return new IOException(
+                RawDictionaryFiles.malformed(aFile, aLine, aText, aCheck).getMessage() + "; "
+                        + NOT_B3);
     }
 
 

@@ -96,6 +96,9 @@ public final class MedRtConverter implements DictionaryConverter
 
     private static final String SOURCE_FILE = "MEDRT.txt";
 
+    /** A MED-RT NUI: {@code N} and ten digits. */
+    private static final Pattern NUI_SHAPE = Pattern.compile("N\\d{10}");
+
     @Override
     public String type()
     {
@@ -257,12 +260,31 @@ public final class MedRtConverter implements DictionaryConverter
         List<String[]> rows = new ArrayList<>();
         try (BufferedReader in = reader(aFile))
         {
+            String fileName = RawDictionaryFiles.fileNameOf(aFile);
+            long n = 0;
             for (String line = in.readLine(); line != null; line = in.readLine())
             {
-                String[] parts = cells(line);
-                if (parts.length < 2 || parts[0].isBlank() || parts[1].isBlank())
+                n++;
+                if (line.isBlank())
                 {
-                    continue;
+                    continue; // a blank (or tab-only) line is no row
+                }
+                // WD6 (a): column 0 the name, column 1 the NUI, both checked
+                String[] parts = cells(line);
+                if (parts.length < 2)
+                {
+                    throw RawDictionaryFiles.malformed(fileName, n, line,
+                            "fewer than 2 tab-separated cells (name, NUI)");
+                }
+                if (parts[0].isBlank())
+                {
+                    throw RawDictionaryFiles.malformed(fileName, n, line,
+                            "the name (column 1) is blank");
+                }
+                if (!NUI_SHAPE.matcher(parts[1].trim()).matches())
+                {
+                    throw RawDictionaryFiles.malformed(fileName, n, line,
+                            "the NUI (column 2) is not N followed by 10 digits");
                 }
                 rows.add(new String[]
                 {

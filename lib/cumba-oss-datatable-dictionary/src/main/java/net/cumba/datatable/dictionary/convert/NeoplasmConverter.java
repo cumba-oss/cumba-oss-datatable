@@ -28,12 +28,14 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>
  * {@code SEND Terminology.txt} (the NCI EVS mirror publishes it as {@code SEND_Terminology.txt};
- * both spellings are accepted): tab-separated with a header row. Column 0 is the concept code,
- * column 1 the <i>codelist</i> code, column 4 the CDISC submission value. The rows wanted are those
- * whose codelist code is {@code C88025} — the {@code Neoplasm Type} codelist, 310 terms in the
- * 2026-03-27 release (140 {@code , BENIGN} + 170 {@code , MALIGNANT}). A row with an <b>empty</b>
- * codelist code is the codelist's own header row, not a member, and is excluded by the same
- * equality test.
+ * both spellings are accepted): tab-separated with a header row. The columns are found by their
+ * header names, {@code Codelist Code} and {@code CDISC Submission Value} (trimmed, any case); a
+ * header without either, an empty file and a non-blank row too short for either column abort the
+ * conversion naming the file and the line (PLAN-whodrug-format-guard-and-c3 WD6 (a): a reordered
+ * terminology is never read at the wrong columns). The rows wanted are those whose codelist code is
+ * {@code C88025} — the {@code Neoplasm Type} codelist, 310 terms in the 2026-03-27 release (140
+ * {@code , BENIGN} + 170 {@code , MALIGNANT}). A row with an <b>empty</b> codelist code is the
+ * codelist's own header row, not a member, and is excluded by the same equality test.
  * </p>
  *
  * <h2>No {@code levels}, and no base names</h2>
@@ -78,9 +80,9 @@ public final class NeoplasmConverter implements DictionaryConverter
 
     private static final Pattern RELEASE_DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
 
-    private static final int CODELIST_CODE_AT = 1;
+    private static final String CODELIST_CODE_COLUMN = "Codelist Code";
 
-    private static final int SUBMISSION_VALUE_AT = 4;
+    private static final String SUBMISSION_VALUE_COLUMN = "CDISC Submission Value";
 
     private static final Map<String, String> CLASS_SUFFIXES = Map.of(", BENIGN", "BENIGN",
             ", MALIGNANT", "MALIGNANT");
@@ -103,18 +105,39 @@ public final class NeoplasmConverter implements DictionaryConverter
         }
 
         Map<String, String> classes = new LinkedHashMap<>();
+        String fileName = RawDictionaryFiles.fileNameOf(file);
         try (BufferedReader in = reader(file))
         {
-            in.readLine(); // the header row
+            String header = in.readLine();
+            if (header == null)
+            {
+                throw new IOException(fileName + " is empty: the SEND terminology starts with a"
+                        + " header row naming " + CODELIST_CODE_COLUMN + " and "
+                        + SUBMISSION_VALUE_COLUMN);
+            }
+            String[] names = cells(header);
+            int codelistAt = requiredColumn(names, CODELIST_CODE_COLUMN, fileName);
+            int valueAt = requiredColumn(names, SUBMISSION_VALUE_COLUMN, fileName);
+            int width = Math.max(codelistAt, valueAt);
+            long n = 1;
             for (String line = in.readLine(); line != null; line = in.readLine())
             {
-                String[] parts = cells(line);
-                if (parts.length <= SUBMISSION_VALUE_AT
-                        || !CODELIST.equals(parts[CODELIST_CODE_AT].trim()))
+                n++;
+                if (line.isBlank())
                 {
-                    continue;
+                    continue; // a blank line is no row
                 }
-                String value = parts[SUBMISSION_VALUE_AT].trim();
+                String[] parts = cells(line);
+                if (parts.length <= width)
+                {
+                    throw RawDictionaryFiles.malformed(fileName, n, line,
+                            "fewer than " + (width + 1) + " tab-separated cells");
+                }
+                if (!CODELIST.equals(parts[codelistAt].trim()))
+                {
+                    continue; // a row of another codelist is deliberately not read
+                }
+                String value = parts[valueAt].trim();
                 String neoplasmClass = classOf(value);
                 if (neoplasmClass != null)
                 {
@@ -126,6 +149,21 @@ public final class NeoplasmConverter implements DictionaryConverter
         ObjectNode root = JsonNodeFactory.instance.objectNode();
         putAll(root.putObject("attributes").putObject("neoplasm"), classes);
         return root;
+    }
+
+
+    /** The index of the header column named {@code aName} (trimmed, any case), else a refusal. */
+    private static int requiredColumn(String[] aHeader, String aName, String aFile)
+        throws IOException
+    {
+        for (int i = 0; i < aHeader.length; i++)
+        {
+            if (aHeader[i].trim().equalsIgnoreCase(aName))
+            {
+                return i;
+            }
+        }
+        throw new IOException(aFile + " has no '" + aName + "' column in its header row");
     }
 
 

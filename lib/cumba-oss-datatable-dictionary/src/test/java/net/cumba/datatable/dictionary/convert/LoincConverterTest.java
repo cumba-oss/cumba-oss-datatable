@@ -126,17 +126,45 @@ class LoincConverterTest
     }
 
 
-    /** A row too short to reach the name column is skipped, never read past its end. */
+    /**
+     * A record too short to reach the name column is refused (WD6 (a)), never read past its end —
+     * it used to be skipped silently.
+     */
     @Test
-    void aRowTooShortForTheNameColumnIsSkipped() throws IOException
+    void aRowTooShortForTheNameColumnIsRefused() throws IOException
     {
         Files.writeString(raw.resolve("Loinc.csv"),
                 "LOINC_NUM,LONG_COMMON_NAME\n1-8\n2-9,Glucose\n", StandardCharsets.UTF_8);
 
-        ObjectNode doc = converter.convert(raw);
+        IOException e = assertThrows(IOException.class, () -> converter.convert(raw));
+        assertTrue(e.getMessage().startsWith("Loinc.csv record 2: fewer than 2 fields"),
+                e.getMessage());
+    }
 
-        assertEquals("{\"2-9\":\"2-9\"}", doc.path("levels").path("LOINC").toString());
-        assertEquals("Glucose", doc.path("pairs").path("loinc").path("2-9").asText());
+
+    @Test
+    void aBlankCodeIsRefused() throws IOException
+    {
+        Files.writeString(raw.resolve("Loinc.csv"),
+                "LOINC_NUM,LONG_COMMON_NAME\n2-9,Glucose\n\"  \",Orphan name\n",
+                StandardCharsets.UTF_8);
+
+        IOException e = assertThrows(IOException.class, () -> converter.convert(raw));
+        assertTrue(e.getMessage().startsWith("Loinc.csv record 3: a blank LOINC_NUM"),
+                e.getMessage());
+    }
+
+
+    @Test
+    void anEmptyLineIsNoRecordAndABlankNameStaysDeliberate() throws IOException
+    {
+        Files.writeString(raw.resolve("Loinc.csv"),
+                "LOINC_NUM,LONG_COMMON_NAME\n\n2-9,Glucose\n3-0,\n\n", StandardCharsets.UTF_8);
+
+        ObjectNode doc = converter.convert(raw);
+        assertEquals("{\"2-9\":\"2-9\",\"3-0\":\"3-0\"}",
+                doc.path("levels").path("LOINC").toString());
+        assertEquals("{\"2-9\":\"Glucose\"}", doc.path("pairs").path("loinc").toString());
     }
 
 

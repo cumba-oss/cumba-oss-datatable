@@ -163,27 +163,43 @@ public final class SnomedConverter implements DictionaryConverter
         try (BufferedReader in = reader(aFile))
         {
             String header = in.readLine();
+            String name = RawDictionaryFiles.fileNameOf(aFile);
             if (header == null)
             {
-                return;
+                // WD6 (a): a description file without even its header line is refused
+                throw new IOException(name + " is empty: an RF2 description file starts with its"
+                        + " header line");
             }
             int activeAt = columnOf(header, ACTIVE_COLUMN, aFile);
             int conceptAt = columnOf(header, CONCEPT_COLUMN, aFile);
             int typeAt = columnOf(header, TYPE_COLUMN, aFile);
             int termAt = columnOf(header, TERM_COLUMN, aFile);
             int width = Math.max(Math.max(activeAt, conceptAt), Math.max(typeAt, termAt));
+            long n = 1;
             for (String line = in.readLine(); line != null; line = in.readLine())
             {
-                String[] parts = cells(line);
-                if (parts.length <= width || !"1".equals(parts[activeAt].trim()))
+                n++;
+                if (line.isBlank())
                 {
-                    continue;
+                    continue; // a blank line is no row
+                }
+                String[] parts = cells(line);
+                if (parts.length <= width)
+                {
+                    throw RawDictionaryFiles.malformed(name, n, line,
+                            "fewer than " + (width + 1) + " tab-separated cells");
+                }
+                if (!"1".equals(parts[activeAt].trim()))
+                {
+                    continue; // an inactive description is deliberately not published
                 }
                 String concept = parts[conceptAt].trim();
                 String term = parts[termAt].trim();
                 if (concept.isEmpty() || term.isEmpty())
                 {
-                    continue;
+                    // P7: RF2 never writes an active description without its concept or term
+                    throw RawDictionaryFiles.malformed(name, n, line,
+                            "an active description with a blank conceptId or term");
                 }
                 aCodesLevel.putIfAbsent(ValueMapDictionary.fold(concept), concept);
                 if (!SYNONYM_TYPE.equals(parts[typeAt].trim()) || aPairs.containsKey(concept))

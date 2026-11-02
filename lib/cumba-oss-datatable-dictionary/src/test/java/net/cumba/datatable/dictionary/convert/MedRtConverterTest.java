@@ -5,6 +5,7 @@ package net.cumba.datatable.dictionary.convert;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -270,8 +271,8 @@ class MedRtConverterTest
     void aCaseConflictingNameIsRefusedAndTallied_theSameSpellingIsNot() throws IOException
     {
         Files.writeString(raw.resolve("MEDRT.txt"),
-                "Aspirin [EPC]\tN1\tMED-RT\nASPIRIN [EPC]\tN2\tMED-RT\n"
-                        + "Aspirin [EPC]\tN3\tMED-RT\n",
+                "Aspirin [EPC]\tN0000000001\tMED-RT\nASPIRIN [EPC]\tN0000000002\tMED-RT\n"
+                        + "Aspirin [EPC]\tN0000000003\tMED-RT\n",
                 StandardCharsets.UTF_8);
         RawDictionaryFiles.resetDroppedTermCount();
 
@@ -280,10 +281,11 @@ class MedRtConverterTest
         assertEquals(1, RawDictionaryFiles.droppedTermCount(), "exactly the one refusal");
         assertEquals("{\"ASPIRIN [EPC]\":\"Aspirin [EPC]\"}",
                 doc.path("levels").path("MEDRT").toString());
-        assertEquals("{\"N1\":\"Aspirin [EPC]\",\"N3\":\"Aspirin [EPC]\"}",
+        assertEquals("{\"N0000000001\":\"Aspirin [EPC]\",\"N0000000003\":\"Aspirin [EPC]\"}",
                 doc.path("pairs").path("medrt").toString(),
                 "the refused spelling is absent; the identical one is published");
-        assertEquals("{\"N1\":\"N1\",\"N2\":\"N2\",\"N3\":\"N3\"}",
+        assertEquals(
+                "{\"N0000000001\":\"N0000000001\",\"N0000000002\":\"N0000000002\",\"N0000000003\":\"N0000000003\"}",
                 doc.path("levels").path("MEDRTCD").toString(),
                 "the refused concept's code still answers");
         RawDictionaryFiles.resetDroppedTermCount();
@@ -294,10 +296,48 @@ class MedRtConverterTest
     @Test
     void aTwoColumnRowIsEnough() throws IOException
     {
-        Files.writeString(raw.resolve("MEDRT.txt"), "Aspirin [EPC]\tN1\n", StandardCharsets.UTF_8);
+        Files.writeString(raw.resolve("MEDRT.txt"), "Aspirin [EPC]\tN0000000001\n",
+                StandardCharsets.UTF_8);
 
-        assertEquals("{\"N1\":\"Aspirin [EPC]\"}",
+        assertEquals("{\"N0000000001\":\"Aspirin [EPC]\"}",
                 converter.convert(raw).path("pairs").path("medrt").toString());
     }
 
+    // ------------------------------------------------------------------
+    // Every line is checked (PLAN-whodrug-format-guard-and-c3 T12 / T13, WD6 (a))
+    // ------------------------------------------------------------------
+
+
+    private void assertRefused(String aContent, int aLine, String aCheck) throws IOException
+    {
+        Files.writeString(raw.resolve("MEDRT.txt"), aContent, StandardCharsets.UTF_8);
+        IOException e = assertThrows(IOException.class, () -> converter.convert(raw));
+        assertTrue(e.getMessage().startsWith("MEDRT.txt line " + aLine + ": " + aCheck),
+                e.getMessage());
+    }
+
+
+    @Test
+    void aSwappedNameAndNuiIsRefused() throws IOException
+    {
+        assertRefused("Aspirin [EPC]\tN0000000001\tMED-RT\nN0000000002\tIbuprofen [EPC]\tMED-RT\n",
+                2, "the NUI (column 2) is not N followed by 10 digits");
+    }
+
+
+    @Test
+    void aOneColumnLineIsRefused() throws IOException
+    {
+        assertRefused("Aspirin [EPC]\tN0000000001\nIbuprofen [EPC]\n", 2,
+                "fewer than 2 tab-separated cells");
+    }
+
+
+    @Test
+    void aBlankNuiIsRefused() throws IOException
+    {
+        assertRefused("Aspirin [EPC]\t \tMED-RT\n", 1,
+                "the NUI (column 2) is not N followed by 10 digits");
+        assertRefused(" \tN0000000001\tMED-RT\n", 1, "the name (column 1) is blank");
+    }
 }

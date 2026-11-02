@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.regex.Pattern;
 import net.cumba.datatable.dictionary.house.ValueMapDictionary;
 import org.jspecify.annotations.Nullable;
 
@@ -34,6 +35,15 @@ import org.jspecify.annotations.Nullable;
  * PT&rarr;HLT&rarr;HLGT&rarr;SOC paths), and {@code meddra_release.asc} (field 0 the release, e.g.
  * {@code 27.0}). Each line is stripped of its leading and trailing {@code $} delimiters and then
  * split on {@code $}.
+ * </p>
+ *
+ * <p>
+ * <b>Every line is checked</b> (PLAN-whodrug-format-guard-and-c3 WD6 (a)); a blank or
+ * delimiter-only line is no row, and any other line that fails a check aborts the conversion naming
+ * the file and the line. A term file's line has at least two fields, field 0 an 8-digit code and a
+ * non-blank field 1; an {@code mdhier.asc} row has at least 12 fields, 8-digit codes in fields 0-3
+ * and {@code Y} or {@code N} in field 11. A primary row whose codes are absent from the level files
+ * stays skipped (the vendor's own consistency, P9).
  * </p>
  *
  * <h2>One preferred form per term <em>within a level</em>, enforced loudly</h2>
@@ -144,6 +154,9 @@ public final class MedDraConverter implements DictionaryConverter
     private static final int SOC_CODE_AT = 3;
 
     private static final int PRIMARY_FLAG_AT = 11;
+
+    /** A MedDRA code: eight digits. */
+    private static final Pattern CODE_SHAPE = Pattern.compile("\\d{8}");
 
     /**
      * The level names, as the {@code levels} and {@code hierarchy_by_level} sections spell them.
@@ -276,13 +289,19 @@ public final class MedDraConverter implements DictionaryConverter
         }
         try (BufferedReader in = reader(requiredFile(aRawDir, HIERARCHY_FILE)))
         {
+            long n = 0;
             for (String line = in.readLine(); line != null; line = in.readLine())
             {
+                n++;
                 String[] fields = fieldsOf(line);
-                if (fields.length <= PRIMARY_FLAG_AT
-                        || !PRIMARY_FLAG.equals(fields[PRIMARY_FLAG_AT].trim()))
+                if (isBlank(fields))
                 {
                     continue;
+                }
+                checkHierarchyRow(fields, n, line);
+                if (!PRIMARY_FLAG.equals(fields[PRIMARY_FLAG_AT].trim()))
+                {
+                    continue; // a non-primary path (N) is deliberately not published
                 }
                 String socCode = fields[SOC_CODE_AT].trim();
                 String soc = aSocByCode.get(socCode);
@@ -367,18 +386,31 @@ public final class MedDraConverter implements DictionaryConverter
         Map<String, String> byCode = new LinkedHashMap<>();
         try (BufferedReader in = reader(requiredFile(aRawDir, aFileName)))
         {
+            long n = 0;
             for (String line = in.readLine(); line != null; line = in.readLine())
             {
+                n++;
                 String[] fields = fieldsOf(line);
+                if (isBlank(fields))
+                {
+                    continue; // a blank or delimiter-only line is no row
+                }
                 if (fields.length < 2)
                 {
-                    continue;
+                    throw RawDictionaryFiles.malformed(aFileName, n, line,
+                            "fewer than 2 $-separated fields (code, name)");
                 }
                 String code = fields[0].trim();
                 String name = fields[1].trim();
-                if (code.isEmpty() || name.isEmpty())
+                if (!CODE_SHAPE.matcher(code).matches())
                 {
-                    continue;
+                    throw RawDictionaryFiles.malformed(aFileName, n, line,
+                            "field 0 is not an 8-digit MedDRA code");
+                }
+                if (name.isEmpty())
+                {
+                    throw RawDictionaryFiles.malformed(aFileName, n, line,
+                            "field 1 (the name) is blank");
                 }
                 register(preferred, name, aFileName);
                 byCode.putIfAbsent(code, name);
@@ -435,6 +467,50 @@ public final class MedDraConverter implements DictionaryConverter
                     "a MedDRA MedAscii distribution must contain " + aFileName);
         }
         return file;
+    }
+
+
+    /** Whether every field of a line is blank: a blank or delimiter-only line is no row. */
+    private static boolean isBlank(String[] aFields)
+    {
+        for (String f : aFields)
+        {
+            if (!f.isBlank())
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+
+    /**
+     * WD6 (a): an {@code mdhier.asc} row carries at least 12 fields, its PT / HLT / HLGT / SOC
+     * codes (fields 0-3) are 8-digit codes and its primary flag (field 11) is {@code Y} or
+     * {@code N}; otherwise the conversion aborts naming the line.
+     */
+    private static void checkHierarchyRow(String[] aFields, long aLine, String aText)
+        throws IOException
+    {
+        if (aFields.length <= PRIMARY_FLAG_AT)
+        {
+            throw RawDictionaryFiles.malformed(HIERARCHY_FILE, aLine, aText,
+                    "fewer than " + (PRIMARY_FLAG_AT + 1) + " $-separated fields");
+        }
+        for (int i = 0; i <= SOC_CODE_AT; i++)
+        {
+            if (!CODE_SHAPE.matcher(aFields[i].trim()).matches())
+            {
+                throw RawDictionaryFiles.malformed(HIERARCHY_FILE, aLine, aText,
+                        "field " + i + " is not an 8-digit MedDRA code");
+            }
+        }
+        String flag = aFields[PRIMARY_FLAG_AT].trim();
+        if (!PRIMARY_FLAG.equals(flag) && !"N".equals(flag))
+        {
+            throw RawDictionaryFiles.malformed(HIERARCHY_FILE, aLine, aText,
+                    "field 11 (the primary SOC flag) is neither Y nor N");
+        }
     }
 
 
