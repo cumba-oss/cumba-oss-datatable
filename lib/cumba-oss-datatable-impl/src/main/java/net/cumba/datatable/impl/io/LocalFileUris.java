@@ -1,5 +1,8 @@
 package net.cumba.datatable.impl.io;
 
+// OSS-IDENTITY datatable-host-route: byte-identical in cumba-datatable and cumba-oss-datatable.
+// Edit in cumba-datatable, then copy; check_oss_identity.py fails on any divergence.
+
 import java.io.File;
 import java.net.URI;
 import java.nio.file.Path;

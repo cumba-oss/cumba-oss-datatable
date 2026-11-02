@@ -1,5 +1,8 @@
 package net.cumba.cdisc.define;
 
+// OSS-IDENTITY cdisc-define-cache: byte-identical in cumba-cdisc and cumba-oss-datatable.
+// Edit in cumba-cdisc, then copy; check_oss_identity.py fails on any divergence.
+
 import java.io.File;
 import java.io.IOException;
 import java.lang.System.Logger;

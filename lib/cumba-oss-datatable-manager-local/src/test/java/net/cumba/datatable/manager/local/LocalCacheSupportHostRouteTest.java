@@ -1,5 +1,8 @@
 package net.cumba.datatable.manager.local;
 
+// OSS-IDENTITY manager-local-host-route: byte-identical in cumba-oss-datatable too.
+// Edit in cumba-datatable-manager-local, then copy; check_oss_identity.py fails on any divergence.
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;

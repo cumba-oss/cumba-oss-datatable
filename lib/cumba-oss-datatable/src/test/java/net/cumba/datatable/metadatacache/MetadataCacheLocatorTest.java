@@ -1,5 +1,8 @@
 package net.cumba.datatable.metadatacache;
 
+// OSS-IDENTITY datatable-metadata-cache-locator: byte-identical in cumba-oss-datatable too.
+// Edit in cumba-datatable, then copy; check_oss_identity.py fails on any divergence.
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
