@@ -19,11 +19,11 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import net.cumba.datatable.dictionary.house.ValueMapDictionary;
 
 /**
  * Converts a MED-RT distribution into the house format.
@@ -120,8 +120,8 @@ public final class MedRtConverter implements DictionaryConverter
         Map<String, Set<String>> nuisByBase = new LinkedHashMap<>();
         for (String[] row : rows)
         {
-            nuisByBase.computeIfAbsent(upper(baseNameOf(row[0])), _ -> new LinkedHashSet<>())
-                    .add(row[1]);
+            nuisByBase.computeIfAbsent(ValueMapDictionary.fold(baseNameOf(row[0])),
+                    _ -> new LinkedHashSet<>()).add(row[1]);
         }
 
         Map<String, String> preferred = new LinkedHashMap<>();
@@ -134,7 +134,7 @@ public final class MedRtConverter implements DictionaryConverter
         {
             String name = row[0];
             String nui = row[1];
-            codesLevel.put(upper(nui), nui);
+            codesLevel.put(ValueMapDictionary.fold(nui), nui);
             if (!accept(preferred, name))
             {
                 // Another row already published this name in a different case. Emitting the
@@ -142,7 +142,7 @@ public final class MedRtConverter implements DictionaryConverter
                 // to the first would assert a decode the vendor never wrote.
                 continue;
             }
-            namesLevel.put(upper(name), name);
+            namesLevel.put(ValueMapDictionary.fold(name), name);
             namePairs.putIfAbsent(nui, name);
 
             String base = baseNameOf(name);
@@ -150,10 +150,10 @@ public final class MedRtConverter implements DictionaryConverter
             {
                 continue;
             }
-            Set<String> reached = nuisByBase.get(upper(base));
+            Set<String> reached = nuisByBase.get(ValueMapDictionary.fold(base));
             if (reached != null && reached.size() == 1 && accept(preferred, base))
             {
-                namesLevel.put(upper(base), base);
+                namesLevel.put(ValueMapDictionary.fold(base), base);
                 basePairs.putIfAbsent(nui, base);
             }
         }
@@ -242,7 +242,7 @@ public final class MedRtConverter implements DictionaryConverter
      */
     private static boolean accept(Map<String, String> aPreferred, String aTerm)
     {
-        String prior = aPreferred.putIfAbsent(upper(aTerm), aTerm);
+        String prior = aPreferred.putIfAbsent(ValueMapDictionary.fold(aTerm), aTerm);
         if (prior == null || prior.equals(aTerm))
         {
             return true;
@@ -271,12 +271,6 @@ public final class MedRtConverter implements DictionaryConverter
             }
         }
         return rows;
-    }
-
-
-    private static String upper(String aText)
-    {
-        return aText.toUpperCase(Locale.ROOT);
     }
 
 }

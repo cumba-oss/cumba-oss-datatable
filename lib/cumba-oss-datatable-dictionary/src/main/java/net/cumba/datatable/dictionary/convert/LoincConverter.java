@@ -17,9 +17,9 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
+import net.cumba.datatable.dictionary.house.ValueMapDictionary;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -118,7 +118,7 @@ public final class LoincConverter implements DictionaryConverter
                 {
                     continue;
                 }
-                codesLevel.putIfAbsent(upper(code), code);
+                codesLevel.putIfAbsent(ValueMapDictionary.fold(code), code);
                 if (!name.isEmpty())
                 {
                     pairs.putIfAbsent(code, name);
@@ -312,12 +312,6 @@ public final class LoincConverter implements DictionaryConverter
         }
         fields.add(field.toString());
         return fields;
-    }
-
-
-    private static String upper(String aText)
-    {
-        return aText.toUpperCase(Locale.ROOT);
     }
 
 }

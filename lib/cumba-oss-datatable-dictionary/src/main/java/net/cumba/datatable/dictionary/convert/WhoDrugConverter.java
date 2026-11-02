@@ -16,7 +16,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import net.cumba.datatable.dictionary.house.ValueMapDictionary;
 
@@ -36,8 +35,8 @@ import net.cumba.datatable.dictionary.house.ValueMapDictionary;
  * <li>{@code INA.txt} — the full ATC index. Per line: {@code [0:7]} the ATC code, {@code [7]} the
  * level digit, {@code [8:]} the ATC text.</li>
  * <li>{@code version.txt} — the release, encoded in the first line's tail:
- * {@code upper(v[-5:-2]) + "_20" + v[-2:]}, so a line ending {@code GLOBALB3Sep20} names release
- * {@code SEP_2020}.</li>
+ * {@code ValueMapDictionary.fold(v[-5:-2]) + "_20" + v[-2:]}, so a line ending
+ * {@code GLOBALB3Sep20} names release {@code SEP_2020}.</li>
  * </ul>
  *
  * <h2>⛔ {@code ATCCD} comes from {@code INA.txt}, never {@code DDA.txt}</h2>
@@ -165,7 +164,7 @@ public final class WhoDrugConverter implements DictionaryConverter
         for (String name : preferredNameByRecord.values())
         {
             register(namesPreferred, name, DRUG_FILE + " drug names");
-            namesLevel.putIfAbsent(upper(name), name);
+            namesLevel.putIfAbsent(ValueMapDictionary.fold(name), name);
         }
 
         Map<String, String> atcCodesLevel = new LinkedHashMap<>();
@@ -184,7 +183,7 @@ public final class WhoDrugConverter implements DictionaryConverter
                 continue; // a repeated code keeps its first row, like every other level
             }
             register(drugCodesPreferred, row.code(), DRUG_FILE + " drug codes");
-            drugCodesLevel.putIfAbsent(upper(row.code()), row.code());
+            drugCodesLevel.putIfAbsent(ValueMapDictionary.fold(row.code()), row.code());
             drugCodeDecodes.put(row.code(), row.name());
         }
 
@@ -194,8 +193,8 @@ public final class WhoDrugConverter implements DictionaryConverter
             String decode = preferredNameByRecord.get(row.record());
             if (decode != null)
             {
-                pairs.putIfAbsent(namesPreferred.getOrDefault(upper(row.name()), row.name()),
-                        decode);
+                pairs.putIfAbsent(namesPreferred.getOrDefault(ValueMapDictionary.fold(row.name()),
+                        row.name()), decode);
             }
         }
 
@@ -234,7 +233,7 @@ public final class WhoDrugConverter implements DictionaryConverter
         {
             return "";
         }
-        return upper(v.substring(v.length() - 5, v.length() - 2)) + "_20"
+        return ValueMapDictionary.fold(v.substring(v.length() - 5, v.length() - 2)) + "_20"
                 + v.substring(v.length() - 2);
     }
 
@@ -281,12 +280,12 @@ public final class WhoDrugConverter implements DictionaryConverter
                     continue;
                 }
                 register(codesPreferred, code, ATC_FILE + " ATC codes");
-                aCodesLevel.putIfAbsent(upper(code), code);
+                aCodesLevel.putIfAbsent(ValueMapDictionary.fold(code), code);
                 String text = line.length() > ATC_TEXT_AT ? line.substring(ATC_TEXT_AT).trim() : "";
                 if (!text.isEmpty())
                 {
                     register(textsPreferred, text, ATC_FILE + " ATC texts");
-                    aTextsLevel.putIfAbsent(upper(text), text);
+                    aTextsLevel.putIfAbsent(ValueMapDictionary.fold(text), text);
                     // one line per code: the first text of a repeated code wins, as in the levels
                     aDecodes.putIfAbsent(code, text);
                 }
@@ -305,7 +304,7 @@ public final class WhoDrugConverter implements DictionaryConverter
     private static void register(Map<String, String> aPreferred, String aTerm, String aWhere)
         throws IOException
     {
-        String prior = aPreferred.putIfAbsent(upper(aTerm), aTerm);
+        String prior = aPreferred.putIfAbsent(ValueMapDictionary.fold(aTerm), aTerm);
         if (prior != null && !prior.equals(aTerm))
         {
             throw new IOException("case conflict in the WHODrug distribution: '" + prior + "' and '"
@@ -325,12 +324,6 @@ public final class WhoDrugConverter implements DictionaryConverter
                     "a WHODrug B3 distribution must contain " + aFileName);
         }
         return file;
-    }
-
-
-    private static String upper(String aText)
-    {
-        return aText.toUpperCase(Locale.ROOT);
     }
 
 }

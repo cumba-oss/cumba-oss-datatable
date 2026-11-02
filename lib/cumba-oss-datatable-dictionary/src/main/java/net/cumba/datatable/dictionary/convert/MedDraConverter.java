@@ -17,7 +17,6 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -389,15 +388,18 @@ public final class MedDraConverter implements DictionaryConverter
     }
 
 
-    /** A name level ({@code upper(name) -> name}) and its {@code *CD} twin, from one code map. */
+    /**
+     * A name level ({@code ValueMapDictionary.fold(name) -> name}) and its {@code *CD} twin, from
+     * one code map.
+     */
     private static void putLevel(ObjectNode aLevels, String aName, Map<String, String> aByCode)
     {
         Map<String, String> names = new LinkedHashMap<>();
         Map<String, String> codes = new LinkedHashMap<>();
         for (Map.Entry<String, String> e : aByCode.entrySet())
         {
-            codes.put(upper(e.getKey()), e.getKey());
-            names.putIfAbsent(upper(e.getValue()), e.getValue());
+            codes.put(ValueMapDictionary.fold(e.getKey()), e.getKey());
+            names.putIfAbsent(ValueMapDictionary.fold(e.getValue()), e.getValue());
         }
         putAll(aLevels.putObject(aName), names);
         putAll(aLevels.putObject(aName + "CD"), codes);
@@ -414,7 +416,7 @@ public final class MedDraConverter implements DictionaryConverter
     private static void register(Map<String, String> aPreferred, String aName, String aFileName)
         throws IOException
     {
-        String prior = aPreferred.putIfAbsent(upper(aName), aName);
+        String prior = aPreferred.putIfAbsent(ValueMapDictionary.fold(aName), aName);
         if (prior != null && !prior.equals(aName))
         {
             throw new IOException("case conflict in the MedDRA distribution: '" + prior + "' and '"
@@ -454,12 +456,6 @@ public final class MedDraConverter implements DictionaryConverter
             start++;
         }
         return aLine.substring(start, end).split("\\$", -1);
-    }
-
-
-    private static String upper(String aText)
-    {
-        return aText.toUpperCase(Locale.ROOT);
     }
 
 }

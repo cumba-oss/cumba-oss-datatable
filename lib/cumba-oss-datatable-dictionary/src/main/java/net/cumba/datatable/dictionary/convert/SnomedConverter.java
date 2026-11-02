@@ -17,11 +17,11 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import net.cumba.datatable.dictionary.house.ValueMapDictionary;
 
 /**
  * Converts an unpacked SNOMED CT release — an RF2 edition or the Global Patient Set — into the
@@ -185,7 +185,7 @@ public final class SnomedConverter implements DictionaryConverter
                 {
                     continue;
                 }
-                aCodesLevel.putIfAbsent(upper(concept), concept);
+                aCodesLevel.putIfAbsent(ValueMapDictionary.fold(concept), concept);
                 if (!SYNONYM_TYPE.equals(parts[typeAt].trim()) || aPairs.containsKey(concept))
                 {
                     continue;
@@ -194,7 +194,7 @@ public final class SnomedConverter implements DictionaryConverter
                 {
                     continue;
                 }
-                aTermsLevel.putIfAbsent(upper(term), term);
+                aTermsLevel.putIfAbsent(ValueMapDictionary.fold(term), term);
                 aPairs.put(concept, term);
             }
         }
@@ -290,19 +290,13 @@ public final class SnomedConverter implements DictionaryConverter
      */
     private static boolean accept(Map<String, String> aPreferred, String aTerm)
     {
-        String prior = aPreferred.putIfAbsent(upper(aTerm), aTerm);
+        String prior = aPreferred.putIfAbsent(ValueMapDictionary.fold(aTerm), aTerm);
         if (prior == null || prior.equals(aTerm))
         {
             return true;
         }
         RawDictionaryFiles.countDroppedTerm();
         return false;
-    }
-
-
-    private static String upper(String aText)
-    {
-        return aText.toUpperCase(Locale.ROOT);
     }
 
 }

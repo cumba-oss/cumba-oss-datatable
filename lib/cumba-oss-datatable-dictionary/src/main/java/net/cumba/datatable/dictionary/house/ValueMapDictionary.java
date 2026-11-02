@@ -25,7 +25,7 @@ import org.jspecify.annotations.Nullable;
  *
  * <ul>
  * <li><b>membership</b> — the term (upper-cased) is a key of {@code levels[termType]};</li>
- * <li><b>case</b> — {@code levels[termType][upper(term)]} equals the term verbatim (the value holds
+ * <li><b>case</b> — {@code levels[termType][fold(term)]} equals the term verbatim (the value holds
  * the preferred case);</li>
  * <li><b>hierarchy-path</b> — keyed by the levels of the two variables read, the parent is in
  * {@code hierarchy_by_level[termLevel][term][parentLevel]} (runbook W2 DI1,
@@ -37,7 +37,7 @@ import org.jspecify.annotations.Nullable;
  * decode}; for a type with pair levels (MedDRA, {@link #enginePairLevels}) at the code column's
  * level only: {@code decodes[codeLevel][code] == decode} ({@link #codeDecodePairAt},
  * {@code PLAN-meddra-code-term-pairs});</li>
- * <li><b>per-term attribute</b> — {@code attributes[attr][upper(term)]}.</li>
+ * <li><b>per-term attribute</b> — {@code attributes[attr][fold(term)]}.</li>
  * </ul>
  *
  * <p>
@@ -760,9 +760,7 @@ public final class ValueMapDictionary
                     // streaming reader skips it too
                     if (e.getValue().isTextual())
                     {
-                        inner.put(
-                                LevelScopedHierarchy.canonical(canonical,
-                                        e.getKey().toUpperCase(Locale.ROOT)),
+                        inner.put(LevelScopedHierarchy.canonical(canonical, fold(e.getKey())),
                                 LevelScopedHierarchy.canonical(canonical, e.getValue().asText()));
                     }
                 }
@@ -852,7 +850,7 @@ public final class ValueMapDictionary
             Map<String, String> inner = new LinkedHashMap<>();
             for (Map.Entry<String, String> e : outer.getValue().entrySet())
             {
-                inner.put(upper(e.getKey()), e.getValue());
+                inner.put(fold(e.getKey()), e.getValue());
             }
             out.put(outer.getKey(), inner);
         }
@@ -887,10 +885,10 @@ public final class ValueMapDictionary
     {
         for (String key : aExact.keySet())
         {
-            if (!key.equals(upper(key)))
+            if (!key.equals(fold(key)))
             {
                 Map<String, String> folded = new HashMap<>();
-                aExact.forEach((code, decode) -> folded.put(upper(code), decode));
+                aExact.forEach((code, decode) -> folded.put(fold(code), decode));
                 return folded;
             }
         }
@@ -904,16 +902,9 @@ public final class ValueMapDictionary
         Map<String, List<String>> out = new LinkedHashMap<>();
         for (Map.Entry<String, List<String>> e : exact.entrySet())
         {
-            out.put(upper(e.getKey()),
-                    e.getValue().stream().map(ValueMapDictionary::upper).toList());
+            out.put(fold(e.getKey()), e.getValue().stream().map(ValueMapDictionary::fold).toList());
         }
         return out;
-    }
-
-
-    private static String upper(String s)
-    {
-        return s.toUpperCase(Locale.ROOT);
     }
 
 
@@ -931,7 +922,7 @@ public final class ValueMapDictionary
     String preferredForm(String aLevel, String aTerm)
     {
         Map<String, String> m = levels.get(aLevel);
-        return m != null ? m.get(upper(aTerm)) : null;
+        return m != null ? m.get(fold(aTerm)) : null;
     }
 
 
@@ -982,7 +973,7 @@ public final class ValueMapDictionary
         {
             return false;
         }
-        String preferred = m.get(upper(aValue));
+        String preferred = m.get(fold(aValue));
         return preferred != null && preferred.equals(aValue);
     }
 
@@ -1094,12 +1085,12 @@ public final class ValueMapDictionary
         if (level != null && !level.isEmpty())
         {
             Map<String, String> m = levels.get(level);
-            return m != null && m.containsKey(upper(term));
+            return m != null && m.containsKey(fold(term));
         }
         // No level specified: valid if present in any level.
         for (Map<String, String> m : levels.values())
         {
-            if (m.containsKey(upper(term)))
+            if (m.containsKey(fold(term)))
             {
                 return true;
             }
@@ -1123,7 +1114,7 @@ public final class ValueMapDictionary
         {
             return false;
         }
-        String preferred = m.get(upper(term));
+        String preferred = m.get(fold(term));
         return preferred != null && preferred.equals(term);
     }
 
@@ -1199,8 +1190,8 @@ public final class ValueMapDictionary
             return false;
         }
         List<String> parents = caseSensitive ? hierarchy.get(term)
-                : hierarchyFolded.get(upper(term));
-        return parents != null && parents.contains(caseSensitive ? parent : upper(parent));
+                : hierarchyFolded.get(fold(term));
+        return parents != null && parents.contains(caseSensitive ? parent : fold(parent));
     }
 
 
@@ -1227,8 +1218,10 @@ public final class ValueMapDictionary
      * {@code attributes}) maps {@code code} to {@code decode}. When {@code reg} names a registry it
      * is consulted first; otherwise every pair / attribute map is searched. When
      * {@code caseSensitive} (the D-TA-3 default) code and decode both compare verbatim; with
-     * {@code case_sensitive: false} both compare case-folded (pre-#266 the code folded while the
-     * decode compared verbatim — an asymmetry no rule authored and no flag could express).
+     * {@code case_sensitive: false} both compare under the {@link #fold upper fold} (pre-#266 the
+     * code folded while the decode compared verbatim — an asymmetry no rule authored and no flag
+     * could express; until PLAN-dictionary-case-fold the decode folded by {@code equalsIgnoreCase},
+     * which disagrees with the key's fold on {@code ß} and the Kelvin sign).
      */
     public boolean codeDecodePair(@Nullable String reg, @Nullable String code,
             @Nullable String decode, boolean caseSensitive)
@@ -1240,7 +1233,7 @@ public final class ValueMapDictionary
         }
         Map<String, Map<String, String>> p = caseSensitive ? pairs : pairsFolded;
         Map<String, Map<String, String>> a = caseSensitive ? attributes : attributesFolded;
-        String key = caseSensitive ? code : upper(code);
+        String key = caseSensitive ? code : fold(code);
         // The named registry is a *preference*: consult it first, but on a miss fall through to
         // scanning every other pairs registry AND the attributes maps (M1). Mirrors Python
         // is_valid_code_term_pair, which always iterates `pairs` + `attributes`.
@@ -1267,11 +1260,68 @@ public final class ValueMapDictionary
     }
 
 
+    /**
+     * The one case fold of the dictionary module (PLAN-dictionary-case-fold DF-Q1, owner
+     * 2026-10-30): {@code toUpperCase(Locale.ROOT)}, the engine's {@code upper()} fold. Every
+     * folded key, code, hierarchy term and {@code case_sensitive=false} comparison of the module
+     * goes through it (or {@link #foldEquals}), so a key lookup and a decode comparison agree by
+     * construction: {@code ß} folds to {@code SS} on both sides, while the Kelvin sign {@code K}
+     * (U+212A) upper-folds to itself and is <b>not</b> the letter {@code k}.
+     *
+     * @param aText
+     *            the text.
+     * @return its upper fold.
+     */
+    public static String fold(String aText)
+    {
+        return aText.toUpperCase(Locale.ROOT);
+    }
+
+
+    /**
+     * Whether two texts are equal under {@link #fold} — {@code fold(a).equals(fold(b))} — without a
+     * folded copy where it can (DF-P1, owner 2026-10-24: compare without a new converted instance):
+     * when every character of both is below U+00B5 the fold is one-to-one ({@code a-z} ↔
+     * {@code A-Z}, everything else to itself — the engine's {@code CaseFold} limit), so
+     * {@code equalsIgnoreCase} answers the same; otherwise the two folds are compared.
+     * {@code foldEquals("Straße", "STRASSE")} is {@code true}, {@code foldEquals("\u212A", "k")}
+     * {@code false}.
+     *
+     * @param a
+     *            one text.
+     * @param b
+     *            the other.
+     * @return whether their folds are equal.
+     */
+    public static boolean foldEquals(String a, String b)
+    {
+        if (belowFastLimit(a) && belowFastLimit(b))
+        {
+            return a.equalsIgnoreCase(b);
+        }
+        return fold(a).equals(fold(b));
+    }
+
+
+    /** Whether every character is below U+00B5, where the upper fold is one-to-one. */
+    private static boolean belowFastLimit(String aText)
+    {
+        for (int i = 0; i < aText.length(); i++)
+        {
+            if (aText.charAt(i) >= '\u00B5')
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+
     private static boolean decodeMatches(String decode, @Nullable String stored,
             boolean caseSensitive)
     {
         return stored != null
-                && (caseSensitive ? stored.equals(decode) : stored.equalsIgnoreCase(decode));
+                && (caseSensitive ? stored.equals(decode) : foldEquals(stored, decode));
     }
 
 
@@ -1294,7 +1344,7 @@ public final class ValueMapDictionary
         }
         Map<String, Map<String, String>> p = caseSensitive ? pairs : pairsFolded;
         Map<String, Map<String, String>> a = caseSensitive ? attributes : attributesFolded;
-        String key = caseSensitive ? code : upper(code);
+        String key = caseSensitive ? code : fold(code);
         if (reg != null && p.containsKey(reg) && p.get(reg).containsKey(key))
         {
             return true;
@@ -1391,15 +1441,16 @@ public final class ValueMapDictionary
         }
         Map<String, String> m = aCaseSensitive ? decodes.get(aCodeLevel)
                 : pairDecodesFolded.get(aCodeLevel);
-        return m != null ? m.get(aCaseSensitive ? aCode : upper(aCode)) : null;
+        return m != null ? m.get(aCaseSensitive ? aCode : fold(aCode)) : null;
     }
 
 
     /**
      * Code&harr;term pairing at the code column's level ({@code PLAN-meddra-code-term-pairs}, MP-Q1
      * (a′)): {@code aCode} decodes to {@code aDecode} in {@code decodes[aCodeLevel]}. Both compare
-     * verbatim when {@code aCaseSensitive} (the D-TA-3 default), both case-folded otherwise — the
-     * semantics of {@link #codeDecodePair}, at one level.
+     * verbatim when {@code aCaseSensitive} (the D-TA-3 default), otherwise both compare under the
+     * {@link #fold upper fold} (key and decode alike, PLAN-dictionary-case-fold) — the semantics of
+     * {@link #codeDecodePair}, at one level.
      *
      * @param aCodeLevel
      *            the code level ({@code PTCD})

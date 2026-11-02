@@ -10,7 +10,6 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
@@ -193,7 +192,8 @@ final class LevelScopedHierarchy
             boolean aCaseSensitive)
     {
         return aCaseSensitive ? onPath(exact, aTermLevel, aTerm, aParentLevel, aParent, 0, null)
-                : onPath(folded(), aTermLevel, upper(aTerm), aParentLevel, upper(aParent), 0, null);
+                : onPath(folded(), aTermLevel, ValueMapDictionary.fold(aTerm), aParentLevel,
+                        ValueMapDictionary.fold(aParent), 0, null);
     }
 
 
@@ -288,12 +288,6 @@ final class LevelScopedHierarchy
     }
 
 
-    private static String upper(String aText)
-    {
-        return aText.toUpperCase(Locale.ROOT);
-    }
-
-
     /**
      * {@code aText} upper-cased once per fold, and one instance per folded text: the memo maps
      * every text it has seen — authored or folded — to its folded instance.
@@ -305,7 +299,7 @@ final class LevelScopedHierarchy
         {
             return known;
         }
-        String folded = upper(aText);
+        String folded = ValueMapDictionary.fold(aText);
         String instance = aMemo.get(folded);
         if (instance == null)
         {

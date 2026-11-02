@@ -15,10 +15,10 @@ import java.io.IOException;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
-import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import net.cumba.datatable.dictionary.house.ValueMapDictionary;
 
 /**
  * Converts an FDA UNII distribution into the house format.
@@ -113,12 +113,12 @@ public final class UniiConverter implements DictionaryConverter
                 {
                     continue;
                 }
-                codesLevel.put(upper(code), code);
+                codesLevel.put(ValueMapDictionary.fold(code), code);
                 if (!accept(preferred, name))
                 {
                     continue;
                 }
-                namesLevel.put(upper(name), name);
+                namesLevel.put(ValueMapDictionary.fold(name), name);
                 pairs.putIfAbsent(code, name);
             }
         }
@@ -181,19 +181,13 @@ public final class UniiConverter implements DictionaryConverter
      */
     private static boolean accept(Map<String, String> aPreferred, String aTerm)
     {
-        String prior = aPreferred.putIfAbsent(upper(aTerm), aTerm);
+        String prior = aPreferred.putIfAbsent(ValueMapDictionary.fold(aTerm), aTerm);
         if (prior == null || prior.equals(aTerm))
         {
             return true;
         }
         RawDictionaryFiles.countDroppedTerm();
         return false;
-    }
-
-
-    private static String upper(String aText)
-    {
-        return aText.toUpperCase(Locale.ROOT);
     }
 
 }

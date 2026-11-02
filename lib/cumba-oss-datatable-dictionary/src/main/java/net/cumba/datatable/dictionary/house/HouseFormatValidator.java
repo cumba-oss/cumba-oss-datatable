@@ -367,18 +367,20 @@ public final class HouseFormatValidator
             {
                 String key = e.getKey();
                 String pref = e.getValue().asText();
-                if (!key.equals(upper(pref)))
+                if (!key.equals(ValueMapDictionary.fold(pref)))
                 {
                     out.add(aDict + ": levels[" + level.getKey() + "] key '" + key
                             + "' is not the case-fold of its preferred form '" + pref + "'");
                 }
-                String prior = levelPreferred.putIfAbsent(upper(pref), pref);
+                String prior = levelPreferred.putIfAbsent(ValueMapDictionary.fold(pref), pref);
                 if (prior != null && !prior.equals(pref))
                 {
                     out.add(aDict + ": levels[" + level.getKey() + "] carries two preferred forms "
-                            + "for term '" + upper(pref) + "': '" + prior + "' and '" + pref + "'");
+                            + "for term '" + ValueMapDictionary.fold(pref) + "': '" + prior
+                            + "' and '" + pref + "'");
                 }
-                forms.computeIfAbsent(upper(pref), _ -> new LinkedHashSet<>()).add(pref);
+                forms.computeIfAbsent(ValueMapDictionary.fold(pref), _ -> new LinkedHashSet<>())
+                        .add(pref);
             }
         }
         for (Map.Entry<String, JsonNode> e : fields(aRoot.path("hierarchy")))
@@ -538,7 +540,7 @@ public final class HouseFormatValidator
                     + "], which the document's levels do not carry");
             return;
         }
-        JsonNode preferred = level.get(upper(aText));
+        JsonNode preferred = level.get(ValueMapDictionary.fold(aText));
         if (preferred == null)
         {
             aOut.add(aDict + ": " + aWhere + " '" + aText + "' is not a term of level [" + aLevel
@@ -559,7 +561,7 @@ public final class HouseFormatValidator
         {
             return;
         }
-        Set<String> forms = aForms.get(upper(aText));
+        Set<String> forms = aForms.get(ValueMapDictionary.fold(aText));
         if (forms == null)
         {
             if (aMustResolve)
@@ -582,12 +584,6 @@ public final class HouseFormatValidator
     {
         return aNode.isObject() ? aNode.properties()
                 : Collections.<String, JsonNode> emptyMap().entrySet();
-    }
-
-
-    private static String upper(String aText)
-    {
-        return aText.toUpperCase(Locale.ROOT);
     }
 
 }

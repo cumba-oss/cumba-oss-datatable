@@ -338,7 +338,7 @@ public final class HouseDictionaryReader
                     }
                     String value = aParser.getText();
                     inner.put(
-                            canonical(aCanonical, aUpperKeys ? key.toUpperCase(Locale.ROOT) : key),
+                            canonical(aCanonical, aUpperKeys ? ValueMapDictionary.fold(key) : key),
                             canonical(aCanonical, value));
                 }
             }

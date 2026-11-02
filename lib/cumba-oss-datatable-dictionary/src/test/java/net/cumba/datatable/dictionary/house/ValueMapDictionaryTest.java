@@ -500,4 +500,86 @@ class ValueMapDictionaryTest
         RuntimeDictionaryProvider p = RuntimeDictionaryProvider.loadDirectory(dir);
         assertTrue(p.isAvailable("myloinc"), "a numeric type is no type: the stem keys the file");
     }
+
+    // ===== PLAN-dictionary-case-fold C6: one fold for the key and the decode =====
+
+
+    /**
+     * DF-Q1: with {@code case_sensitive=false} the decode compares under the same upper fold the
+     * key lookup uses, so {@code ß} ≡ {@code SS} on both sides (red before: the decode side used
+     * {@code equalsIgnoreCase}, which does not fold {@code ß}).
+     */
+    @Test
+    void aFoldedDecodeMatchesUnderTheUpperFold_sharpS() throws Exception
+    {
+        ValueMapDictionary pairs = ValueMapDictionary
+                .parse(MAPPER.readTree("{\"type\":\"x\",\"pairs\":{\"reg\":{\"C1\":\"Straße\"}}}"));
+        assertTrue(pairs.codeDecodePair("reg", "C1", "STRASSE", false));
+
+        ValueMapDictionary keys = ValueMapDictionary
+                .parse(MAPPER.readTree("{\"type\":\"x\",\"pairs\":{\"reg\":{\"Straße\":\"D\"}}}"));
+        assertTrue(keys.hasDecode("reg", "STRASSE", false), "the key side already folds ß");
+    }
+
+
+    /** The Kelvin sign K (U+212A) upper-folds to itself: it is not the letter k (red before). */
+    @Test
+    void theKelvinSignIsNotTheLetterK() throws Exception
+    {
+        ValueMapDictionary d = ValueMapDictionary
+                .parse(MAPPER.readTree("{\"type\":\"x\",\"pairs\":{\"reg\":{\"C1\":\"k\"}}}"));
+        assertFalse(d.codeDecodePair("reg", "C1", "K", false));
+        assertTrue(d.codeDecodePair("reg", "C1", "K", false));
+    }
+
+
+    @Test
+    void theLevelScopedPairFoldsAlike() throws Exception
+    {
+        ValueMapDictionary d = ValueMapDictionary.parse(MAPPER.readTree("""
+                {"type":"meddra","house_format":2,
+                 "levels":{"PT":{"STRASSE":"Straße"},"PTCD":{"AB1":"ab1"}},
+                 "decodes":{"PTCD":{"ab1":"Straße"}}}
+                """), ValueMapDictionary.Profile.ENGINE);
+        assertTrue(d.codeDecodePairAt("PTCD", "AB1", "STRASSE", false));
+        assertFalse(d.codeDecodePairAt("PTCD", "AB1", "STRASSE", true));
+    }
+
+
+    @Test
+    void aCaseSensitivePairStillComparesAsWritten() throws Exception
+    {
+        ValueMapDictionary d = ValueMapDictionary
+                .parse(MAPPER.readTree("{\"type\":\"x\",\"pairs\":{\"reg\":{\"C1\":\"Straße\"}}}"));
+        assertFalse(d.codeDecodePair("reg", "C1", "STRASSE", true));
+        assertTrue(d.codeDecodePair("reg", "C1", "Straße", true));
+    }
+
+
+    /**
+     * DF-P1: below U+00B5 the allocation-free {@code equalsIgnoreCase} answers exactly what the
+     * upper fold answers — every pair of characters below the limit, plus the limit character (µ,
+     * U+00B5) against Greek capital mu (U+039C), where the two differ.
+     */
+    @Test
+    void foldEqualsAgreesWithTheUpperFoldBelowTheFastLimit()
+    {
+        for (char x = 0; x < 'µ'; x++)
+        {
+            for (char y = 0; y < 'µ'; y++)
+            {
+                String a = String.valueOf(x);
+                String b = String.valueOf(y);
+                assertEquals(ValueMapDictionary.fold(a).equals(ValueMapDictionary.fold(b)),
+                        ValueMapDictionary.foldEquals(a, b), (int) x + " / " + (int) y);
+            }
+        }
+        assertEquals(ValueMapDictionary.fold("µ").equals(ValueMapDictionary.fold("Μ")),
+                ValueMapDictionary.foldEquals("µ", "Μ"));
+        assertTrue(ValueMapDictionary.foldEquals("µ", "Μ"), "µ upper-folds to Μ");
+        assertTrue(ValueMapDictionary.foldEquals("ß", "SS"));
+        assertFalse(ValueMapDictionary.foldEquals("K", "k"));
+        assertTrue(ValueMapDictionary.foldEquals("Headache", "HEADACHE"));
+        assertFalse(ValueMapDictionary.foldEquals("Headache", "Nausea"));
+    }
 }
