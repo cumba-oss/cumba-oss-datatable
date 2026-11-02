@@ -227,10 +227,8 @@ public final class LoincConverter implements DictionaryConverter
     /** A malformed record: the file, the 1-based record number, the check, an excerpt. */
     private static IOException refused(String aFile, long aRecord, List<String> aRow, String aCheck)
     {
-        String text = String.join(",", aRow);
-        String excerpt = text.length() <= 60 ? text : text.substring(0, 60) + "…";
-        return new IOException(
-                aFile + " record " + aRecord + ": " + aCheck + " ('" + excerpt + "')");
+        return new IOException(aFile + " record " + aRecord + ": " + aCheck + " ('"
+                + RawDictionaryFiles.excerpt(String.join(",", aRow)) + "')");
     }
 
 

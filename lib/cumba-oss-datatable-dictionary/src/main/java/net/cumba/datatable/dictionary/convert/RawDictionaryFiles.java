@@ -408,8 +408,22 @@ final class RawDictionaryFiles
      */
     static IOException malformed(String aFile, long aLine, String aText, String aCheck)
     {
-        String excerpt = aText.length() <= EXCERPT ? aText : aText.substring(0, EXCERPT) + "…";
-        return new IOException(aFile + " line " + aLine + ": " + aCheck + " ('" + excerpt + "')");
+        return new IOException(
+                aFile + " line " + aLine + ": " + aCheck + " ('" + excerpt(aText) + "')");
+    }
+
+
+    /**
+     * The excerpt a refusal quotes: the text itself up to 60 characters, else its first 60 and an
+     * ellipsis.
+     *
+     * @param aText
+     *            the line or record text.
+     * @return the excerpt.
+     */
+    static String excerpt(String aText)
+    {
+        return aText.length() <= EXCERPT ? aText : aText.substring(0, EXCERPT) + "…";
     }
 
 

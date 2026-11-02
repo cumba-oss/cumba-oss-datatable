@@ -231,6 +231,8 @@ class WhoDrugConverterTest
     {
         drugFile(ddRow("000001", "01", "001", "ASPIRIN"), "00000201001");
         assertRefused("DD.txt", 2, "shorter than 31 characters");
+        drugFile(ddRow("000002", "01", "001", "").substring(0, 30)); // exactly 30: no name column
+        assertRefused("DD.txt", 1, "shorter than 31 characters");
     }
 
 

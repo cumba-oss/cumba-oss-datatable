@@ -428,6 +428,10 @@ class MedDraConverterTest
                 "10019211$1001923$10019233$10029205$Headache$HEADACHES NEC"
                         + "$HEADACHES$NERVOUS SYSTEM DISORDERS$Nerv$$10029205$Y$",
                 "field 1 is not an 8-digit MedDRA code");
+        assertAppendRefused("mdhier.asc",
+                "10019211$10019231$10019233$1002920X$Headache$HEADACHES NEC"
+                        + "$HEADACHES$NERVOUS SYSTEM DISORDERS$Nerv$$10029205$Y$",
+                "field 3 is not an 8-digit MedDRA code");
     }
 
 

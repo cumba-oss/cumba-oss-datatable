@@ -266,4 +266,15 @@ class RawDictionaryFilesTest
         return file;
     }
 
+
+    /** PLAN-whodrug-format-guard-and-c3: a refusal quotes at most 60 characters of the line. */
+    @Test
+    void aRefusalQuotesAtMostSixtyCharactersOfTheLine()
+    {
+        String sixty = "x".repeat(60);
+        assertEquals(sixty, RawDictionaryFiles.excerpt(sixty), "60 characters are quoted whole");
+        assertEquals(sixty + "…", RawDictionaryFiles.excerpt(sixty + "y"));
+        assertEquals("f.txt line 7: the check ('" + sixty + "')",
+                RawDictionaryFiles.malformed("f.txt", 7, sixty, "the check").getMessage());
+    }
 }
