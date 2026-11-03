@@ -76,14 +76,14 @@ import org.jspecify.annotations.Nullable;
  * the store manifest's provenance ({@link #PROVENANCE_SOURCE}), and a re-seed never carries a
  * baseline product corrected under a different register (see {@link SeedRun}).
  */
-public final class StoreErrata
+final class StoreErrata
 {
 
     /** The register resource on the class path. */
     static final String RESOURCE = "/metadata/store/store-errata.json";
 
     /** The seed source name of {@link PickleStoreSeeder} for the {@code sources} scoping. */
-    public static final String SOURCE_PICKLE = "pickle";
+    static final String SOURCE_PICKLE = "pickle";
 
     /** The seed source name of {@link WebApiStoreSeeder} for the {@code sources} scoping. */
     static final String SOURCE_WEBAPI = "webapi";
@@ -102,16 +102,16 @@ public final class StoreErrata
             "add-field", "set-order", "remove-set", "move-field");
 
     /** One register entry; the optional members are read per kind. */
-    public record Entry(String id, String issue, String product, String kind, JsonNode node)
+    record Entry(String id, String issue, String product, String kind, JsonNode node)
     {
 
         /**
-         * The entry's locator ({@code where}: class, domain, dataset, …). Public for the engine's
-         * real-data conformance test, which reads the register's allowances.
+         * The entry's locator ({@code where}: class, domain, dataset, …). The engine's real-data
+         * conformance test reads it through the test-jar's {@code SeedFixtures.errataRegister()}.
          *
          * @return the locator's members by name
          */
-        public Map<String, String> where()
+        Map<String, String> where()
         {
             return locator(node.path("where"));
         }
@@ -235,7 +235,7 @@ public final class StoreErrata
      *             when the resource is missing or malformed — a build defect, never a runtime
      *             condition
      */
-    public static StoreErrata load()
+    static StoreErrata load()
     {
         try (InputStream in = StoreErrata.class.getResourceAsStream(RESOURCE))
         {
@@ -355,7 +355,7 @@ public final class StoreErrata
      *
      * @return the entries
      */
-    public List<Entry> entries()
+    List<Entry> entries()
     {
         return entries;
     }

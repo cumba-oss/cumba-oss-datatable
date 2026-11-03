@@ -106,7 +106,7 @@ public final class WebApiStoreSeeder
      * @param aErrataSource
      *            {@link StoreErrata#SOURCE_PICKLE} or {@link StoreErrata#SOURCE_WEBAPI}
      */
-    public WebApiStoreSeeder(CdiscLibraryAccess aAccess, String aErrataSource)
+    WebApiStoreSeeder(CdiscLibraryAccess aAccess, String aErrataSource)
     {
         errataSource = aErrataSource;
         if (!(aAccess instanceof CdiscLibraryAccessImpl impl))

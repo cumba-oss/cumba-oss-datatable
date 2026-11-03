@@ -1,5 +1,6 @@
 package net.cumba.cdisc.metadata.store.seed;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -112,6 +113,57 @@ public final class SeedFixtures
     public static CdiscLibraryAccess offlineAccess(Path aCacheDir)
     {
         return CdiscLibraryAccess.open(null, BASE_URL, aCacheDir);
+    }
+
+
+    /**
+     * A Web API seeder whose errata scoping names the pickle source — for a web-api cache GENERATED
+     * from the pickles (the engine's real-data byte-identity conformance test), which carries the
+     * pickle's encoding artefacts. The test-jar seam to the package-private
+     * {@code WebApiStoreSeeder(access, errataSource)} constructor, so production code keeps one
+     * public constructor.
+     *
+     * @param aAccess
+     *            the access to seed through
+     * @return the seeder
+     */
+    public static WebApiStoreSeeder pickleScopedWebApiSeeder(CdiscLibraryAccess aAccess)
+    {
+        return new WebApiStoreSeeder(aAccess, StoreErrata.SOURCE_PICKLE);
+    }
+
+    /**
+     * One entry of the store's errata register, as the engine's real-corpus tests read it.
+     *
+     * @param id
+     *            the entry id
+     * @param issue
+     *            the {@code CDISC-METADATA-ISSUES} row it cites
+     * @param product
+     *            the product key it corrects
+     * @param kind
+     *            the entry kind ({@code set-attribute}, {@code add-field}, …)
+     * @param node
+     *            the entry's JSON node, for the per-kind members
+     * @param where
+     *            the entry's locator members by name
+     */
+    public record ErrataRow(String id, String issue, String product, String kind, JsonNode node,
+            Map<String, String> where)
+    {
+    }
+
+    /**
+     * The store's errata register in file order — the test-jar seam to the package-private
+     * {@code StoreErrata}, so the register's API stays inside the seeder's package.
+     *
+     * @return the register's entries
+     */
+    public static List<ErrataRow> errataRegister()
+    {
+        return StoreErrata.load().entries().stream().map(
+                e -> new ErrataRow(e.id(), e.issue(), e.product(), e.kind(), e.node(), e.where()))
+                .toList();
     }
 
 
