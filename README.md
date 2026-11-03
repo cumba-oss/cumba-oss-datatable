@@ -23,7 +23,7 @@ example datasets under `testdata/` ([`testdata/README.md`](testdata/README.md)).
 
 Third-party code is otherwise consumed only as ordinary **Maven dependencies**
 (`carpet-record`, `univocity-parsers`, `excel-streaming-reader`, Jackson,
-Lombok, JSpecify); those carry no obligation beyond not misrepresenting
+Lombok, JSpecify, Pyrolite, commons-compress); those carry no obligation beyond not misrepresenting
 them, and their licences are aggregated by `license-maven-plugin`
 (`mvn license:add-third-party`).
 
@@ -32,7 +32,7 @@ them, and their licences are aggregated by `license-maven-plugin`
 > refers to the internal pre-migration Cumba codebase, not an external
 > project.
 
-Depends on **`cumba-oss-commons`** (for `cumba-oss-help`) and **`cumba-oss-formats`** (for `cumba-oss-sas-utils` and `cumba-oss-cdisc-dsj`). Both must be installed first.
+Depends on **`cumba-oss-commons`** (for `cumba-oss-help`, and `cumba-oss-cdisc-library` + `cumba-oss-web-api` for the metadata store) and **`cumba-oss-formats`** (for `cumba-oss-sas-utils` and `cumba-oss-cdisc-dsj`). Both must be installed first.
 
 ## Modules
 
@@ -41,9 +41,11 @@ Depends on **`cumba-oss-commons`** (for `cumba-oss-help`) and **`cumba-oss-forma
 | [`cumba-oss-datatable`](lib/cumba-oss-datatable/README.md) | `net.cumba.datatable` | Contracts: `IDataTable`, `IDataValue`, `ICondition`, format catalogs, the custom SPI mechanism (`GenericServiceFactory` / `GenericProviderFactory`), and the classes the conformance engine constructs or extends — `AbstractDataTable`, `ColumnCachedDataTable`, `INumericBuffer` (packed by the package-private `PackedNumericBuffer`), `DataTableMetaEncodings`, `view.OverlayDataTable`, `view.UnionDataTable`, `merge.KeyMatchIndex` — so the engine compiles against this module alone. |
 | [`cumba-oss-datatable-impl`](lib/cumba-oss-datatable-impl/README.md) | `net.cumba.datatable.impl` | Concrete implementations: the provider / library bases, the columnar `IDataBuffer` family, sort / filter / merge views, the SPI factories. |
 | [`cumba-oss-cdisc-define`](lib/cumba-oss-cdisc-define/README.md) | `net.cumba.cdisc.define` | Define-XML object model — parser, version converter (1.0 → 2.0 → 2.1), pruner, and disambiguation modules. |
+| [`cumba-oss-cdisc-metadata-store`](lib/cumba-oss-cdisc-metadata-store/README.md) | `net.cumba.cdisc.metadata.store{,.seed,.pickle,.standards}` | The CDISC metadata store: its model and zip format, the seeders and the pickle reader, and the standards API the engine and its clients read store information through. |
 | [`cumba-oss-datatable-provider-cdt`](lib/cumba-oss-datatable-provider-cdt/README.md) | `net.cumba.datatable.provider.cdt` | CDT (Cumba Data Table) text format, single- and multi-dataset. |
 | [`cumba-oss-datatable-provider-csv`](lib/cumba-oss-datatable-provider-csv/README.md) | `net.cumba.datatable.provider.csv` | CSV, built on univocity-parsers. |
 | [`cumba-oss-datatable-provider-dsj`](lib/cumba-oss-datatable-provider-dsj/README.md) | `net.cumba.datatable.provider.dsj` | Dataset-JSON v1.1 (DSJ2), via `cumba-oss-cdisc-dsj`. |
+| [`cumba-oss-datatable-study`](lib/cumba-oss-datatable-study/README.md) | `net.cumba.datatable.study` | The shared CDISC study readers below the engine: the domain of a head, split names, Trial Summary CT, the head facts and the datatable-typed view of the store. |
 | [`cumba-oss-datatable-provider-parquet`](lib/cumba-oss-datatable-provider-parquet/README.md) | `net.cumba.datatable.provider.parquet` | Parquet, via the Carpet library. |
 | [`cumba-oss-datatable-provider-sas`](lib/cumba-oss-datatable-provider-sas/README.md) | `net.cumba.datatable.provider.sas` | XPT and SAS7BDAT, via `cumba-oss-sas-utils`. |
 | [`cumba-oss-datatable-provider-xlsx`](lib/cumba-oss-datatable-provider-xlsx/README.md) | `net.cumba.datatable.provider.xlsx` | Excel, via Apache POI and excel-streaming-reader. |
@@ -60,7 +62,7 @@ Each module has its own `README.md` with coordinates and dependency detail.
 cumba-oss-commons     help · web-api · cdisc-library · bootstrap
 cumba-oss-formats     sas-utils · cdisc-dsj              (independent leaf)
       ▲                                                  (datatable depends on both)
-cumba-oss-datatable   datatable · impl · cdisc-define · providers · manager-local · testkit · dictionary
+cumba-oss-datatable   datatable · impl · cdisc-define · cdisc-metadata-store · study · providers · manager-local · testkit · dictionary
       ▲
 cumba-oss-corej       the conformance engine, and the repositories built on it
 ```
