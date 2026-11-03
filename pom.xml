@@ -332,6 +332,7 @@
         <module>lib/cumba-oss-datatable-provider-cdt</module>
         <module>lib/cumba-oss-datatable-provider-csv</module>
         <module>lib/cumba-oss-datatable-provider-dsj</module>
+        <module>lib/cumba-oss-datatable-study</module>
         <module>lib/cumba-oss-datatable-provider-parquet</module>
         <module>lib/cumba-oss-datatable-provider-sas</module>
         <module>lib/cumba-oss-datatable-provider-xlsx</module>
@@ -1409,6 +1410,17 @@
             <dependency>
                 <groupId>${project.groupId}</groupId>
                 <artifactId>cumba-oss-cdisc-metadata-store</artifactId>
+                <version>${project.version}</version>
+                <type>test-jar</type>
+            </dependency>
+            <dependency>
+                <groupId>${project.groupId}</groupId>
+                <artifactId>cumba-oss-datatable-study</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>${project.groupId}</groupId>
+                <artifactId>cumba-oss-datatable-study</artifactId>
                 <version>${project.version}</version>
                 <type>test-jar</type>
             </dependency>
