@@ -87,7 +87,8 @@ class MetadataStoreGoldenFileTest
      * fixture plus {@link CodetableFixtures#seeded()}. Only {@code manifest.json} (the declared
      * hash) and the new {@code ct/codetables.json} differ from {@link #GOLDEN}; every other entry
      * is byte-identical, which this test asserts too. Pinned 2026-11-03 from a run in which every
-     * other store test was green.
+     * other store test was green; re-pinned the same day when the fixture's key values became
+     * synthetic (ENG-D12: no codetable-derived pairing in a file shared with the OSS twin).
      */
     @Test
     void codetablesPartLayoutIsPinned() throws IOException
@@ -105,7 +106,7 @@ class MetadataStoreGoldenFileTest
                 "the codetables part moves no other entry");
     }
 
-    private static final String GOLDEN_CODETABLES_PART = "ct/codetables.json 31777ce9503ff66ffd9e9d6065f70c1e764694751e0f167c3b12e3b1c232d7d1";
+    private static final String GOLDEN_CODETABLES_PART = "ct/codetables.json 58b52fe9af16e87a2060ba4b26b37362784c080c85361fd8ff34ae2025988d2a";
 
     @Test
     void rewritingTheSameContentIsByteDeterministic() throws IOException

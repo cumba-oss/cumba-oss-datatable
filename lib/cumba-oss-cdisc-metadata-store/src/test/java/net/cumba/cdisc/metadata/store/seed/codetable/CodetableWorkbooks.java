@@ -129,8 +129,8 @@ public final class CodetableWorkbooks
 
     /**
      * A DD-shaped edition: the key {@code DTHDXCD} (code + name), {@code NY} and {@code AGEU}
-     * pairings and an "Additional Response Codelists" column. {@code AGEDTH} is paired with units
-     * only, {@code LOCDTH} with a whole codelist, {@code AUTOPIND} with NY terms.
+     * pairings and an "Additional Response Codelists" column. {@code XXTEST1} is paired with units
+     * only, {@code XXTEST3} with a whole codelist, {@code XXTEST2} with NY terms.
      *
      * @return the workbook
      */
@@ -142,11 +142,11 @@ public final class CodetableWorkbooks
                 List.of(C_CODE, header("Death Details Test Code", "DTHDXCD", "C116108"),
                         header("Death Details Test Name", "DTHDX", "C116107"), C_CODE, nyHeader,
                         C_CODE, ageuHeader, "Additional Response Codelists\n(Concept Code)"),
-                row("C1001", "AGEDTH", "Age at Death", "", "", "C25301", "DAYS", ""),
-                row("C1001", "AGEDTH", "Age at Death", "", "", "C29848", "YEARS", ""),
-                row("C1002", "AUTOPIND", "Autopsy Indicator", "C49487", "N", "", "", ""),
-                row("C1002", "AUTOPIND", "Autopsy Indicator", "C49488", "Y ", "", "", ""),
-                row("C1003", "LOCDTH", "Location of Death", "", "", "", "", "SETTING (C127262)")));
+                row("C1001", "XXTEST1", "Synthetic Test 1", "", "", "C25301", "DAYS", ""),
+                row("C1001", "XXTEST1", "Synthetic Test 1", "", "", "C29848", "YEARS", ""),
+                row("C1002", "XXTEST2", "Synthetic Test 2", "C49487", "N", "", "", ""),
+                row("C1002", "XXTEST2", "Synthetic Test 2", "C49488", "Y ", "", "", ""),
+                row("C1003", "XXTEST3", "Synthetic Test 3", "", "", "", "", "SETTING (C127262)")));
     }
 
 

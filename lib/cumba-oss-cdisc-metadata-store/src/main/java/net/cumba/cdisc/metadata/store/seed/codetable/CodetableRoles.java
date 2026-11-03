@@ -15,7 +15,7 @@ import org.jspecify.annotations.Nullable;
  * {@code LAT}, {@code SETTING}, {@code RISKSOC}, {@code PRITBCON}, {@code CCINVTYP},
  * {@code SEXORIRS}, RP {@code MODDLV} and TR {@code DPETSCRS} say neither "Response" nor "Result".
  * ⚠ The default fails toward silence: a column read as {@code RESULT} by mistake would make a test
- * paired only with units (DD {@code AGEDTH} → {@code AGEU}) fire on every number. A codetable's
+ * paired only with a unit codelist (such as {@code AGEU}) fire on every number. A codetable's
  * "Additional Response Codelists" entries are results by the column's own definition and are not
  * looked up here.
  * </p>

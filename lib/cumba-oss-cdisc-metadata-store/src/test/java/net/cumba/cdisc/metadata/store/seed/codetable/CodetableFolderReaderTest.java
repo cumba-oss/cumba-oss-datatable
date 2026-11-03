@@ -43,15 +43,15 @@ class CodetableFolderReaderTest
         assertEquals(List.of("DDTESTCD"), sheet.keyVariables());
         assertEquals("2023-06-30", sheet.sheetDate());
         assertEquals(
-                List.of(new CodetablePairing(List.of("AGEDTH"), "C66781", "AGEU", "C25301", "DAYS",
+                List.of(new CodetablePairing(List.of("XXTEST1"), "C66781", "AGEU", "C25301", "DAYS",
                         CodetableRole.UNIT),
-                        new CodetablePairing(List.of("AGEDTH"), "C66781", "AGEU", "C29848", "YEARS",
-                                CodetableRole.UNIT),
-                        new CodetablePairing(List.of("AUTOPIND"), "C66742", "NY", "C49487", "N",
+                        new CodetablePairing(List.of("XXTEST1"), "C66781", "AGEU", "C29848",
+                                "YEARS", CodetableRole.UNIT),
+                        new CodetablePairing(List.of("XXTEST2"), "C66742", "NY", "C49487", "N",
                                 CodetableRole.RESULT),
-                        new CodetablePairing(List.of("AUTOPIND"), "C66742", "NY", "C49488", "Y",
+                        new CodetablePairing(List.of("XXTEST2"), "C66742", "NY", "C49488", "Y",
                                 CodetableRole.RESULT),
-                        new CodetablePairing(List.of("LOCDTH"), "C127262", "SETTING", null, null,
+                        new CodetablePairing(List.of("XXTEST3"), "C127262", "SETTING", null, null,
                                 CodetableRole.RESULT)),
                 sheet.pairings(), "the key's Test Name is not read; a trailing blank is stripped");
         assertEquals(1, result.codetables().sources().size());
@@ -62,8 +62,8 @@ class CodetableFolderReaderTest
     /**
      * The role direction (ENG-D15): a test paired only with UNITS answers no RESULT value. This is
      * the control the plan names — plant {@code AGEU} into {@link CodetableRoles#RESULT} (and out
-     * of {@code UNIT}) and this test goes red, because {@code AGEDTH} would then be "answered" with
-     * {@code DAYS, YEARS} and every numeric {@code DDSTRESC} would fire.
+     * of {@code UNIT}) and this test goes red, because {@code XXTEST1} would then be "answered"
+     * with {@code DAYS, YEARS} and every numeric {@code DDSTRESC} would fire.
      */
     @Test
     void aTestPairedOnlyWithUnitsAnswersNoResult() throws IOException
@@ -72,7 +72,7 @@ class CodetableFolderReaderTest
         CodetableSheet sheet = only(
                 only(CodetableFolderReader.read(folder).codetables().editions()).sheets());
         List<String> answeredForAgedth = sheet.pairings().stream()
-                .filter(p -> p.keyValues().equals(List.of("AGEDTH")))
+                .filter(p -> p.keyValues().equals(List.of("XXTEST1")))
                 .filter(p -> p.role() == CodetableRole.RESULT)
                 .map(CodetablePairing::termSubmissionValue).toList();
         assertEquals(List.of(), answeredForAgedth);
@@ -93,13 +93,13 @@ class CodetableFolderReaderTest
                                 header("Tumor Identification Test Code", "TUTESTCD", "C96784"),
                                 header("Tumor Identification Test Name", "TUTEST", "C96783"),
                                 C_CODE, header("No Yes Response", "NY", "C66742"), "Notes"),
-                                row("C2001", "TUMIDENT", "Tumor Identification", "C49487", "N",
+                                row("C2001", "XXTEST7", "Synthetic Test 7", "C49487", "N",
                                         "a free-text note that is never read")))
                 .sheet("RS_CRIT Mapping 2026-03-27", List.of(
                         List.of(C_CODE, ncat, C_CODE, testcd, test, C_CODE, result, "Notes"),
-                        row("C3001", "CRIT 1.0", "C3002", "OVRLRESP", "Overall Response", "C4870",
+                        row("C3001", "CRIT 1.0", "C3002", "XXTEST4", "Synthetic Test 4", "C4870",
                                 "CR", "note"),
-                        row("", "", "C3002", "OVRLRESP", "Overall Response", "C18058", "PR", "")))
+                        row("", "", "C3002", "XXTEST4", "Synthetic Test 4", "C18058", "PR", "")))
                 .write(folder.resolve("Oncology_Codetable_Mapping_2026-09-25.xlsx"));
         CodetableFolderReader.Result read = CodetableFolderReader.read(folder);
 
@@ -111,7 +111,7 @@ class CodetableFolderReaderTest
         assertEquals("RS", rs.domain());
         assertEquals(List.of("RSCAT", "RSTESTCD"), rs.keyVariables());
         assertEquals(
-                List.of(new CodetablePairing(List.of("CRIT 1.0", "OVRLRESP"), "C96785", "ONCRSR",
+                List.of(new CodetablePairing(List.of("CRIT 1.0", "XXTEST4"), "C96785", "ONCRSR",
                         "C4870", "CR", CodetableRole.RESULT)),
                 rs.pairings(), "a row without its category pairs nothing; Notes is never read");
         CodetableSheet tu = onc.sheets().get(1);
@@ -132,8 +132,8 @@ class CodetableFolderReaderTest
                                 header("Genomic Findings Test Detail", "GFTSDTL", "C181180"),
                                 C_CODE, header("Something New", "NEWCL", "C999001"), C_CODE,
                                 header("Unit of Measure", "UNIT", "C71620")),
-                        row("C4001", "CPNUMAMP", "Copy Number Amplification", "C4002",
-                                "COPY NUMBER", "C4003", "NEWTERM", "C44256", "RATIO")))
+                        row("C4001", "XXTEST8", "Synthetic Test 8", "C4002", "COPY NUMBER", "C4003",
+                                "NEWTERM", "C44256", "RATIO")))
                 .write(folder.resolve("GF_Codetable_Mapping_2026-09-25.xlsx"));
         CodetableFolderReader.Result read = CodetableFolderReader.read(folder);
 
@@ -208,11 +208,11 @@ class CodetableFolderReaderTest
                         List.of(C_CODE, header("Subject Status Test Code", "SSTESTCD", "C124305"),
                                 header("Subject Status Test Name", "SSTEST", "C124306"), C_CODE,
                                 header("Subject Status Response", "SSTATRS", "C124304")),
-                        row("C25717", "SURVSTAT", "Survival Status", "C37987", "ALIVE")))
+                        row("C9001", "XXTEST9", "Synthetic Test 9", "C37987", "ALIVE")))
                 .write(folder.resolve("SS_Codetable_Mapping_2024-09-27.xls"));
         CodetableSheet sheet = only(
                 only(CodetableFolderReader.read(folder).codetables().editions()).sheets());
-        assertEquals(List.of(new CodetablePairing(List.of("SURVSTAT"), "C124304", "SSTATRS",
+        assertEquals(List.of(new CodetablePairing(List.of("XXTEST9"), "C124304", "SSTATRS",
                 "C37987", "ALIVE", CodetableRole.RESULT)), sheet.pairings());
     }
 
@@ -250,9 +250,9 @@ class CodetableFolderReaderTest
                                 header("Trial Summary Parameter Test Code", "TSPARMCD", "C66738"),
                                 header("Trial Summary Parameter Test Name", "TSPARM", "C67152"),
                                 C_CODE, header("SDTM Version Response", "SDTMVRS", "C160923")),
-                                row("C5001", "SDTMVER", "SDTM Version", "C5002", 1.2),
-                                row("C5001", "SDTMVER", "SDTM Version", "C5003", 2),
-                                row("C5001", "SDTMVER", "SDTM Version", "C5004",
+                                row("C5001", "XXTST10", "Synthetic Test 10", "C5002", 1.2),
+                                row("C5001", "XXTST10", "Synthetic Test 10", "C5003", 2),
+                                row("C5001", "XXTST10", "Synthetic Test 10", "C5004",
                                         new CodetableWorkbooks.Fixed(1, "0.0"))))
                 .write(folder.resolve("TS_Codetable_Mapping_2026-09-25.xlsx"));
         CodetableSheet sheet = only(
@@ -272,16 +272,16 @@ class CodetableFolderReaderTest
                                 header("Subject Characteristic Test Code", "SCTESTCD", "C74559"),
                                 header("Subject Characteristic Test Name", "SCTEST", "C103330"),
                                 C_CODE, header("Sex", "SEX", "C66731")),
-                                row("C6001", "SXCLUSE", "Sex Clinical Use", "C20197", "M"),
-                                row("C6001", "SXCLUSE", "Sex Clinical Use", "CNEW",
+                                row("C6001", "XXTST11", "Synthetic Test 11", "C20197", "M"),
+                                row("C6001", "XXTST11", "Synthetic Test 11", "CNEW",
                                         "PENDING VALUE"),
-                                row("C6001", "SXCLUSE", "Sex Clinical Use", "CNEW", "")))
+                                row("C6001", "XXTST11", "Synthetic Test 11", "CNEW", "")))
                 .write(folder.resolve("SC_Codetable_Mapping_2026-09-25.xlsx"));
         CodetableFolderReader.Result read = CodetableFolderReader.read(folder);
         assertEquals(
-                List.of(new CodetablePairing(List.of("SXCLUSE"), "C66731", "SEX", null,
+                List.of(new CodetablePairing(List.of("XXTST11"), "C66731", "SEX", null,
                         "PENDING VALUE", CodetableRole.UNCLASSIFIED),
-                        new CodetablePairing(List.of("SXCLUSE"), "C66731", "SEX", "C20197", "M",
+                        new CodetablePairing(List.of("XXTST11"), "C66731", "SEX", "C20197", "M",
                                 CodetableRole.RESULT)),
                 only(only(read.codetables().editions()).sheets()).pairings(),
                 "SEX is a RESULT though its header says neither Response nor Result; a pending"
