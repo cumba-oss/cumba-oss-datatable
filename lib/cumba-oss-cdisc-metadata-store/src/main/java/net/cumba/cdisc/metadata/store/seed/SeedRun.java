@@ -1,9 +1,7 @@
 package net.cumba.cdisc.metadata.store.seed;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -16,8 +14,6 @@ import java.util.OptionalInt;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipFile;
 import net.cumba.cdisc.metadata.store.CodetableState;
 import net.cumba.cdisc.metadata.store.MetadataStore;
 import net.cumba.cdisc.metadata.store.MetadataStoreWriter;
@@ -27,6 +23,7 @@ import net.cumba.cdisc.metadata.store.StoredCodetables;
 import net.cumba.cdisc.metadata.store.StoredCtPackage;
 import net.cumba.cdisc.metadata.store.StoredProduct;
 import net.cumba.cdisc.metadata.store.seed.codetable.CodetableFolderReader;
+import net.cumba.cdisc.metadata.store.seed.codetable.CodetablesFromNewerReaderException;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -108,11 +105,6 @@ final class SeedRun
     static final String CODETABLES_PROVENANCE_SOURCE = "store-codetables";
 
     private static final String CODETABLES_PREFIX = "codetables: ";
-
-    /** The store's optional codetables part, as its manifest declares it. */
-    private static final String CODETABLES_PART = "ct/codetables.json";
-
-    private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private final StoreSeedOptions options;
 
@@ -217,10 +209,13 @@ final class SeedRun
                 // Review REV-A M1: by the precedent of a newer-format store (openBaseline), a part
                 // this build cannot bind is never dropped by accident; the folder or refresh
                 // decides.
-                throw new IOException(aOptions.target() + ": the existing store's codetables were"
-                        + " written by a newer build (" + revisions(newer.getAsInt())
-                        + "). Refusing to drop them without an explicit refresh: re-seed with the"
-                        + " codetables folder, or with refresh");
+                // REV-C L-2: typed and NEUTRAL like that precedent - each surface recognises the
+                // cause and appends its own codetables-folder option or explicit-refresh switch.
+                CodetablesFromNewerReaderException cause = new CodetablesFromNewerReaderException(
+                        aOptions.target(), newer.getAsInt());
+                throw new IOException(
+                        cause.getMessage() + ". Refusing to drop them without an explicit refresh.",
+                        cause);
             }
             codetables = existing == null ? StoredCodetables.notSeeded() : existing.codetables();
             codetableLines = List.of(carriedCodetablesLine(aOptions, existing, codetables, newer));
@@ -243,32 +238,10 @@ final class SeedRun
     private static OptionalInt newerReaderRevision(StoreSeedOptions aOptions,
             @Nullable MetadataStore aExisting)
     {
-        boolean look = aOptions.refresh() ? Files.isRegularFile(aOptions.target())
-                : aExisting != null && aExisting.codetables().state() == CodetableState.NOT_SEEDED;
-        if (!look)
-        {
-            return OptionalInt.empty();
-        }
-        try (ZipFile zip = new ZipFile(aOptions.target().toFile()))
-        {
-            ZipEntry entry = zip.getEntry(CODETABLES_PART);
-            if (entry == null)
-            {
-                return OptionalInt.empty();
-            }
-            JsonNode revision;
-            try (InputStream in = zip.getInputStream(entry))
-            {
-                revision = MAPPER.readTree(in).path("readerRevision");
-            }
-            return revision.isInt() && revision.intValue() > CodetableFolderReader.REVISION
-                    ? OptionalInt.of(revision.intValue())
-                    : OptionalInt.empty();
-        }
-        catch (IOException e)
-        {
-            return OptionalInt.empty();
-        }
+        boolean look = aOptions.refresh() || (aExisting != null
+                && aExisting.codetables().state() == CodetableState.NOT_SEEDED);
+        return look ? CodetableFolderReader.newerReaderRevision(aOptions.target())
+                : OptionalInt.empty();
     }
 
 

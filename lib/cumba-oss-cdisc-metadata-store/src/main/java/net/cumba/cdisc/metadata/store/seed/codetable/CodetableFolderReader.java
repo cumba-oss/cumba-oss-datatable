@@ -1,7 +1,10 @@
 package net.cumba.cdisc.metadata.store.seed.codetable;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.nio.file.Files;
@@ -13,10 +16,13 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.OptionalInt;
 import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 import net.cumba.cdisc.metadata.store.CodetableEdition;
 import net.cumba.cdisc.metadata.store.CodetableRole;
 import net.cumba.cdisc.metadata.store.CodetableSheet;
@@ -60,6 +66,11 @@ public final class CodetableFolderReader
      * revision wrote reads {@link net.cumba.cdisc.metadata.store.CodetableState#OUTDATED}.
      */
     public static final int REVISION = 1;
+
+    /** The store's optional codetables part, as its manifest declares it. */
+    private static final String CODETABLES_PART = "ct/codetables.json";
+
+    private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private static final Pattern FILE_NAME = Pattern.compile(
             "(?<id>[A-Za-z][A-Za-z-]*)_Codetable_Mapping_(?<date>\\d{4}-\\d{2}-\\d{2})\\.(?:xlsx|xls)");
@@ -180,6 +191,48 @@ public final class CodetableFolderReader
 
     private CodetableFolderReader()
     {
+    }
+
+
+    /**
+     * The reader revision of a store file's codetables part when a NEWER reader than this one wrote
+     * it ({@code readerRevision > }{@link #REVISION}) — a part this build cannot bind, which
+     * {@code MetadataStore.open} therefore answers as not seeded (review REV-C L-1, L-2). Empty
+     * when the part's revision is this build's or older, when the file has no codetables part, and
+     * when the file cannot be read as a zip or the part as JSON: the answer is only ever a positive
+     * finding, never a guess. The file is read as it is, not hash-verified; a caller that needs a
+     * verified part opens the store first.
+     *
+     * @param aStoreFile
+     *            the store file
+     * @return the newer revision, or empty
+     */
+    public static OptionalInt newerReaderRevision(Path aStoreFile)
+    {
+        if (!Files.isRegularFile(aStoreFile))
+        {
+            return OptionalInt.empty();
+        }
+        try (ZipFile zip = new ZipFile(aStoreFile.toFile()))
+        {
+            ZipEntry entry = zip.getEntry(CODETABLES_PART);
+            if (entry == null)
+            {
+                return OptionalInt.empty();
+            }
+            JsonNode revision;
+            try (InputStream in = zip.getInputStream(entry))
+            {
+                revision = MAPPER.readTree(in).path("readerRevision");
+            }
+            return revision.isInt() && revision.intValue() > REVISION
+                    ? OptionalInt.of(revision.intValue())
+                    : OptionalInt.empty();
+        }
+        catch (IOException e)
+        {
+            return OptionalInt.empty();
+        }
     }
 
 

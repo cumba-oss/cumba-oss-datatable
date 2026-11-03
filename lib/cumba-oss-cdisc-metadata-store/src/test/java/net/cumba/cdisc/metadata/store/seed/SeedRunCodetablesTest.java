@@ -1,6 +1,7 @@
 package net.cumba.cdisc.metadata.store.seed;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -8,6 +9,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.OptionalInt;
 import net.cumba.cdisc.metadata.store.CodetableEdition;
 import net.cumba.cdisc.metadata.store.CodetableFixtures;
 import net.cumba.cdisc.metadata.store.CodetableState;
@@ -18,6 +20,7 @@ import net.cumba.cdisc.metadata.store.StoredCodetables;
 import net.cumba.cdisc.metadata.store.pickle.LocalPickleSource;
 import net.cumba.cdisc.metadata.store.seed.codetable.CodetableFolderReader;
 import net.cumba.cdisc.metadata.store.seed.codetable.CodetableWorkbooks;
+import net.cumba.cdisc.metadata.store.seed.codetable.CodetablesFromNewerReaderException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -134,10 +137,17 @@ class SeedRunCodetablesTest
         byte[] before = Files.readAllBytes(target);
         IOException refused = assertThrows(IOException.class,
                 () -> seed(StoreSeedOptions.of(target)));
-        assertEquals(target + ": the existing store's codetables were written by a newer build"
-                + " (reader revision " + NEWER + " > " + CodetableFolderReader.REVISION
-                + "). Refusing to drop them without an explicit refresh: re-seed with the"
-                + " codetables folder, or with refresh", refused.getMessage());
+        // REV-C L-2: NEUTRAL like openBaseline's refusal (no surface's remedy), and typed, so
+        // every surface recognises the cause and appends its own switch.
+        assertEquals("metadata store " + target + " holds codetables of reader revision " + NEWER
+                + "; this build reads revision " + CodetableFolderReader.REVISION
+                + "; they were written by a newer build. Refusing to drop them without an explicit"
+                + " refresh.", refused.getMessage());
+        CodetablesFromNewerReaderException cause = assertInstanceOf(
+                CodetablesFromNewerReaderException.class, refused.getCause());
+        assertEquals(NEWER, cause.foundRevision());
+        assertEquals(CodetableFolderReader.REVISION, cause.knownRevision());
+        assertEquals(cause.getMessage(), cause.describe());
         assertEquals(-1, java.util.Arrays.mismatch(before, Files.readAllBytes(target)),
                 "the refused seed leaves the store untouched");
     }
@@ -178,6 +188,31 @@ class SeedRunCodetablesTest
                         + NEWER + " > " + CodetableFolderReader.REVISION
                         + "), are dropped): re-seed with" + " the codetables folder"),
                 report.codetableLines());
+    }
+
+
+    @Test
+    void theAccessorFindsOnlyANewerReadersPart() throws IOException
+    {
+        assertEquals(OptionalInt.empty(), CodetableFolderReader.newerReaderRevision(target),
+                "no file");
+        writeNewerReaderBaseline();
+        assertEquals(OptionalInt.of(NEWER), CodetableFolderReader.newerReaderRevision(target),
+                "a newer reader's part");
+        MetadataStoreFixtures.populatedWriter()
+                .codetables(CodetableFixtures.seeded(CodetableFolderReader.REVISION)).write(target);
+        assertEquals(OptionalInt.empty(), CodetableFolderReader.newerReaderRevision(target),
+                "this build's revision");
+        MetadataStoreFixtures.populatedWriter().codetables(CodetableFixtures.seeded(0))
+                .write(target);
+        assertEquals(OptionalInt.empty(), CodetableFolderReader.newerReaderRevision(target),
+                "an older revision");
+        MetadataStoreFixtures.populatedWriter().write(target);
+        assertEquals(OptionalInt.empty(), CodetableFolderReader.newerReaderRevision(target),
+                "no codetables part");
+        Files.writeString(target, "not a zip");
+        assertEquals(OptionalInt.empty(), CodetableFolderReader.newerReaderRevision(target),
+                "not a zip");
     }
 
 
