@@ -49,6 +49,14 @@
             <artifactId>cumba-oss-cdisc-metadata-store</artifactId>
         </dependency>
 
+        <!-- TestMetadataFixtures: the head side of the class sniffer is tested over metadata
+             tables, as before the move. -->
+        <dependency>
+            <groupId>net.cumba</groupId>
+            <artifactId>cumba-oss-datatable-testkit</artifactId>
+            <scope>test</scope>
+        </dependency>
+
         <!-- Dependencies for JUnit testing -->
         <dependency>
             <groupId>org.junit.jupiter</groupId>

@@ -13,4 +13,18 @@
         <Bug pattern="EI_EXPOSE_REP" />
     </Match>
 
+    <!-- StandardVariable: the compact constructor stores the row's attribute map as an
+         unmodifiable view (Collections.unmodifiableMap); the standards walks build each row's map
+         and never mutate it after construction, so neither the stored nor the returned map can
+         change through the record. A copy per row would add an allocation to every walk row
+         (PLAN-metadata-store-split P4). -->
+    <Match>
+        <Class name="net.cumba.cdisc.metadata.store.standards.StandardVariable" />
+        <Field name="attributes" />
+        <Or>
+            <Bug pattern="EI_EXPOSE_REP" />
+            <Bug pattern="EI_EXPOSE_REP2" />
+        </Or>
+    </Match>
+
 </FindBugsFilter>

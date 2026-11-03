@@ -24,6 +24,7 @@ import java.util.TreeSet;
 import net.cumba.cdisc.metadata.store.MetadataStore;
 import net.cumba.cdisc.metadata.store.MetadataStoreWriter;
 import net.cumba.cdisc.metadata.store.RealCorpusLocator;
+import net.cumba.cdisc.metadata.store.standards.LibraryVariableAttributes;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -195,6 +196,30 @@ class StoreFieldManifestTest
             verify("product", store.product(PRODUCT_KEY).orElseThrow(), "product");
             verify("ctPackage", store.ctPackage(CT_ID).orElseThrow(), "ctPackage");
         }
+    }
+
+
+    /**
+     * The manifest's variable scalars are the {@code key_name} vocabulary — one statement of the
+     * set, not two. This replaces {@code StoreProjection.VARIABLE_SCALARS}, which was declared and
+     * never read.
+     */
+    @Test
+    void theKeyNameVocabularyIsExactlyTheManifestsScalarVariableFields()
+    {
+        Set<String> declared = new TreeSet<>();
+        for (JsonNode field : levels.get("variable").get("fields"))
+        {
+            if ("scalar".equals(field.get("type").asText()))
+            {
+                declared.add(field.get("field").asText());
+            }
+        }
+        assertEquals(declared, new TreeSet<>(LibraryVariableAttributes.KEYS),
+                () -> "LibraryVariableAttributes.KEYS and the field manifest's scalar variable"
+                        + " fields have drifted apart. A key served but not stored empties the"
+                        + " filter silently; a field stored but not served makes the rule a load"
+                        + " error. Frozen by " + AUDIT + FIX);
     }
 
 
