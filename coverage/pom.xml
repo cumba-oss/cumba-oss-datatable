@@ -123,6 +123,11 @@
             <artifactId>cumba-oss-datatable-dictionary</artifactId>
             <version>${project.version}</version>
         </dependency>
+        <dependency>
+            <groupId>net.cumba</groupId>
+            <artifactId>cumba-oss-cdisc-metadata-store</artifactId>
+            <version>${project.version}</version>
+        </dependency>
     </dependencies>
 
     <build>

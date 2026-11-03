@@ -1,0 +1,133 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <artifactId>cumba-oss-cdisc-metadata-store</artifactId>
+    <packaging>jar</packaging>
+    <parent>
+        <groupId>net.cumba</groupId>
+        <artifactId>cumba-oss-datatable-parent</artifactId>
+        <version>${revision}</version>
+        <relativePath>../../pom.xml</relativePath>
+    </parent>
+
+    <inceptionYear>2026</inceptionYear>
+    <!--
+        REQUIRED by Maven Central, and it must be declared HERE: <name> is one
+        of the few POM elements Maven does NOT inherit from the parent.
+    -->
+    <name>Cumba OSS Datatable :: CDISC Metadata Store</name>
+    <url>https://github.com/cumba-oss/cumba-oss-datatable</url>
+    <description>
+        The unified CDISC metadata store (our cache format for every CDISC Library read): the store
+        model and its zip format, the seeders (pickle cache and CDISC Library web API), the pickle
+        reader, the store-backed product / CT vocabulary and the standards API of the store.
+        Engine-free: the validation engine and its clients read the store from here.
+    </description>
+    <organization>
+        <name>P300</name>
+    </organization>
+
+    <properties>
+        <!-- Repo-root anchor, depth 2 (see the root pom). -->
+        <repo.root.dir>${project.basedir}/../..</repo.root.dir>
+
+        <mockito.agent>-javaagent:${org.mockito:mockito-core:jar}</mockito.agent>
+    </properties>
+
+    <dependencies>
+
+        <dependency>
+            <groupId>net.cumba</groupId>
+            <artifactId>cumba-oss-cdisc-library</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>net.cumba</groupId>
+            <artifactId>cumba-oss-web-api</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-annotations</artifactId>
+        </dependency>
+
+        <!-- Reads the Python engine's pickle metadata cache (a seed input only).
+             Pyrolite, net.razorvine:pickle, MIT License. -->
+        <dependency>
+            <groupId>net.razorvine</groupId>
+            <artifactId>pickle</artifactId>
+        </dependency>
+        <!-- TarArchiveInputStream: streams the pickle cache out of a repository source archive
+             (HttpArchivePickleSource). Apache Commons Compress, Apache License 2.0. -->
+        <dependency>
+            <groupId>org.apache.commons</groupId>
+            <artifactId>commons-compress</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.projectlombok</groupId>
+            <artifactId>lombok</artifactId>
+        </dependency>
+
+        <!-- Dependencies for JUnit testing -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter-engine</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter-api</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter-params</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.mockito</groupId>
+            <artifactId>mockito-core</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.mockito</groupId>
+            <artifactId>mockito-junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <!--
+                     Publish the shared store fixtures (MetadataStoreFixtures, CorruptStores,
+                     RealCorpusLocator, SeedFixtures, LoggerCapture) as a test-jar: the engine's
+                     staying store tests and the corpus fixtures build their stores with them.
+                -->
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-jar-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>test-jar</id>
+                        <goals>
+                            <goal>test-jar</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+
+</project>

@@ -136,6 +136,12 @@
              profile (active unless -Dnullaway.disabled) fills nullaway.extraArgs;
              jspecify supplies the @Nullable / @NonNull / @NullMarked annotations. -->
         <dependency.jspecify.version>1.0.1</dependency.jspecify.version>
+
+        <!-- The metadata store module (cumba-oss-cdisc-metadata-store): Pyrolite (net.razorvine:pickle,
+             MIT) reads the Python engine's pickled metadata cache, the seed input; commons-compress
+             (Apache-2.0) opens the tar that cache ships in. Same versions as the cumba-oss-corej root pom. -->
+        <dependency.pyrolite.version>1.5</dependency.pyrolite.version>
+        <dependency.commons-compress.version>1.28.0</dependency.commons-compress.version>
         <dependency.nullaway.version>0.14.2</dependency.nullaway.version>
 
         <plugin.git-commit-id-maven-plugin.version>10.0.1</plugin.git-commit-id-maven-plugin.version>
@@ -322,6 +328,7 @@
         <module>lib/cumba-oss-datatable</module>
         <module>lib/cumba-oss-datatable-impl</module>
         <module>lib/cumba-oss-cdisc-define</module>
+        <module>lib/cumba-oss-cdisc-metadata-store</module>
         <module>lib/cumba-oss-datatable-provider-cdt</module>
         <module>lib/cumba-oss-datatable-provider-csv</module>
         <module>lib/cumba-oss-datatable-provider-dsj</module>
@@ -1271,6 +1278,8 @@
 
             <!-- Upstream cumba-oss-commons modules (released separately). -->
             <dependency><groupId>net.cumba</groupId><artifactId>cumba-oss-help</artifactId><version>${dependency.cumba-oss-commons.version}</version></dependency>
+            <dependency><groupId>net.cumba</groupId><artifactId>cumba-oss-web-api</artifactId><version>${dependency.cumba-oss-commons.version}</version></dependency>
+            <dependency><groupId>net.cumba</groupId><artifactId>cumba-oss-cdisc-library</artifactId><version>${dependency.cumba-oss-commons.version}</version></dependency>
 
             <!-- Upstream cumba-oss-formats modules (released separately). -->
             <dependency><groupId>net.cumba</groupId><artifactId>cumba-oss-sas-utils</artifactId><version>${dependency.cumba-oss-formats.version}</version></dependency>
@@ -1359,6 +1368,19 @@
                 <version>4.7.7</version>
             </dependency>
 
+            <!-- The metadata store's seed inputs (cumba-oss-cdisc-metadata-store): Pyrolite (MIT)
+                 and commons-compress (Apache-2.0). -->
+            <dependency>
+                <groupId>net.razorvine</groupId>
+                <artifactId>pickle</artifactId>
+                <version>${dependency.pyrolite.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.commons</groupId>
+                <artifactId>commons-compress</artifactId>
+                <version>${dependency.commons-compress.version}</version>
+            </dependency>
+
             <!-- JSpecify nullability annotations. Declared once in the project-wide
                  <dependencies> block below so every module inherits it (NullAway
                  needs @Nullable / @NonNull / @NullMarked importable everywhere). -->
@@ -1378,6 +1400,17 @@
                 <groupId>${project.groupId}</groupId>
                 <artifactId>cumba-oss-datatable-dictionary</artifactId>
                 <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>${project.groupId}</groupId>
+                <artifactId>cumba-oss-cdisc-metadata-store</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>${project.groupId}</groupId>
+                <artifactId>cumba-oss-cdisc-metadata-store</artifactId>
+                <version>${project.version}</version>
+                <type>test-jar</type>
             </dependency>
 </dependencies>
     </dependencyManagement>
