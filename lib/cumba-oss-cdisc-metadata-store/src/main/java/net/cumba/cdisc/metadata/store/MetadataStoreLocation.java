@@ -5,9 +5,13 @@ import java.nio.file.Path;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Where the unified metadata store file is configured — the <b>one</b> store-location rule
- * (PLAN-metadata-store-split MS-Q9 (8)): every surface that opens the configured store resolves it
- * here, so the explicit-first / environment / system-property order cannot drift between copies.
+ * Where the unified metadata store file is configured for an <b>engine run</b> — the engine run's
+ * store-location rule plus the names both rules share ({@link #STORE_ENV},
+ * {@link #STORE_PROPERTY}). There are two location rules, different on purpose
+ * (PLAN-metadata-store-split MS-Q9 (8)): this one (explicit → environment → system property,
+ * {@code null} unless the file exists) serves the engine run, while the managers and the clients
+ * resolve through {@code cumba-datatable}'s {@code MetadataCacheLocator} cascade (an administrator
+ * lock first, an explicit path returned even when missing, then the app default).
  */
 public final class MetadataStoreLocation
 {

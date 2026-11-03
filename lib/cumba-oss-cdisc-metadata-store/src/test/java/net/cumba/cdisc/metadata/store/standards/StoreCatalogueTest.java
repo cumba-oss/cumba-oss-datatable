@@ -177,6 +177,11 @@ class StoreCatalogueTest
         assertEquals(Optional.of(MODEL), MetadataProductKeys.modelKeyOf("/mdr/sdtm/2.0"));
         assertEquals(Optional.of(MODEL), MetadataProductKeys.modelKeyOf("/mdr/sdtm/2-0/"));
         assertEquals(Optional.empty(), MetadataProductKeys.modelKeyOf("/mdr/sdtm"));
+        // a foreign href derives no key (the retired StoreLibraryProvider.modelProduct required
+        // the /mdr/ prefix): no garbage miss key from a link of another shape
+        assertEquals(Optional.empty(), MetadataProductKeys.modelKeyOf("/foo/sdtm/2-0"));
+        assertEquals(Optional.empty(), MetadataProductKeys.modelKeyOf("mdr/sdtm/2-0/x"));
+        assertEquals(Optional.empty(), MetadataProductKeys.modelKeyOf("x/mdr/sdtm/2-0"));
         assertEquals(Optional.empty(), MetadataProductKeys.modelKeyOf(""));
         assertEquals(Optional.empty(), MetadataProductKeys.modelKeyOf(null));
         try (MetadataStore store = store())

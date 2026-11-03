@@ -210,8 +210,9 @@ public final class MetadataProductKeys
      *
      * @param aModelHref
      *            the IG product's model link, or {@code null}
-     * @return the model's store key, or empty when the IG names no model or the link has fewer than
-     *         three path segments
+     * @return the model's store key, or empty when the IG names no model, the link is no
+     *         {@code /mdr/} link (a foreign href never derives a key) or it has fewer than three
+     *         path segments
      */
     public static Optional<String> modelKeyOf(@Nullable String aModelHref)
     {
@@ -221,7 +222,7 @@ public final class MetadataProductKeys
         }
         String[] parts = aModelHref.split("/", -1);
         // /mdr/<standard>/<version> → parts = ["", "mdr", standard, version]
-        if (parts.length < 4)
+        if (parts.length < 4 || !parts[0].isEmpty() || !"mdr".equals(parts[1]))
         {
             return Optional.empty();
         }
