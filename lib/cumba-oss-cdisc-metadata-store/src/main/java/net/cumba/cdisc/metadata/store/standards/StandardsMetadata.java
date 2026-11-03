@@ -214,31 +214,15 @@ public final class StandardsMetadata
 
 
     /**
-     * The IG's underlying model product, resolved from its {@code modelHref}
-     * ({@code /mdr/<std>/<ver>} → store key {@code models/<std>/<ver>} — the same derivation as the
-     * deleted {@code PickleProductSource.modelKeyFromIg} used). {@code null} when the IG names no
-     * model or the store lacks it (the provider then falls through to the canonical SUPPQUAL list,
-     * tier C).
+     * The IG's underlying model product, resolved from its {@code modelHref} through the one
+     * derivation of the link ({@link MetadataProductKeys#modelKeyOf}: {@code /mdr/<std>/<ver>} →
+     * store key {@code models/<std>/<ver>}, the same derivation the deleted
+     * {@code PickleProductSource.modelKeyFromIg} used). {@code null} when the IG names no model or
+     * the store lacks it (the provider then falls through to the canonical SUPPQUAL list, tier C).
      */
     private static @Nullable StoredProduct modelFor(MetadataStore store, StoredProduct aIgProduct)
     {
-        String href = aIgProduct.modelHref();
-        if (href == null)
-        {
-            return null;
-        }
-        String[] parts = href.split("/", -1);
-        // /mdr/<standard>/<version> → parts = ["", "mdr", standard, version]
-        if (parts.length < 4)
-        {
-            return null;
-        }
-        String standard = parts[2];
-        String version = parts[3];
-        if (version.startsWith(standard + "-"))
-        {
-            version = version.substring(standard.length() + 1);
-        }
-        return store.product("models/" + standard + "/" + version.replace('.', '-')).orElse(null);
+        return MetadataProductKeys.modelKeyOf(aIgProduct.modelHref()).flatMap(store::product)
+                .orElse(null);
     }
 }

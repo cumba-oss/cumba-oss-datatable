@@ -574,6 +574,105 @@ public final class StoreStandardsView implements StandardsView
     }
 
 
+    @Override
+    public List<SourcedStructure> governingStructures(List<String> aStructures,
+            List<String> aSubclassTokens)
+    {
+        for (String token : aStructures)
+        {
+            if (token == null || token.isBlank())
+            {
+                continue;
+            }
+            List<SourcedStructure> out = new ArrayList<>();
+            for (GoverningTier tier : governingTiers(token, aSubclassTokens))
+            {
+                out.addAll(tier.structures());
+            }
+            if (!out.isEmpty())
+            {
+                return List.copyOf(out);
+            }
+        }
+        return List.of();
+    }
+
+
+    @Override
+    public LibraryTemplates.Candidates templateCandidates(List<String> aStructures,
+            List<String> aSubclassTokens,
+            Function<SourcedStructure, List<LibraryTemplates.Entry>> aEntries)
+    {
+        // T2 review H1: the chain stays TIERED (subclass, then base) so ambiguity is judged within
+        // one tier and the most specific tier governs — see LibraryTemplates.Candidates#ofTiers.
+        List<List<LibraryTemplates.Entry>> own = governingEntryTiers(aStructures, aSubclassTokens,
+                aEntries);
+        List<List<LibraryTemplates.Entry>> adsl = new ArrayList<>();
+        if (!aStructures.contains(AdamDataStructureDetector.ADSL))
+        {
+            for (GoverningTier tier : governingTiers(AdamDataStructureDetector.ADSL, List.of()))
+            {
+                adsl.add(entriesOfTier(tier, aEntries));
+            }
+        }
+        // The stems are a naming convention of the IG, published under BDS alone; a column of any
+        // structure — a sponsor RANDSDT in ADSL — is governed by them, so they are pooled across
+        // every structure of every declared product, declaration order first.
+        List<LibraryTemplates.Entry> stems = new ArrayList<>();
+        for (DeclaredAdamProduct declared : adamProducts())
+        {
+            for (StoredDataStructure ds : declared.product().dataStructures())
+            {
+                stems.addAll(LibraryTemplates
+                        .stemsOf(aEntries.apply(new SourcedStructure(declared.cacheKey(), ds))));
+            }
+        }
+        return LibraryTemplates.Candidates.ofTiers(own, adsl, LibraryTemplates.stemsOf(stems));
+    }
+
+
+    /**
+     * {@link #governingStructures}, tier by tier: the entries of each tier of the first structure
+     * token with a governing chain, most specific tier first; empty when no token has one.
+     */
+    private List<List<LibraryTemplates.Entry>> governingEntryTiers(List<String> aStructures,
+            List<String> aSubclassTokens,
+            Function<SourcedStructure, List<LibraryTemplates.Entry>> aEntries)
+    {
+        for (String token : aStructures)
+        {
+            if (token == null || token.isBlank())
+            {
+                continue;
+            }
+            List<List<LibraryTemplates.Entry>> out = new ArrayList<>();
+            boolean anyStructure = false;
+            for (GoverningTier tier : governingTiers(token, aSubclassTokens))
+            {
+                anyStructure |= !tier.structures().isEmpty();
+                out.add(entriesOfTier(tier, aEntries));
+            }
+            if (anyStructure)
+            {
+                return List.copyOf(out);
+            }
+        }
+        return List.of();
+    }
+
+
+    private static List<LibraryTemplates.Entry> entriesOfTier(GoverningTier aTier,
+            Function<SourcedStructure, List<LibraryTemplates.Entry>> aEntries)
+    {
+        List<LibraryTemplates.Entry> out = new ArrayList<>();
+        for (SourcedStructure sourced : aTier.structures())
+        {
+            out.addAll(aEntries.apply(sourced));
+        }
+        return out;
+    }
+
+
     /**
      * The governing chain for {@code aPooled} — the candidate structures for one token, pooled
      * across <b>every</b> declared product in the user's precedence order. One tier per detected

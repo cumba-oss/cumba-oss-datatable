@@ -1,15 +1,25 @@
 package net.cumba.cdisc.metadata.store.standards;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
+import java.util.function.Consumer;
+import net.cumba.cdisc.metadata.store.MetadataProductKeys;
 import net.cumba.cdisc.metadata.store.MetadataStore;
 import net.cumba.cdisc.metadata.store.Presence;
+import net.cumba.cdisc.metadata.store.StoredProduct;
+import org.jspecify.annotations.Nullable;
 
 /**
  * What a metadata store holds, asked without binding a standard: a CT package's presence, whether a
- * product is served, the published CT packages.
+ * product is served, the published CT packages, the products and versions of a standard, an IG's
+ * model and datasets, the CT binding of a Define-XML check and the labels a Define-XML document
+ * names (PLAN-metadata-store-split P4, MS-Q6).
  */
 public final class StoreCatalogue
 {
+
+    private static final String STANDARDS = "standards/";
 
     private final MetadataStore store;
 
@@ -41,5 +51,135 @@ public final class StoreCatalogue
     public List<String> publishedCtPackages()
     {
         return store.publishedCtPackages();
+    }
+
+
+    /** Every product key the store holds, in the store's catalogue order. */
+    public List<String> productCatalogue()
+    {
+        return store.productCatalogue();
+    }
+
+
+    /**
+     * The IG product keys the store holds for one SDTM / SEND-family standard, in catalogue order:
+     * {@code SDTMIG} → {@code standards/sdtmig/3-2}, {@code standards/sdtmig/3-4}, … (a variant's
+     * own products excluded); {@code SENDIG-AR} → {@code standards/sendig/ar-1-0}. The name folds
+     * as {@link MetadataProductKeys.IgFamily#of} folds it; empty for a standard outside the two
+     * families (D-10). As of the seed (D-13).
+     */
+    public List<String> products(String aStandardName)
+    {
+        MetadataProductKeys.IgFamily family = MetadataProductKeys.IgFamily.of(aStandardName);
+        if (family == null)
+        {
+            return List.of();
+        }
+        String prefix = STANDARDS + family.family() + "/";
+        List<String> keys = new ArrayList<>();
+        for (String key : store.productCatalogue())
+        {
+            if (versionOf(key, prefix, family) != null)
+            {
+                keys.add(key);
+            }
+        }
+        return List.copyOf(keys);
+    }
+
+
+    /**
+     * The versions of {@link #products}, dotted ({@code 3.4}, {@code 1.0}), in the same order — the
+     * published versions a Define-XML document's standard can be checked against (D-13).
+     */
+    public List<String> publishedStandardVersions(String aStandardName)
+    {
+        MetadataProductKeys.IgFamily family = MetadataProductKeys.IgFamily.of(aStandardName);
+        if (family == null)
+        {
+            return List.of();
+        }
+        String prefix = STANDARDS + family.family() + "/";
+        List<String> versions = new ArrayList<>();
+        for (String key : store.productCatalogue())
+        {
+            String version = versionOf(key, prefix, family);
+            if (version != null)
+            {
+                versions.add(version);
+            }
+        }
+        return List.copyOf(versions);
+    }
+
+
+    /**
+     * The dotted version a catalogue key names for the family, or {@code null} when the key is not
+     * one of the family's (variant) products: a plain family takes a digit-led single segment, a
+     * variant its {@code <variant>-} prefixed segment.
+     */
+    private static @Nullable String versionOf(String aKey, String aPrefix,
+            MetadataProductKeys.IgFamily aFamily)
+    {
+        if (!aKey.startsWith(aPrefix))
+        {
+            return null;
+        }
+        String tail = aKey.substring(aPrefix.length());
+        if (aFamily.variant().isEmpty())
+        {
+            return !tail.isEmpty() && Character.isDigit(tail.charAt(0)) && !tail.contains("/")
+                    ? tail.replace('-', '.')
+                    : null;
+        }
+        return tail.startsWith(aFamily.variant() + "-")
+                ? tail.substring(aFamily.variant().length() + 1).replace('-', '.')
+                : null;
+    }
+
+
+    /**
+     * The model an IG product is built on ({@link MetadataProductKeys#modelKeyOf} of its
+     * {@code modelHref}), as stored — models are never composed; empty when the IG names no model
+     * or the store lacks it.
+     */
+    public Optional<StoredProduct> modelOf(StoredProduct aIgProduct)
+    {
+        return MetadataProductKeys.modelKeyOf(aIgProduct.modelHref()).flatMap(store::product);
+    }
+
+
+    /**
+     * The datasets an IG product files — each with its class, data structure, subclass and the
+     * variable names the standard (and its model, {@link #modelOf}) declares for it
+     * ({@link CatalogueDataset}); an ADaM IG's data structures. The product as given: a caller that
+     * wants the base-IG view passes {@code BaseIgView.productOf}'s product.
+     */
+    public List<CatalogueDataset> datasets(StoredProduct aIgProduct)
+    {
+        return CatalogueDataset.of(aIgProduct, modelOf(aIgProduct).orElse(null));
+    }
+
+
+    /**
+     * The CT packages {@code aPackageIds} bound for a Define-XML check, in precedence order
+     * ({@link CtBinding}).
+     *
+     * @throws IllegalStateException
+     *             if a package is not held — the caller checks presence first (D3)
+     */
+    public CtBinding ctBinding(List<String> aPackageIds)
+    {
+        return CtBinding.of(store, aPackageIds);
+    }
+
+
+    /**
+     * The IG and model labels a Define-XML document names ({@link StoreLabels}); every product key
+     * asked for and not held is reported once to {@code aMissed} (D-14).
+     */
+    public StoreLabels labels(Consumer<String> aMissed)
+    {
+        return new StoreLabels(store, aMissed);
     }
 }

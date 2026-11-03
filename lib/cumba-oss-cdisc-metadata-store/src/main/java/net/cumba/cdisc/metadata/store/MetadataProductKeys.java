@@ -199,6 +199,41 @@ public final class MetadataProductKeys
         return Optional.of("standards/" + family.family() + "/" + tail);
     }
 
+
+    /**
+     * The store key of the model an IG product is built on, from the IG's model link
+     * ({@code /mdr/<standard>/<version>} → {@code models/<standard>/<version>}): a version spelled
+     * with its standard ({@code sdtm-2-0}) loses the prefix, a dotted one ({@code 2.0}) takes the
+     * dash form, a trailing path segment is ignored. The one derivation of the IG → model link —
+     * the rule run's model walk, the Define-XML label lookups and the rule editor's scope universe
+     * all read the model through it (PLAN-metadata-store-split P4, MS-Q9 (4)).
+     *
+     * @param aModelHref
+     *            the IG product's model link, or {@code null}
+     * @return the model's store key, or empty when the IG names no model or the link has fewer than
+     *         three path segments
+     */
+    public static Optional<String> modelKeyOf(@Nullable String aModelHref)
+    {
+        if (aModelHref == null)
+        {
+            return Optional.empty();
+        }
+        String[] parts = aModelHref.split("/", -1);
+        // /mdr/<standard>/<version> → parts = ["", "mdr", standard, version]
+        if (parts.length < 4)
+        {
+            return Optional.empty();
+        }
+        String standard = parts[2];
+        String version = parts[3];
+        if (version.startsWith(standard + "-"))
+        {
+            version = version.substring(standard.length() + 1);
+        }
+        return Optional.of("models/" + standard + "/" + version.replace('.', '-'));
+    }
+
     /**
      * The {@code (standard, version)} pair to hand
      * {@code StoreMetadataProviderFactory.forSdtm(standard, version)} for an SDTM-family product

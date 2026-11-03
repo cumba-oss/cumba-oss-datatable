@@ -146,6 +146,33 @@ public interface StandardsView
 
 
     /**
+     * The governing chain's structures for the first of {@code aStructures} that has one (a blank
+     * token is skipped), every tier flattened, most specific first; empty when none does — the
+     * structures whose published names a dataset of those structures is ordered by.
+     */
+    List<SourcedStructure> governingStructures(List<String> aStructures,
+            List<String> aSubclassTokens);
+
+
+    /**
+     * The template candidates ({@link LibraryTemplates.Candidates}) a column of a dataset with
+     * these structure and subclass tokens resolves against: the governing chain of the first token
+     * that has one, tier by tier; the ADSL chain unless the dataset is ADSL itself (D9: an ADSL
+     * variable copied into a BDS or OCCDS dataset keeps its ADSL definition); and the stems pooled
+     * across every structure of every declared product. Not memoised — the caller builds a set once
+     * per (structures, subclasses) and shares it.
+     *
+     * @param aEntries
+     *            the entries of one sourced structure: {@link LibraryTemplates#storedEntries} of
+     *            its structure, or the caller's own reader where it holds a richer view of the same
+     *            product (the rule engine reads the first declared product's library view)
+     */
+    LibraryTemplates.Candidates templateCandidates(List<String> aStructures,
+            List<String> aSubclassTokens,
+            Function<SourcedStructure, List<LibraryTemplates.Entry>> aEntries);
+
+
+    /**
      * The ADaM walk of a dataset: the structure named {@code aDomain}, else the structures its
      * declared class (or the conventional BDS prefix) resolves to through the governing chain.
      *

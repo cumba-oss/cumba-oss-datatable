@@ -23,7 +23,9 @@
     <description>
         The shared CDISC study readers below the engine: what a
         loaded data set says about itself as CDISC data - the CDISC domain of a data set's head,
-        the canonical unsplit name of a split data set, the CT versions a Trial Summary states.
+        the canonical unsplit name of a split data set, the CT versions a Trial Summary states,
+        the value facts of a head the store's standards API reads, and the datatable-typed view of
+        the store's products (CdiscLibraryMetadataLibrary).
         One implementation for the validation engine and its clients; depends on
         the cumba-oss-datatable API and the CDISC metadata store only - no conformance engine.
     </description>
@@ -49,6 +51,14 @@
             <artifactId>cumba-oss-cdisc-metadata-store</artifactId>
         </dependency>
 
+        <!-- ApiModelProjection / CtPackageRef: the moved CdiscLibraryMetadataLibrary tests build
+             their products as api-model fixtures projected onto the store's records. -->
+        <dependency>
+            <groupId>net.cumba</groupId>
+            <artifactId>cumba-oss-cdisc-metadata-store</artifactId>
+            <type>test-jar</type>
+            <scope>test</scope>
+        </dependency>
         <!-- TestMetadataFixtures: the head side of the class sniffer is tested over metadata
              tables, as before the move. -->
         <dependency>
@@ -80,5 +90,27 @@
         </dependency>
 
     </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <!--
+                     Publish the api-model test glue (ApiModelLibraries) as a test-jar: the engine's
+                     test glue of the same name forwards its library factories to it, so the
+                     moved CdiscLibraryMetadataLibrary keeps one fixture seam.
+                -->
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-jar-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>test-jar</id>
+                        <goals>
+                            <goal>test-jar</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
 
 </project>
