@@ -22,9 +22,24 @@ Compress (Apache License 2.0). The two seed-input libraries are ordinary Maven d
 | `net.cumba.cdisc.metadata.store` | the store model (`Stored*` records), the zip format (`ZipMetadataStore`, `MetadataStoreWriter`, `StoreFormat`, `Varint`), `MetadataProductKeys`, `MetadataProductCatalogue`, `CtSelection`, `CtStandardRef`, `BaseIgView`, `MetadataStoreLocation` (the engine run's location rule) |
 | `net.cumba.cdisc.metadata.store.seed` | the seeders (`PickleStoreSeeder`, `WebApiStoreSeeder`, `SeedRun`), the store errata and supplements, `CdiscLibraryAccess` |
 | `net.cumba.cdisc.metadata.store.pickle` | the pickle cache reader and its sources (local, HTTP archive) — a seed input only |
-| `net.cumba.cdisc.metadata.store.standards` | the standards API of the store: value-keyed questions (model and IG variables per domain and class, labels, codelists, CT, products, keys) answered with their provenance (`StandardsMetadata`, `StandardsView`, `StoreCatalogue`, `CatalogueDataset`, `Answer`, `Provenance`), and the value-keyed vocabulary (`DatasetClassLadder`, `DomainClassMap`, the ADaM structure and subclass detectors, `DeclaredAdamProducts`, `UsageRestrictions`, `ProductKeyResolver`, `LibraryTemplates`) |
+| `net.cumba.cdisc.metadata.store.standards` | the standards API of the store: value-keyed questions (model and IG variables per domain and class, labels, codelists, CT, products, keys) answered with their provenance (`StandardsMetadata`, `StandardsView`, `StoreCatalogue`, `CatalogueDataset`, `Answer`, `Provenance`), and the value-keyed vocabulary (`DatasetClassLadder`, `DomainClassMap`, the ADaM structure and subclass detectors, `AdamStructures`, `DeclaredAdamProducts`, `UsageRestrictions`, `ProductKeyResolver`, `LibraryTemplates`) |
 
 Resources: `metadata/store/*.json` (the field manifest, errata and supplements) and
 `metadata/domain-class-map.json`. The shared store fixtures (`MetadataStoreFixtures`,
 `CorruptStores`, `RealCorpusLocator`, `SeedFixtures`, `LoggerCapture`, the api-model projection)
-are published as this module's test-jar.
+are published as this module's test-jar; `SeedFixtures` also carries the test-jar seams to the
+package-private errata register and the pickle-scoped Web API seeder the engine's real-corpus
+tests use.
+
+## Tests that read the real pickle corpus
+
+The seeder tests (`PickleStoreSeederTest`, `WebApiStoreSeederTest`, `StoreSeederConformanceTest`,
+…) run over the synthetic fixtures (`SeedFixtures`) and need no corpus. Two tests read the REAL
+CDISC pickle corpus, both to check the seed input itself: `PickleIgModelLinkGuardTest` (every
+SDTM-family IG in the corpus still links its Model) and leg 5 of `StoreFieldManifestTest` (every
+key the corpus publishes is a stored field or a recorded exclusion; without the corpus it walks
+only the synthetic fixtures). Point `CDISC_PICKLE_CACHE_DIR` (or `-Dcdisc.pickle.cache.dir`) at
+one; the corpus is not part of this repository and has no location it can be assumed to occupy.
+Without it they skip (`assumeTrue`). The real-corpus seed conformance and errata tests
+(`StoreSeederRealDataConformanceTest`, `StoreErrataRealCorpusTest`) live in
+`cumba-oss-corej-core` (repository `cumba-oss-corej`).

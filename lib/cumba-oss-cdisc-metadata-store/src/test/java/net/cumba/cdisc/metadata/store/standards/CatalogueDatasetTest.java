@@ -1,10 +1,12 @@
 package net.cumba.cdisc.metadata.store.standards;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
@@ -16,6 +18,10 @@ import net.cumba.cdisc.metadata.store.StoredDataset;
 import net.cumba.cdisc.metadata.store.StoredProduct;
 import net.cumba.cdisc.metadata.store.StoredVariable;
 import net.cumba.cdisc.metadata.store.StoredVariableSet;
+import net.cumba.cdisc.metadata.store.pickle.LocalPickleSource;
+import net.cumba.cdisc.metadata.store.seed.PickleStoreSeeder;
+import net.cumba.cdisc.metadata.store.seed.SeedFixtures;
+import net.cumba.cdisc.metadata.store.seed.StoreSeedOptions;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -195,6 +201,43 @@ class CatalogueDatasetTest
             assertEquals(List.of(), adsl.modelClassVariables());
             assertEquals("ADSL", adsl.structure().name());
             assertEquals(List.of("USUBJID"), names(adsl.structureVariables()));
+        }
+    }
+
+
+    /**
+     * Over a store SEEDED from the seed fixtures (the production pickle seeder, not a hand-built
+     * product): an ADaM IG files no datasets under classes and none at the top, so every unit the
+     * catalogue serves is a data structure with no dataset record, no owning class and no model.
+     * Pins the premise the ADaM branch of {@code CatalogueDataset.of} rests on.
+     */
+    @Test
+    void aSeededAdamIgFilesNoClassOwnedDatasets() throws IOException
+    {
+        Path pickles = Files.createDirectories(tempDir.resolve("pickles"));
+        SeedFixtures.writePickleDir(pickles);
+        Path file = tempDir.resolve("seeded.zip");
+        new PickleStoreSeeder(new LocalPickleSource(pickles)).seed(StoreSeedOptions.of(file));
+        try (MetadataStore store = MetadataStore.open(file))
+        {
+            StoredProduct adam = store.product(SeedFixtures.ADAM_KEY).orElseThrow();
+            assertEquals(List.of(), adam.datasets(), "no top-level datasets");
+            assertEquals(List.of(),
+                    adam.classes().stream().filter(c -> !c.datasets().isEmpty()).toList(),
+                    "no class files a dataset");
+            List<CatalogueDataset> units = new StoreCatalogue(store).datasets(adam);
+            assertEquals(List.of("ADSL"), units.stream().map(CatalogueDataset::name).toList());
+            for (CatalogueDataset unit : units)
+            {
+                assertNull(unit.dataset(), unit.name());
+                assertNull(unit.owner(), unit.name());
+                assertNull(unit.model(), unit.name());
+                assertEquals(unit.name(), unit.structure().name());
+            }
+            // the SDTM IG of the same seed does file its datasets under classes: the contrast
+            StoredProduct ig = store.product(SeedFixtures.IG_KEY).orElseThrow();
+            assertFalse(new StoreCatalogue(store).datasets(ig).stream()
+                    .filter(d -> d.owner() != null).toList().isEmpty());
         }
     }
 
