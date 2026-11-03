@@ -137,6 +137,25 @@ class MetadataStoreRoundTripTest
     }
 
 
+    /**
+     * The optional codetables part (PLAN-corej-engine-sdtm-increment-gaps U2-02, U2-05): one more
+     * declared part beside the 7 above, read back equal; the CT parts and products unchanged.
+     */
+    @Test
+    void codetablesRoundTripAsOneMoreDeclaredPart() throws IOException
+    {
+        Path file = tempDir.resolve("codetables.zip");
+        MetadataStoreFixtures.populatedWriter().codetables(CodetableFixtures.seeded()).write(file);
+        try (MetadataStore store = MetadataStore.open(file))
+        {
+            assertEquals(8, store.manifest().partHashes().size(),
+                    "4 CT parts + 3 products + the codetables part, each hashed");
+            assertEquals(CodetableFixtures.seeded(), store.codetables());
+            assertEquals(MetadataStoreFixtures.publishedCtPackages(), store.publishedCtPackages());
+        }
+    }
+
+
     @Test
     void emptyStoreRoundTrips() throws IOException
     {
@@ -149,6 +168,8 @@ class MetadataStoreRoundTripTest
             assertEquals(Optional.empty(), store.product("standards/sdtmig/3-4"));
             assertEquals(Presence.ABSENT, store.presence("sdtmct-2023-06-30"));
             assertEquals(4, store.manifest().partHashes().size(), "the 4 fixed CT parts");
+            assertEquals(StoredCodetables.notSeeded(), store.codetables(),
+                    "no codetables part unless one is set");
         }
     }
 }

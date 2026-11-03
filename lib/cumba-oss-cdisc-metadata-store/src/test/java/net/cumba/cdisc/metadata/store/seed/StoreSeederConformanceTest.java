@@ -73,6 +73,36 @@ class StoreSeederConformanceTest
 
 
     /**
+     * Both seeders read the same codetables folder into a byte-identical store
+     * (PLAN-corej-engine-sdtm-increment-gaps U2-10): the part and its provenance line come from the
+     * shared seed run, never from a seeder.
+     */
+    @Test
+    void bothSeedersWithOneCodetablesFolderProduceAByteIdenticalStore() throws IOException
+    {
+        Path folder = Files.createDirectories(temp.resolve("codetables"));
+        net.cumba.cdisc.metadata.store.seed.codetable.CodetableWorkbooks.ddShaped()
+                .write(folder.resolve("DD_Codetable_Mapping_2023-06-30.xlsx"));
+        Path fromPickles = temp.resolve("ct-from-pickles.zip");
+        Path fromWebApi = temp.resolve("ct-from-web-api.zip");
+
+        new PickleStoreSeeder(new LocalPickleSource(pickleDir))
+                .seed(StoreSeedOptions.of(fromPickles).withProvenanceOverride(FIXED_PROVENANCE)
+                        .withCodetablesDir(folder));
+        new WebApiStoreSeeder(SeedFixtures.offlineAccess(webCacheDir)).seed(StoreSeedOptions
+                .of(fromWebApi).withProvenanceOverride(FIXED_PROVENANCE).withCodetablesDir(folder));
+
+        assertEquals(-1, Files.mismatch(fromPickles, fromWebApi),
+                "the two seeders diverged on the codetables");
+        try (MetadataStore store = MetadataStore.open(fromPickles))
+        {
+            assertEquals(net.cumba.cdisc.metadata.store.CodetableState.SEEDED,
+                    store.codetables().state(), "the identity must not hold vacuously");
+        }
+    }
+
+
+    /**
      * The identity above must not hold vacuously: both stores carry the full fixture content, and
      * the wire-form differences the projection absorbs are actually present in the inputs.
      */

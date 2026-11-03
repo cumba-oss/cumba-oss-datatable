@@ -13,12 +13,15 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import net.cumba.cdisc.metadata.store.CodetableState;
 import net.cumba.cdisc.metadata.store.MetadataStore;
 import net.cumba.cdisc.metadata.store.MetadataStoreWriter;
 import net.cumba.cdisc.metadata.store.Presence;
 import net.cumba.cdisc.metadata.store.StoreProvenance;
+import net.cumba.cdisc.metadata.store.StoredCodetables;
 import net.cumba.cdisc.metadata.store.StoredCtPackage;
 import net.cumba.cdisc.metadata.store.StoredProduct;
+import net.cumba.cdisc.metadata.store.seed.codetable.CodetableFolderReader;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -59,6 +62,15 @@ import org.jspecify.annotations.Nullable;
  * replacement reported). A skip is reported, not warned about; the supplements' digest and applied
  * keys are always recorded as a provenance line (F7), before the register digest line.
  * {@link StoreSeedReport#productsSeeded()} keeps counting source products only (D9).</li>
+ * <li><b>Codetables (PLAN-corej-engine-sdtm-increment-gaps G-350, ENG-D21):</b> with a
+ * {@link StoreSeedOptions#codetablesDir() codetables folder} the part is rebuilt from it (the
+ * folder governs; it is read FIRST, so a folder the reader refuses fails the seed before the source
+ * is touched); without one the baseline's part is carried forward as it is (an outdated part stays
+ * outdated), unless {@code refresh} ignores the baseline, which drops it. A
+ * {@value #CODETABLES_PROVENANCE_SOURCE} provenance line ({@code sha256:<part> editions:<id@date,…>
+ * reader:<n>}) is written before the errata line when the store holds the part, and the baseline's
+ * line is always dropped first (review M4: an older build's re-seed carries the line but drops the
+ * part, and the part's presence alone decides NOT_SEEDED).</li>
  * <li><b>Rebuild:</b> the writer rebuilds the whole file from the merged model and the target is
  * replaced via temp file + atomic move, so an interrupted seed never leaves a partial store and a
  * concurrent reader keeps its old file.</li>
@@ -86,6 +98,11 @@ final class SeedRun
     }
 
     private static final String MODELS_PREFIX = "models/";
+
+    /** The provenance source of the codetables line. */
+    static final String CODETABLES_PROVENANCE_SOURCE = "store-codetables";
+
+    private static final String CODETABLES_PREFIX = "codetables: ";
 
     private final StoreSeedOptions options;
 
@@ -130,6 +147,10 @@ final class SeedRun
 
     private int productsCarried;
 
+    private final StoredCodetables codetables;
+
+    private final List<String> codetableLines;
+
     /**
      * Opens a run.
      *
@@ -165,8 +186,59 @@ final class SeedRun
         options = aOptions;
         errataSource = aErrataSource;
         supplements = aSupplements;
+        @Nullable
+        Path codetablesDir = aOptions.codetablesDir();
+        CodetableFolderReader.@Nullable Result folder = codetablesDir == null ? null
+                : CodetableFolderReader.read(codetablesDir);
         existing = openBaseline(aOptions);
         baselineProductsCurrent = existing != null && errataDigestCurrent(existing);
+        if (folder != null && codetablesDir != null)
+        {
+            codetables = folder.codetables();
+            codetableLines = folder.lines(codetablesDir);
+        }
+        else
+        {
+            codetables = existing == null ? StoredCodetables.notSeeded() : existing.codetables();
+            codetableLines = List.of(carriedCodetablesLine(aOptions, existing, codetables));
+        }
+    }
+
+
+    /** The one codetables line of a seed without a folder (ENG-D21). */
+    private static String carriedCodetablesLine(StoreSeedOptions aOptions,
+            @Nullable MetadataStore aExisting, StoredCodetables aCodetables)
+    {
+        if (aOptions.refresh())
+        {
+            return CODETABLES_PREFIX + "refresh without a codetables folder - not seeded (any"
+                    + " codetables of the existing store are dropped): re-seed with the codetables"
+                    + " folder";
+        }
+        if (aCodetables instanceof StoredCodetables.Seeded seeded)
+        {
+            String line = CODETABLES_PREFIX + "no codetables folder given - carried forward from"
+                    + " the existing store (" + seeded.editions().size()
+                    + " editions, reader revision " + seeded.readerRevision() + ")";
+            return seeded.state() == CodetableState.OUTDATED
+                    ? line + "; read by an older build: re-seed with the codetables folder"
+                    : line;
+        }
+        return CODETABLES_PREFIX
+                + (aExisting == null ? "no codetables folder given - not seeded"
+                        : "no codetables folder given and none in the existing store - not seeded")
+                + ": seed with the codetables folder";
+    }
+
+
+    /**
+     * The codetables this run writes (ENG-D21).
+     *
+     * @return the folder's projection, the carried baseline part, or not seeded
+     */
+    StoredCodetables codetables()
+    {
+        return codetables;
     }
 
 
@@ -543,12 +615,28 @@ final class SeedRun
             merged.addAll(sourceProvenance(aOwn));
         }
         merged.removeIf(line -> StoreErrata.PROVENANCE_SOURCE.equals(line.source())
-                || StoreSupplements.PROVENANCE_SOURCE.equals(line.source()));
+                || StoreSupplements.PROVENANCE_SOURCE.equals(line.source())
+                || CODETABLES_PROVENANCE_SOURCE.equals(line.source()));
         merged.add(new StoreProvenance(StoreSupplements.PROVENANCE_SOURCE,
                 supplements.provenanceRef(supplemented), ""));
+        if (codetables instanceof StoredCodetables.Seeded seeded)
+        {
+            merged.add(new StoreProvenance(CODETABLES_PROVENANCE_SOURCE,
+                    codetablesProvenanceRef(seeded), ""));
+        }
         merged.add(new StoreProvenance(StoreErrata.PROVENANCE_SOURCE,
                 StoreErrata.DIGEST_PREFIX + errata.digest(), ""));
         return merged;
+    }
+
+
+    /** {@code sha256:<part> editions:<id@date,…> reader:<n>}. */
+    static String codetablesProvenanceRef(StoredCodetables.Seeded aCodetables)
+    {
+        return "sha256:" + aCodetables.partSha256() + " editions:"
+                + String.join(",", aCodetables.editions().stream()
+                        .map(e -> e.id() + "@" + e.edition()).toList())
+                + " reader:" + aCodetables.readerRevision();
     }
 
 
@@ -592,6 +680,7 @@ final class SeedRun
     long writeAtomically(MetadataStoreWriter aWriter) throws IOException
     {
         close();
+        aWriter.codetables(codetables);
         Path target = options.target().toAbsolutePath();
         Path parent = target.getParent();
         if (parent == null)
@@ -646,7 +735,7 @@ final class SeedRun
                 outcome == null ? List.of() : outcome.stale(),
                 outcome == null ? List.of() : outcome.unreached(),
                 outcome == null ? List.of() : outcome.notApplicable(), footnoteLabels, supplemented,
-                supplementSkipped, supplementReplaced);
+                supplementSkipped, supplementReplaced, codetableLines);
     }
 
 

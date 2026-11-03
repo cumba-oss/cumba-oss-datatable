@@ -82,6 +82,31 @@ class MetadataStoreGoldenFileTest
     }
 
 
+    /**
+     * The optional codetables part's layout (PLAN-corej-engine-sdtm-increment-gaps U2-05): the same
+     * fixture plus {@link CodetableFixtures#seeded()}. Only {@code manifest.json} (the declared
+     * hash) and the new {@code ct/codetables.json} differ from {@link #GOLDEN}; every other entry
+     * is byte-identical, which this test asserts too. Pinned 2026-11-03 from a run in which every
+     * other store test was green.
+     */
+    @Test
+    void codetablesPartLayoutIsPinned() throws IOException
+    {
+        Path file = tempDir.resolve("golden-codetables.zip");
+        MetadataStoreFixtures.populatedWriter().codetables(CodetableFixtures.seeded()).write(file);
+        String described = describe(file);
+        assertEquals(GOLDEN_CODETABLES_PART, described.lines()
+                .filter(l -> l.startsWith("ct/codetables.json ")).findFirst().orElse(""));
+        assertEquals(GOLDEN.lines().filter(l -> !l.startsWith("manifest.json ")).toList(),
+                described.lines()
+                        .filter(l -> !l.startsWith("manifest.json ")
+                                && !l.startsWith("ct/codetables.json "))
+                        .toList(),
+                "the codetables part moves no other entry");
+    }
+
+    private static final String GOLDEN_CODETABLES_PART = "ct/codetables.json 31777ce9503ff66ffd9e9d6065f70c1e764694751e0f167c3b12e3b1c232d7d1";
+
     @Test
     void rewritingTheSameContentIsByteDeterministic() throws IOException
     {

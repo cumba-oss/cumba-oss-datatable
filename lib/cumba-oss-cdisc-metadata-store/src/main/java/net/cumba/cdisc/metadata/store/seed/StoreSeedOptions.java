@@ -33,10 +33,37 @@ import org.jspecify.annotations.Nullable;
  *            provenance included. The one line the seed appends regardless is the errata register's
  *            digest ({@code errata-register}, {@code sha256:<hex>}): it records how the products
  *            were corrected, which the next re-seed reads (PLAN-store-library-content-errata F3).
+ * @param codetablesDir
+ *            the folder of the user's CDISC codetable mapping files
+ *            (PLAN-corej-engine-sdtm-increment-gaps G-350, ENG-D21), or {@code null}. When given,
+ *            the store's codetables are rebuilt from it — the folder governs; an empty or
+ *            unrecognised folder seeds zero editions. When {@code null}, the existing store's
+ *            codetables are carried forward like its CT packages, unless {@link #refresh()} ignores
+ *            the existing store (then the store holds no codetables).
  */
 public record StoreSeedOptions(Path target, boolean refresh, String fetchedAt,
-        @Nullable List<StoreProvenance> provenanceOverride)
+        @Nullable List<StoreProvenance> provenanceOverride, @Nullable Path codetablesDir)
 {
+
+    /**
+     * Options without a codetables folder (the form before G-350; kept so callers that build the
+     * options component by component compile unchanged).
+     *
+     * @param target
+     *            the store file to (re)build
+     * @param refresh
+     *            whether to ignore the existing store
+     * @param fetchedAt
+     *            the provenance timestamp display string
+     * @param provenanceOverride
+     *            the manifest provenance to record verbatim, or {@code null} to derive
+     */
+    public StoreSeedOptions(Path target, boolean refresh, String fetchedAt,
+            @Nullable List<StoreProvenance> provenanceOverride)
+    {
+        this(target, refresh, fetchedAt, provenanceOverride, null);
+    }
+
 
     /** Validates the mandatory fields and defensively copies the override. */
     public StoreSeedOptions
@@ -56,7 +83,7 @@ public record StoreSeedOptions(Path target, boolean refresh, String fetchedAt,
      */
     public static StoreSeedOptions of(Path aTarget)
     {
-        return new StoreSeedOptions(aTarget, false, "", null);
+        return new StoreSeedOptions(aTarget, false, "", null, null);
     }
 
 
@@ -69,7 +96,7 @@ public record StoreSeedOptions(Path target, boolean refresh, String fetchedAt,
      */
     public StoreSeedOptions withRefresh(boolean aRefresh)
     {
-        return new StoreSeedOptions(target, aRefresh, fetchedAt, provenanceOverride);
+        return new StoreSeedOptions(target, aRefresh, fetchedAt, provenanceOverride, codetablesDir);
     }
 
 
@@ -82,7 +109,7 @@ public record StoreSeedOptions(Path target, boolean refresh, String fetchedAt,
      */
     public StoreSeedOptions withFetchedAt(String aFetchedAt)
     {
-        return new StoreSeedOptions(target, refresh, aFetchedAt, provenanceOverride);
+        return new StoreSeedOptions(target, refresh, aFetchedAt, provenanceOverride, codetablesDir);
     }
 
 
@@ -95,6 +122,19 @@ public record StoreSeedOptions(Path target, boolean refresh, String fetchedAt,
      */
     public StoreSeedOptions withProvenanceOverride(@Nullable List<StoreProvenance> aProvenance)
     {
-        return new StoreSeedOptions(target, refresh, fetchedAt, aProvenance);
+        return new StoreSeedOptions(target, refresh, fetchedAt, aProvenance, codetablesDir);
+    }
+
+
+    /**
+     * These options with the codetables folder replaced.
+     *
+     * @param aCodetablesDir
+     *            the folder of CDISC codetable mapping files, or {@code null} for none
+     * @return the derived options
+     */
+    public StoreSeedOptions withCodetablesDir(@Nullable Path aCodetablesDir)
+    {
+        return new StoreSeedOptions(target, refresh, fetchedAt, provenanceOverride, aCodetablesDir);
     }
 }

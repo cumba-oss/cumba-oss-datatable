@@ -100,6 +100,8 @@ public final class MetadataStoreWriter
 
     private List<String> productCatalogue = List.of();
 
+    private StoredCodetables codetables = StoredCodetables.notSeeded();
+
     /**
      * Adds one projected product.
      *
@@ -163,6 +165,18 @@ public final class MetadataStoreWriter
     }
 
 
+    /**
+     * Sets the codetables: a {@link StoredCodetables.Seeded} value is written as the optional
+     * {@code ct/codetables.json} part (declared and hashed like every part); the default
+     * {@link StoredCodetables#notSeeded()} writes no part.
+     */
+    public MetadataStoreWriter codetables(StoredCodetables aCodetables)
+    {
+        codetables = java.util.Objects.requireNonNull(aCodetables, "codetables");
+        return this;
+    }
+
+
     /** Appends one provenance line to the manifest. */
     public MetadataStoreWriter addProvenance(StoreProvenance aProvenance)
     {
@@ -187,6 +201,10 @@ public final class MetadataStoreWriter
         }
         Map<String, byte[]> parts = new TreeMap<>();
         buildCtParts(parts);
+        if (codetables instanceof StoredCodetables.Seeded seeded)
+        {
+            parts.put(StoreFormat.ENTRY_CT_CODETABLES, CodetablesPart.encode(seeded));
+        }
         for (Map.Entry<String, StoredProduct> product : products.entrySet())
         {
             parts.put(StoreFormat.productEntry(product.getKey()),

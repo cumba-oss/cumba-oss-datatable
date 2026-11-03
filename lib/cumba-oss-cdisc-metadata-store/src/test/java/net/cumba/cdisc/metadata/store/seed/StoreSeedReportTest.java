@@ -55,4 +55,23 @@ class StoreSeedReportTest
         assertEquals(7, new StoreSeedReport.Normalisations(1, 2, 4).total());
         assertEquals(0, StoreSeedReport.Normalisations.NONE.total());
     }
+
+
+    @Test
+    void theCodetableLinesAreTheirOwnComponentAndTheOldConstructorLeavesThemEmpty()
+    {
+        Path target = Path.of("store.zip");
+        StoreSeedReport old = new StoreSeedReport(0, 0, 0, 0, List.of(), List.of(), null, target, 0,
+                StoreSeedReport.Normalisations.NONE, List.of(), List.of(), List.of(), List.of(),
+                List.of(), List.of(), List.of(), List.of());
+        assertEquals(List.of(), old.codetableLines());
+        StoreSeedReport report = new StoreSeedReport(0, 0, 0, 0, List.of(), List.of(), null, target,
+                0, StoreSeedReport.Normalisations.NONE, List.of(), List.of(), List.of(), List.of(),
+                List.of(), List.of(), List.of(), List.of(),
+                List.of("codetables: no codetables folder given - not seeded"));
+        assertEquals(List.of("codetables: no codetables folder given - not seeded"),
+                report.codetableLines());
+        assertEquals(old.summary(), report.summary(), "the summary is unchanged");
+        assertEquals(List.of(), report.details(), "codetable lines are not details");
+    }
 }

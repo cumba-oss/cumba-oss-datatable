@@ -28,7 +28,19 @@ import org.jspecify.annotations.Nullable;
  * ct/codelists.json     codelist-version headers
  * ct/codelists.bin      per codelist-version, varint-delta term-id lists
  * ct/packages.json      package id → ordered codelist-version refs
+ * ct/codetables.json    OPTIONAL: the CDISC codetable pairings read from the user's folder at
+ *                       seed time (identifiers only), declared in the manifest when present
  * </pre>
+ *
+ * <p>
+ * ⭐ {@value #ENTRY_CT_CODETABLES} is an <b>additive optional part</b>
+ * (PLAN-corej-engine-sdtm-increment-gaps ENG-Q2 (a), owner 2026-11-03): the format stays
+ * {@value #FORMAT_VERSION}. A store without it reads as {@link CodetableState#NOT_SEEDED}; a reader
+ * that predates it verifies its hash like any declared part and ignores it (that reader's
+ * {@code verifyParts} refuses only UNDECLARED entries, and the part's metadata lives inside the
+ * part, never in the manifest, whose record binding refuses an unknown member).
+ * {@code MetadataStoreCodetablesCompatibilityTest} keeps that additive path open.
+ * </p>
  */
 final class StoreFormat
 {
@@ -83,6 +95,12 @@ final class StoreFormat
     static final String ENTRY_CT_CODELISTS_BIN = "ct/codelists.bin";
 
     static final String ENTRY_CT_PACKAGES = "ct/packages.json";
+
+    /**
+     * The optional codetables part (see the class note): written only when the seed holds
+     * codetables, read only when the manifest declares it. Not one of the fixed CT parts.
+     */
+    static final String ENTRY_CT_CODETABLES = "ct/codetables.json";
 
     static final String PRODUCT_PREFIX = "products/";
 

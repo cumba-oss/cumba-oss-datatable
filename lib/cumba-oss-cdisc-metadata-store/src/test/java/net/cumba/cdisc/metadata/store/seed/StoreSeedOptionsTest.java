@@ -28,4 +28,20 @@ class StoreSeedOptionsTest
         assertNull(stamped.provenanceOverride());
         assertEquals("", StoreSeedOptions.of(target).fetchedAt(), "the unstamped default");
     }
+
+
+    @Test
+    void theCodetablesFolderIsCarriedThroughEveryWither()
+    {
+        Path target = Path.of("store.zip");
+        Path folder = Path.of("codetables");
+        assertNull(StoreSeedOptions.of(target).codetablesDir(), "of(...) leaves it unset");
+        assertNull(new StoreSeedOptions(target, true, "", null).codetablesDir(),
+                "the four-component constructor leaves it unset");
+        StoreSeedOptions options = StoreSeedOptions.of(target).withCodetablesDir(folder)
+                .withRefresh(true).withFetchedAt("t").withProvenanceOverride(java.util.List.of());
+        assertEquals(folder, options.codetablesDir());
+        assertTrue(options.refresh());
+        assertNull(options.withCodetablesDir(null).codetablesDir());
+    }
 }

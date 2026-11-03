@@ -64,12 +64,15 @@ final class ZipMetadataStore implements MetadataStore
 
     private final Map<String, StoredCtPackage> ctPackages;
 
+    private final StoredCodetables codetables;
+
     private ZipMetadataStore(StoreManifest aManifest, Map<String, byte[]> aProductBytes,
-            Map<String, StoredCtPackage> aCtPackages)
+            Map<String, StoredCtPackage> aCtPackages, StoredCodetables aCodetables)
     {
         manifest = aManifest;
         productBytes = aProductBytes;
         ctPackages = aCtPackages;
+        codetables = aCodetables;
     }
 
 
@@ -101,7 +104,8 @@ final class ZipMetadataStore implements MetadataStore
             StoreManifest manifest = StoreFormat.mapper().readValue(manifestBytes,
                     StoreManifest.class);
             verifyParts(manifest, entries);
-            return new ZipMetadataStore(manifest, productEntries(entries), readCtPackages(entries));
+            return new ZipMetadataStore(manifest, productEntries(entries), readCtPackages(entries),
+                    readCodetables(entries));
         }
     }
 
@@ -200,6 +204,13 @@ final class ZipMetadataStore implements MetadataStore
     public StoreManifest manifest()
     {
         return manifest;
+    }
+
+
+    @Override
+    public StoredCodetables codetables()
+    {
+        return codetables;
     }
 
 
@@ -327,6 +338,18 @@ final class ZipMetadataStore implements MetadataStore
         // verifyParts has proved every fixed part present (CJ-2 C123: the message supplier was
         // unreachable); the part name is the message
         return java.util.Objects.requireNonNull(aEntries.get(aName), aName);
+    }
+
+
+    /**
+     * The optional codetables part: absent ⇒ {@link StoredCodetables#notSeeded()}. Only a declared
+     * part reaches here ({@link #verifyParts} refuses an undeclared entry and has hash-checked a
+     * declared one), and a part that is not the allowlisted shape refuses the store.
+     */
+    private static StoredCodetables readCodetables(Map<String, byte[]> aEntries) throws IOException
+    {
+        byte[] part = aEntries.get(StoreFormat.ENTRY_CT_CODETABLES);
+        return part == null ? StoredCodetables.notSeeded() : CodetablesPart.decode(part);
     }
 
 

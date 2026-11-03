@@ -75,6 +75,18 @@ public interface MetadataStore extends AutoCloseable
     StoreManifest manifest();
 
 
+    /**
+     * The store's codetables: the optional {@code ct/codetables.json} part, or
+     * {@link StoredCodetables#notSeeded()} when the store holds none. Never {@code null}.
+     *
+     * @return the codetables
+     */
+    default StoredCodetables codetables()
+    {
+        return StoredCodetables.notSeeded();
+    }
+
+
     /** Releases nothing today (the store is fully in memory); never throws. */
     @Override
     void close();

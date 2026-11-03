@@ -142,6 +142,10 @@
              (Apache-2.0) opens the tar that cache ships in. Same versions as the cumba-oss-corej root pom. -->
         <dependency.pyrolite.version>1.5</dependency.pyrolite.version>
         <dependency.commons-compress.version>1.28.0</dependency.commons-compress.version>
+        <!-- Apache POI: the metadata store's codetable folder reader (.xlsx and .xls,
+             PLAN-corej-engine-sdtm-increment-gaps ENG-D25). Same version as the cumba-oss-corej root
+             pom's dependency.poi.version and excel-streaming-reader's transitive POI. -->
+        <dependency.poi.version>5.5.1</dependency.poi.version>
         <dependency.nullaway.version>0.14.2</dependency.nullaway.version>
 
         <plugin.git-commit-id-maven-plugin.version>10.0.1</plugin.git-commit-id-maven-plugin.version>
@@ -1380,6 +1384,12 @@
                 <groupId>org.apache.commons</groupId>
                 <artifactId>commons-compress</artifactId>
                 <version>${dependency.commons-compress.version}</version>
+            </dependency>
+            <!-- Apache POI (XSSF + HSSF) for the store's codetable folder reader. -->
+            <dependency>
+                <groupId>org.apache.poi</groupId>
+                <artifactId>poi-ooxml</artifactId>
+                <version>${dependency.poi.version}</version>
             </dependency>
 
             <!-- JSpecify nullability annotations. Declared once in the project-wide

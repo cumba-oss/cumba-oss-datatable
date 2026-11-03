@@ -73,13 +73,22 @@ import org.jspecify.annotations.Nullable;
  *            the existing store held but this run did not carry — corrected under another errata
  *            register (F3), or corrupt — reported by {@link #details()}, NOT a warning (review L2 /
  *            L4 b: the F10 "never replaced" holds only for a copy the carry really carries)
+ * @param codetableLines
+ *            what the seed did with the codetables (PLAN-corej-engine-sdtm-increment-gaps G-350,
+ *            ENG-D21), one line each, every line starting {@code "codetables: "}: the editions read
+ *            from the folder and the pairing counts per role, every file ignored, every misfit
+ *            sheet, every codelist off the role roster and every malformed cell — or the carry /
+ *            drop / not-seeded line when no folder was given (empty only in a report built with the
+ *            pre-G-350 constructor). NOT warnings: a misfit sheet is an expected shape the reader
+ *            does not read. Every surface prints them beside {@link #summary()}
  */
 public record StoreSeedReport(int productsSeeded, int productsCarried, int ctPackagesFetched,
         int ctPackagesCarried, List<String> ctPackagesMissed, List<String> warnings,
         @Nullable String sourceRef, Path target, long storeBytes, Normalisations normalisations,
         List<String> errataApplied, List<String> errataStale, List<String> errataUnreached,
         List<String> errataNotApplicable, List<String> footnoteLabels, List<String> supplemented,
-        List<String> supplementSkipped, List<String> supplementReplaced)
+        List<String> supplementSkipped, List<String> supplementReplaced,
+        List<String> codetableLines)
 {
 
     /**
@@ -129,6 +138,26 @@ public record StoreSeedReport(int productsSeeded, int productsCarried, int ctPac
                 .copyOf(Objects.requireNonNull(supplementSkipped, "supplementSkipped"));
         supplementReplaced = List
                 .copyOf(Objects.requireNonNull(supplementReplaced, "supplementReplaced"));
+        codetableLines = List.copyOf(Objects.requireNonNull(codetableLines, "codetableLines"));
+    }
+
+
+    /**
+     * A report without codetable lines (the form before G-350; kept so callers that build a report
+     * component by component compile unchanged).
+     */
+    public StoreSeedReport(int productsSeeded, int productsCarried, int ctPackagesFetched,
+            int ctPackagesCarried, List<String> ctPackagesMissed, List<String> warnings,
+            @Nullable String sourceRef, Path target, long storeBytes, Normalisations normalisations,
+            List<String> errataApplied, List<String> errataStale, List<String> errataUnreached,
+            List<String> errataNotApplicable, List<String> footnoteLabels,
+            List<String> supplemented, List<String> supplementSkipped,
+            List<String> supplementReplaced)
+    {
+        this(productsSeeded, productsCarried, ctPackagesFetched, ctPackagesCarried,
+                ctPackagesMissed, warnings, sourceRef, target, storeBytes, normalisations,
+                errataApplied, errataStale, errataUnreached, errataNotApplicable, footnoteLabels,
+                supplemented, supplementSkipped, supplementReplaced, List.of());
     }
 
 
