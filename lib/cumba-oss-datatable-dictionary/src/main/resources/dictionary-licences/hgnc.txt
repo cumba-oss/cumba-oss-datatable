@@ -1,0 +1,20 @@
+HGNC (HUGO Gene Nomenclature Committee) approved human gene symbols
+
+Producer: the HUGO Gene Nomenclature Committee (HGNC), distributed via
+genenames.org (https://www.genenames.org/download/).
+
+Terms: the HGNC licence page (https://www.genenames.org/about/license/)
+states that "all data is released under the Creative Commons Public
+Domain (CC0) License" and that "any form of reuse of the content is
+permitted". Attribution is not mandatory; the HGNC recommends citing
+"Genenames.org: the HGNC and PGNC resources" (Nucleic Acids Research,
+Database issue).
+
+Scope: the conversion takes 4 of the published columns (hgnc_id,
+symbol, status, date_modified) and keeps only the rows whose status is
+Approved; names, alias and previous symbols and every cross-reference
+column are dropped.
+
+The sibling hgnc.json[.gz] is a converted extract produced by the coreJ
+dictionary installer, not the authoritative HGNC release. The
+authoritative release is at the source recorded in SOURCES.md.

@@ -68,6 +68,10 @@ class HttpDictionarySourceTest
             + "R16CO5Y76E\tASPIRIN\tC9H8O4\tBSYNRYMUTXBXSQ\n"
             + "H4L5F6D7S8\tSODIUM CHLORIDE\tClNa\t\n";
 
+    private static final String HGNC_SET = "hgnc_id\tsymbol\tstatus\talias_symbol\tdate_modified\n"
+            + "HGNC:3430\tERBB2\tApproved\t\"NEU|HER2\"\t2023-01-20\n"
+            + "HGNC:27622\tFRRS1\tApproved\t\t2026-10-23\n";
+
     private HttpServer server;
 
     private String baseUri;
@@ -99,6 +103,8 @@ class HttpDictionarySourceTest
         serve("/ftp1/CDISC/SEND/SEND Publication Date Stamp.txt", "text/plain",
                 DATE_STAMP.getBytes(StandardCharsets.UTF_8));
         serve("/gateway/UNII_Data.zip", "application/zip", uniiZip);
+        serve("/public-download-files/hgnc/tsv/tsv/hgnc_complete_set.txt", "text/plain",
+                HGNC_SET.getBytes(StandardCharsets.UTF_8));
 
         server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         server.createContext("/", this::dispatch);
@@ -277,6 +283,39 @@ class HttpDictionarySourceTest
             assertEquals("4Aug2026", new UniiConverter().versionOf(dir));
             assertEquals(1, source.artefacts().size());
             assertEquals(sha256(uniiZip), source.artefacts().get(0).sha256());
+        }
+    }
+
+
+    /** G-355: the HGNC complete set is one plain file; its content carries the version. */
+    @Test
+    void hgncDownloadYieldsAConvertibleLayout() throws IOException
+    {
+        try (HttpDictionarySource source = HttpDictionarySource
+                .hgnc(baseUri + "/public-download-files/hgnc/tsv/tsv/hgnc_complete_set.txt"))
+        {
+            Path dir = source.resolve();
+
+            assertEquals(HGNC_SET, Files.readString(dir.resolve("hgnc_complete_set.txt")));
+            assertEquals("2026-10-23", new HgncConverter().versionOf(dir));
+            assertEquals(2, new HgncConverter().convert(dir).path("levels").path("HGNC").size());
+            assertEquals(1, source.artefacts().size());
+            assertEquals(sha256(HGNC_SET.getBytes(StandardCharsets.UTF_8)),
+                    source.artefacts().get(0).sha256());
+        }
+    }
+
+
+    /** The production URL: genenames.org's public bucket (the EBI FTP path answers 404). */
+    @Test
+    void theDefaultHgncUrlIsThePublicBucket() throws IOException
+    {
+        assertEquals("https://storage.googleapis.com/public-download-files/hgnc/tsv/tsv/"
+                + "hgnc_complete_set.txt", HttpDictionarySource.DEFAULT_HGNC_URL);
+        try (HttpDictionarySource source = HttpDictionarySource
+                .hgnc(HttpDictionarySource.DEFAULT_HGNC_URL))
+        {
+            assertEquals(HttpDictionarySource.DEFAULT_HGNC_URL, source.provenance());
         }
     }
 

@@ -149,6 +149,10 @@ public final class HouseFormatValidator
                 Map.of("levels.LOINC", 50_000)));
         m.put("neoplasm", new Requirement(Set.of(), Set.of(), Set.of("neoplasm"), false,
                 Map.of("attributes.neoplasm", 250)));
+        // HGNC: the approved symbols a gene-symbol rule reads (dictionary_term_type="HGNC") and
+        // the IDs with their pairs (G-355, ENG-D29).
+        m.put("hgnc", new Requirement(Set.of("HGNC", "HGNCID"), Set.of("hgnc"), Set.of(), false,
+                Map.of("levels.HGNC", 20_000)));
         return Map.copyOf(m);
     }
 
@@ -280,8 +284,8 @@ public final class HouseFormatValidator
      * floor 100 000; LOINC 2.80 ≈ 104 000 codes → floor 50 000; SNOMED GPS (the smallest lawful
      * distribution) ≈ 4 600 concepts → floor 1 000; MED-RT 2026 = 3 695 rows → floor 1 000; SEND CT
      * 2026-03-27 = 310 neoplasm terms → floor 250 (140 BENIGN + 170 MALIGNANT; a file missing
-     * either class fails). WHODrug has no floor — no licensed distribution is available to
-     * calibrate one.
+     * either class fails); HGNC 2026-10-23 = 45 289 approved symbols → floor 20 000. WHODrug has no
+     * floor — no licensed distribution is available to calibrate one.
      * </p>
      *
      * <p>

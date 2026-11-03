@@ -1,7 +1,7 @@
 # cumba-oss-datatable-dictionary
 
 The external-dictionary code the OSS conformance engine reads and seeds its dictionary store with
-(MedDRA, WHODrug, LOINC, UNII, SNOMED CT, MED-RT, the SEND neoplasm classes), shared by the engine
+(MedDRA, WHODrug, LOINC, UNII, SNOMED CT, MED-RT, the SEND neoplasm classes, the HGNC gene symbols), shared by the engine
 (`cumba-oss-corej-core`) and its command-line client (`cumba-oss-corej-cli`, `--install-dictionaries`).
 
 ```xml
@@ -18,7 +18,7 @@ Depends on Jackson (`jackson-core`, `jackson-databind`) and JSpecify only.
 | package | what |
 |---|---|
 | `net.cumba.datatable.dictionary.house` | `ValueMapDictionary` — the immutable model of one house-format dictionary file (house formats 1 and 2) in three load profiles (`ENGINE`, everything the rule functions read — every section but `decodes`; `FORMAT`, the streamed subset a format reader needs; `FULL`, the union); `LevelScopedHierarchy`; `HouseDictionaryReader` (streaming); `DictionaryFileCache` (process-wide, size + mtime revalidated, LRU 16; an entry serves only a profile its own serves, a cross-profile miss parses `FULL`); `RuntimeDictionaryProvider` and `DictionaryStore` (the engine's provider and store binder); `HouseFormatValidator`; `DictionaryStoreReader`, `DictionaryVersions`, `DictionaryTypes`, `DictionaryLevels` |
-| `net.cumba.datatable.dictionary.convert` | the seven converters, `DictionaryInstaller`, `InstallReport`, the sources (`LocalDictionarySource`, `HttpDictionarySource`), `RawDictionaryFiles`, `DictionaryLicences` (+ `/dictionary-licences/`), `DictionaryDirectoryResolver` |
+| `net.cumba.datatable.dictionary.convert` | the eight converters (the seven above and `HgncConverter`), `DictionaryInstaller`, `InstallReport`, the sources (`LocalDictionarySource`, `HttpDictionarySource`), `RawDictionaryFiles`, `DictionaryLicences` (+ `/dictionary-licences/`), `DictionaryDirectoryResolver` |
 
 Both packages are byte-identical with `cumba-datatable-dictionary`'s (guarded by the internal
 `check_oss_identity.py`, PINNED set `datatable-dictionary`). That module's third package, `format`

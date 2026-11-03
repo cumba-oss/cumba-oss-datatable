@@ -33,7 +33,7 @@ class DictionaryLicencesTest
     @ParameterizedTest(name = "{0} has a packaged notice")
     @ValueSource(strings =
     {
-            "meddra", "whodrug", "loinc", "medrt", "unii", "snomed", "neoplasm"
+            "meddra", "whodrug", "loinc", "medrt", "unii", "snomed", "neoplasm", "hgnc"
     })
     void everyInstallableTypeHasANotice(String type)
     {
@@ -71,6 +71,20 @@ class DictionaryLicencesTest
                 "the notice must expressly negate the CC reading, not merely omit it: " + notice);
         assertTrue(notice.contains("free of charge") || notice.contains("17 U.S.C."),
                 "and state the actual basis: " + notice);
+    }
+
+
+    /** G-355: HGNC is the one CC0 grant, quoted from genenames.org's licence page. */
+    @Test
+    void theHgncNoticeQuotesTheCc0Grant()
+    {
+        String notice = DictionaryLicences.noticeFor("hgnc");
+        assertNotNull(notice);
+        assertTrue(notice.contains(
+                "\"all data is released under the Creative Commons Public\nDomain (CC0) License\""),
+                notice);
+        assertTrue(notice.contains("https://www.genenames.org/about/license/"), notice);
+        assertTrue(DictionaryLicences.extraFilesFor("hgnc").isEmpty());
     }
 
 

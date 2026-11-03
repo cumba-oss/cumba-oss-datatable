@@ -21,7 +21,7 @@ class DictionaryTypesTest
             "MedDRA, meddra", "MEDDRA, meddra", "meddra, meddra", "Med DRA, meddra",
             "WHODRUG, whodrug", "WHODrug, whodrug", "WHO Drug, whodrug", "WHO-Drug, whodrug",
             "LOINC, loinc", "MED-RT, medrt", "MedRT, medrt", "UNII, unii", "SNOMED, snomed",
-            "neoplasm, neoplasm", "Neoplasm, neoplasm"
+            "neoplasm, neoplasm", "Neoplasm, neoplasm", "HGNC, hgnc", "hgnc, hgnc"
     })
     void theEnginesSpellingsResolve(String aDictionary, String aType)
     {
@@ -47,6 +47,8 @@ class DictionaryTypesTest
         assertNull(DictionaryTypes.typeOf(null));
         assertEquals("LOINC", DictionaryTypes.singleLevelOf("loinc"));
         assertNull(DictionaryTypes.singleLevelOf("meddra"));
-        assertEquals(7, DictionaryTypes.IDS.size());
+        assertEquals(8, DictionaryTypes.IDS.size());
+        assertEquals("hgnc", DictionaryTypes.IDS.get(7));
+        assertNull(DictionaryTypes.singleLevelOf("hgnc"), "hgnc has a symbol and an ID level");
     }
 }

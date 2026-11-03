@@ -76,6 +76,18 @@ class DictionaryVersionsTest
         assertEquals(0, DictionaryVersions.parse("snomed", "20241399").length, "not a date");
         assertEquals(List.of("2024-03-29", "2023-12-15"),
                 DictionaryVersions.order("neoplasm", tokens("2023-12-15", "2024-03-29")));
+        assertEquals(List.of("2026-10-23", "2026-01-05", "2025-12-31"),
+                DictionaryVersions.order("hgnc", tokens("2026-01-05", "2026-10-23", "2025-12-31")));
+        assertEquals(0, DictionaryVersions.parse("hgnc", "23Oct2026").length,
+                "hgnc's vocabulary is the ISO date its converter writes");
+        assertArrayEquals(DictionaryVersions.parse("neoplasm", "2026-10-23"),
+                DictionaryVersions.parse("hgnc", "2026-10-23"), "an ISO date key, as neoplasm's");
+        assertEquals(1, DictionaryVersions.parse("hgnc", "2026-10-23").length);
+        assertEquals(List.of("2025-12-31", "zz-later-install"),
+                DictionaryVersions.order("hgnc",
+                        List.of(new Installed("zz-later-install", _ -> LocalDate.of(2026, 11, 3)),
+                                new Installed("2025-12-31", _ -> LocalDate.of(2026, 1, 1)))),
+                "a release token outranks a directory hgnc's rule cannot parse");
         assertEquals(List.of("2026.07.06", "2025.12.01"),
                 DictionaryVersions.order("medrt", tokens("2025.12.01", "2026.07.06")));
         assertArrayEquals(new long[]

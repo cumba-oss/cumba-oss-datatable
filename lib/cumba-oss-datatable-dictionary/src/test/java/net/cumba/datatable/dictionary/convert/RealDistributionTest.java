@@ -49,7 +49,9 @@ class RealDistributionTest
                 Arguments.of("medrt", (Supplier<DictionaryConverter>) MedRtConverter::new,
                         "/levels/MEDRTCD", 1_000, "N0000000160"),
                 Arguments.of("neoplasm", (Supplier<DictionaryConverter>) NeoplasmConverter::new,
-                        "/attributes/neoplasm", 100, "ADENOMA, BENIGN"));
+                        "/attributes/neoplasm", 100, "ADENOMA, BENIGN"),
+                Arguments.of("hgnc", (Supplier<DictionaryConverter>) HgncConverter::new,
+                        "/levels/HGNC", 20_000, "ERBB2"));
     }
 
 

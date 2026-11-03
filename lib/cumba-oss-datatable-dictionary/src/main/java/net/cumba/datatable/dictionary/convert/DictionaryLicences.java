@@ -26,6 +26,9 @@ import org.jspecify.annotations.Nullable;
  * terms, and CDISC CT is published free of charge with no terms attached. The notices record
  * absence of restriction as the basis — asserting a grant that does not exist would be worse than
  * shipping nothing.</li>
+ * <li><b>HGNC is the one Creative Commons grant</b>: genenames.org releases all its data under CC0
+ * (the notice quotes the licence page), so the HGNC notice asserts that grant and nothing
+ * more.</li>
  * <li><b>LOINC's required notice ships verbatim as its own file</b>
  * ({@value #LOINC_SHORT_LICENCE_FILE}), byte-identical to the text the LOINC licence prescribes, ®
  * symbols included.</li>

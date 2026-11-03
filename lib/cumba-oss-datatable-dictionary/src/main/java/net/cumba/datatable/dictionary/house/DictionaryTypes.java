@@ -11,17 +11,17 @@ import org.jspecify.annotations.Nullable;
 /**
  * The Define-XML {@code ExternalCodeList/@Dictionary} name → house dictionary type, with the
  * engine's rule (DF2, {@code OdmDefineXMLProvider.DICTIONARY_TYPES}): strip every non-alphanumeric
- * character, lower-case, and the result must equal one of the seven type ids — {@code MedDRA},
- * {@code MED-RT} and {@code WHO Drug} resolve; {@code SNOMED CT}, {@code WHODD} and
+ * character, lower-case, and the result must equal one of the eight type ids — {@code MedDRA},
+ * {@code MED-RT}, {@code WHO Drug} and {@code HGNC} resolve; {@code SNOMED CT}, {@code WHODD} and
  * {@code WHODrug Global} do not (plan §9 F1: aliases are added in Phase B, where the engine reads
  * this table too). Nothing else is a store dictionary.
  */
 public final class DictionaryTypes
 {
 
-    /** The seven house types, in the store's own spelling. */
+    /** The eight house types, in the store's own spelling. */
     public static final List<String> IDS = List.of("meddra", "whodrug", "loinc", "unii", "snomed",
-            "medrt", "neoplasm");
+            "medrt", "neoplasm", "hgnc");
 
     private static final Set<String> ID_SET = Set.copyOf(IDS);
 

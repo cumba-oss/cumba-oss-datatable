@@ -232,6 +232,26 @@ class HouseFormatValidatorTest
     }
 
 
+    /** G-355: hgnc needs its symbol level, its ID level and its pairs. */
+    @Test
+    void hgncNeedsItsSymbolAndIdLevelsAndItsPairs() throws IOException
+    {
+        List<String> v = HouseFormatValidator.completenessViolations("hgnc",
+                json("{\"type\":\"hgnc\"}"));
+        assertEquals(3, v.size(), v.toString());
+        assertTrue(v.stream().anyMatch(s -> s.contains("levels[HGNC]")), v.toString());
+        assertTrue(v.stream().anyMatch(s -> s.contains("levels[HGNCID]")), v.toString());
+        assertTrue(v.stream().anyMatch(s -> s.contains("pairs[hgnc]")), v.toString());
+        assertEquals(List.of(),
+                HouseFormatValidator.completenessViolations("hgnc",
+                        json("{\"type\":\"hgnc\",\"levels\":{\"HGNC\":{\"ERBB2\":\"ERBB2\"},"
+                                + "\"HGNCID\":{\"HGNC:3430\":\"HGNC:3430\"}},"
+                                + "\"pairs\":{\"hgnc\":{\"HGNC:3430\":\"ERBB2\"}}}")));
+        assertEquals(20_000,
+                HouseFormatValidator.CORPUS_REQUIREMENTS.get("hgnc").floors().get("levels.HGNC"));
+    }
+
+
     /** A type this build's corpus does not read is not constrained. */
     @Test
     void anUnknownTypeIsNotConstrained() throws IOException

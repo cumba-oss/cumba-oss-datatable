@@ -35,8 +35,9 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * A {@link DictionarySource} that downloads a raw vendor distribution over plain HTTPS into a
- * temporary directory — the acquisition half of PLAN-dictionary-seeder Phase 7a, for the three
- * dictionaries that need no credentials: MED-RT, UNII and the SEND CT neoplasm codelist.
+ * temporary directory — the acquisition half of PLAN-dictionary-seeder Phase 7a, for the
+ * dictionaries that need no credentials: MED-RT, UNII, the SEND CT neoplasm codelist and the HGNC
+ * gene symbols.
  *
  * <p>
  * Modelled on {@code HttpArchivePickleSource}, and holding to the same contracts: the network
@@ -69,6 +70,12 @@ public final class HttpDictionarySource implements DictionarySource
 
     /** The precisionFDA "latest" UNII archive; 308-redirects to an API-gateway URL. */
     public static final String DEFAULT_UNII_ARCHIVE_URL = "https://precision.fda.gov/uniisearch/archive/latest/UNII_Data.zip";
+
+    /**
+     * The HGNC complete set (genenames.org's current download, a tab-separated file served from
+     * Google Cloud Storage; no login).
+     */
+    public static final String DEFAULT_HGNC_URL = "https://storage.googleapis.com/public-download-files/hgnc/tsv/tsv/hgnc_complete_set.txt";
 
     /** Copy buffer; also the granularity at which the streaming limits are re-checked. */
     private static final int COPY_BUFFER_BYTES = 64 * 1024;
@@ -170,6 +177,22 @@ public final class HttpDictionarySource implements DictionarySource
                         "SEND Terminology.txt", false, List.of()),
                         new Download(base + "CDISC/SEND/SEND%20Publication%20Date%20Stamp.txt",
                                 "SEND Publication Date Stamp.txt", false, List.of())),
+                DownloadLimits.defaults());
+    }
+
+
+    /**
+     * The HGNC complete set from genenames.org: the one {@code hgnc_complete_set.txt} the converter
+     * reads (its newest {@code date_modified} is the version, so nothing else is fetched).
+     *
+     * @param aUrl
+     *            the file URL, normally {@link #DEFAULT_HGNC_URL}.
+     * @return the source.
+     */
+    public static HttpDictionarySource hgnc(String aUrl)
+    {
+        return new HttpDictionarySource("hgnc",
+                List.of(new Download(aUrl, "hgnc_complete_set.txt", false, List.of())),
                 DownloadLimits.defaults());
     }
 

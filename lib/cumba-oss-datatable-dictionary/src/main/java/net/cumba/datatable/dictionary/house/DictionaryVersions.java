@@ -48,6 +48,11 @@ import org.jspecify.annotations.Nullable;
  * <td>date</td>
  * </tr>
  * <tr>
+ * <td>hgnc</td>
+ * <td>{@code 2026-10-23} (the newest {@code date_modified})</td>
+ * <td>date</td>
+ * </tr>
+ * <tr>
  * <td>medrt</td>
  * <td>{@code 2026.07.06} (or the DTS version text)</td>
  * <td>date, else dotted number</td>
@@ -160,7 +165,7 @@ public final class DictionaryVersions
         case "meddra", "loinc" -> dotted(token);
         case "whodrug" -> monYear(token);
         case "snomed" -> date(YYYYMMDD, token);
-        case "neoplasm" -> date(ISO_DATE, token);
+        case "neoplasm", "hgnc" -> date(ISO_DATE, token);
         case "medrt" ->
         {
             long[] d = date(DOTTED_DATE, token);
