@@ -71,8 +71,12 @@ public final class AssociatedPersons
      *            looks up the parent domain's head, or answers {@code null} when the study has no
      *            such dataset (the class then stays undetermined)
      * @return the class — with no provenance when the caller's ladder answered (its tier is the
-     *         caller's), {@link Tier#AP_PARENT} when inherited; {@link Answer#none()} when neither
-     *         answered
+     *         caller's), {@link Tier#AP_PARENT} with {@link Source#HEAD} when inherited;
+     *         {@link Answer#none()} when neither answered. ⚑ {@code HEAD} reads "inherited via the
+     *         head" (the head's {@code AP} suffix named the parent): the parent's own tier and
+     *         source are deliberately not carried, because the caller's ladder answers a plain
+     *         class — the engine's goes through {@code MetadataProvider.getDatasetClass}, which
+     *         returns no provenance — and nothing reads provenance yet
      */
     public static Answer<Optional<String>> inheritClass(HeadFacts aHead,
             Function<HeadFacts, @Nullable String> aLadder,

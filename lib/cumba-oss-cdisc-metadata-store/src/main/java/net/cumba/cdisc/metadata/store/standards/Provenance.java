@@ -35,7 +35,13 @@ public record Provenance(Tier tier, Source source, @Nullable String productKey)
          * A curated table shipped with the store code (the domain-class map, the SUPPQUAL list).
          */
         BUILT_IN,
-        /** The data set's head: its column names (the class sniffer, the ADaM OTHER gate). */
+        /**
+         * The data set's head: its column names (the class sniffer, the ADaM OTHER gate), and the
+         * {@code AP--} class inheritance ({@link Tier#AP_PARENT}), which the head decides — its
+         * {@code APID} / {@code DOMAIN} columns and its {@code AP} suffix name the parent. An
+         * inherited class is tagged {@code HEAD} as "inherited via the head": the parent's own tier
+         * and source are not carried.
+         */
         HEAD
     }
 
@@ -77,7 +83,10 @@ public record Provenance(Tier tier, Source source, @Nullable String productKey)
         SNIFFED,
         /** Class: the ADaM OTHER sentinel of a structure-less ADaM dataset. */
         ADAM_OTHER,
-        /** Class: inherited by an {@code AP--} dataset from its parent domain. */
+        /**
+         * Class: inherited by an {@code AP--} dataset from its parent domain; always
+         * {@link Source#HEAD} (inherited via the head), whichever tier classified the parent.
+         */
         AP_PARENT
     }
 

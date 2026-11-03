@@ -11,7 +11,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import net.cumba.cdisc.metadata.store.standards.Provenance.Source;
 import net.cumba.cdisc.metadata.store.standards.Provenance.Tier;
 import org.jspecify.annotations.Nullable;
@@ -31,30 +33,103 @@ class DatasetClassLadderTest
     }
 
 
+    /** The ladder over a Define-XML / study tier 1 and fixed family and columns. */
+    private static Answer<Optional<String>> classOf(@Nullable String aTier1,
+            @Nullable String aFamily, String aDomain, Set<String> aColumns,
+            @Nullable StandardsView aView)
+    {
+        return DatasetClassLadder.classOf(aTier1, Source.DECLARED, () -> aFamily, aDomain,
+                () -> aColumns, aView);
+    }
+
+
     @Test
     void theTiersAnswerInOrder()
     {
         assertEquals(Answer.of("FROM DEFINE", Provenance.of(Tier.STUDY_LIBRARY, Source.DECLARED)),
-                DatasetClassLadder.classOf("FROM DEFINE", "sdtm", "AE", Set.of(), view()),
-                "tier 1 wins");
-        assertEquals(Tier.PRODUCT,
-                DatasetClassLadder.classOf("", "sdtm", "AE", Set.of(), view()).provenance().tier(),
+                classOf("FROM DEFINE", "sdtm", "AE", Set.of(), view()), "tier 1 wins");
+        assertEquals(Tier.PRODUCT, classOf("", "sdtm", "AE", Set.of(), view()).provenance().tier(),
                 "an empty declared class is no answer");
         String mapped = DomainClassMap.getInstance().classFor("sdtm", "DM");
         assertEquals(Answer.of(mapped, Provenance.of(Tier.BUILT_IN_MAP, Source.BUILT_IN)),
-                DatasetClassLadder.classOf(null, "sdtm", "DM", Set.of(), null),
-                "no store: the curated map");
+                classOf(null, "sdtm", "DM", Set.of(), null), "no store: the curated map");
         assertEquals(Answer.of("EVENTS", Provenance.of(Tier.SNIFFED, Source.HEAD)),
-                DatasetClassLadder.classOf(null, "sdtm", "XX", Set.of("DOMAIN", "XXTERM"), view()));
+                classOf(null, "sdtm", "XX", Set.of("DOMAIN", "XXTERM"), view()));
         assertEquals(
                 Answer.of(DatasetClassLadder.CLASS_ADAM_OTHER,
                         Provenance.of(Tier.ADAM_OTHER, Source.HEAD)),
-                DatasetClassLadder.classOf(null, "adam", "ADXYZ", Set.of("USUBJID"), null));
-        assertEquals(Answer.none(),
-                DatasetClassLadder.classOf(null, "adam", "ADXYZ", Set.of("PARAMCD", "AVAL"), null),
+                classOf(null, "adam", "ADXYZ", Set.of("USUBJID"), null));
+        assertEquals(Answer.none(), classOf(null, "adam", "ADXYZ", Set.of("PARAMCD", "AVAL"), null),
                 "a BDS indicator is no structure-less dataset");
-        assertEquals(Answer.none(),
-                DatasetClassLadder.classOf(null, "sdtm", "XX", Set.of("XXFOO"), view()));
+        assertEquals(Answer.none(), classOf(null, "sdtm", "XX", Set.of("XXFOO"), view()));
+    }
+
+
+    /**
+     * Tier 1's source is the caller's: {@code STORE} when the library declaring the class is the
+     * store's IG view, {@code DECLARED} on the Define-XML / study path (review R1 L1).
+     */
+    @Test
+    void tierOneCarriesTheSourceTheCallerNames()
+    {
+        assertEquals(Answer.of("EVENTS", Provenance.of(Tier.STUDY_LIBRARY, Source.STORE)),
+                DatasetClassLadder.classOf("EVENTS", Source.STORE, () -> "sdtm", "AE", Set::of,
+                        view()));
+        assertEquals(Answer.of("EVENTS", Provenance.of(Tier.STUDY_LIBRARY, Source.DECLARED)),
+                DatasetClassLadder.classOf("EVENTS", Source.DECLARED, () -> "sdtm", "AE", Set::of,
+                        null));
+    }
+
+
+    /**
+     * Tier 2.5 (the curated map) answers before tier 3 (the sniffer) when both would: a mapped
+     * domain whose head carries a sniffable topic variable keeps the map's class.
+     */
+    @Test
+    void theCuratedMapAnswersBeforeTheSnifferWhenBothWould()
+    {
+        Set<String> columns = Set.of("DOMAIN", "DMTERM");
+        String sniffed = CustomDomainClassDetector.detectClass(columns, "DM");
+        String mapped = DomainClassMap.getInstance().classFor("sdtm", "DM");
+        assertEquals("EVENTS", sniffed, "the sniffer alone would answer");
+        assertTrue(mapped != null && !mapped.equals(sniffed), "the map answers differently");
+        assertEquals(Answer.of(mapped, Provenance.of(Tier.BUILT_IN_MAP, Source.BUILT_IN)),
+                classOf(null, "sdtm", "DM", columns, null));
+    }
+
+
+    /** The family and the columns are read only by the tiers that need them, at most once. */
+    @Test
+    void theFamilyAndTheColumnsAreReadOnlyWhenAnEarlierTierMisses()
+    {
+        AtomicInteger familyReads = new AtomicInteger();
+        AtomicInteger columnReads = new AtomicInteger();
+        Supplier<@Nullable String> family = () ->
+        {
+            familyReads.incrementAndGet();
+            return "adam";
+        };
+        Supplier<Set<String>> columns = () ->
+        {
+            columnReads.incrementAndGet();
+            return Set.of("USUBJID");
+        };
+        DatasetClassLadder.classOf("X", Source.DECLARED, family, "ADXYZ", columns, view());
+        DatasetClassLadder.classOf(null, Source.DECLARED, family, "AE", columns, view());
+        assertEquals(0, familyReads.get(), "tier 1 and tier 2 read neither");
+        assertEquals(0, columnReads.get());
+        DatasetClassLadder.classOf(null, Source.DECLARED, () ->
+        {
+            familyReads.incrementAndGet();
+            return "sdtm";
+        }, "DM", columns, null);
+        assertEquals(1, familyReads.get(), "tier 2.5 reads the family");
+        assertEquals(0, columnReads.get(), "and answers before the columns are built");
+        assertEquals(DatasetClassLadder.CLASS_ADAM_OTHER,
+                DatasetClassLadder.classOf(null, Source.DECLARED, family, "ADXYZ", columns, null)
+                        .value().orElseThrow());
+        assertEquals(2, familyReads.get(), "read once per call");
+        assertEquals(1, columnReads.get(), "the sniffer and the ADaM OTHER gate share one read");
     }
 
 
@@ -107,6 +182,7 @@ class DatasetClassLadderTest
             return "LB".equals(h.cdiscDomain()) ? "FINDINGS" : null;
         };
         Function<String, @Nullable HeadFacts> parent = study::get;
+        // HEAD reads "inherited via the head": the parent's own tier is not carried
         assertEquals(Answer.of("FINDINGS", Provenance.of(Tier.AP_PARENT, Source.HEAD)),
                 AssociatedPersons.inheritClass(aplb, ladder, parent));
         assertEquals(List.of("APLB", "LB"), asked);

@@ -2021,8 +2021,9 @@ public final class StoreStandardsView implements StandardsView
         }
         if (!adamProducts.isEmpty())
         {
+            // one walk of the declared structures: the class is the found structure's token
             SourcedStructure sourced = adamDataStructureFor(aCdiscDomain);
-            String c = adamClassForDomain(aCdiscDomain);
+            String c = adamClassOf(sourced);
             if (c != null && sourced != null)
             {
                 return Answer.of(c,
@@ -2266,7 +2267,8 @@ public final class StoreStandardsView implements StandardsView
 
     /**
      * Tier 2 of {@code getDatasetClass} on the ADaM side: the canonical structure token of the
-     * declared structure named {@code aDomain}.
+     * declared structure {@link #adamDataStructureFor} found for the domain, or {@code null} when
+     * it found none.
      *
      * <p>
      * ⛔⛔ <b>Phase 11 finding F1 — this returned {@code ds.className()} verbatim.</b> Declaring
@@ -2282,11 +2284,10 @@ public final class StoreStandardsView implements StandardsView
      * {@code ADAM OTHER}) still get their turn.
      * </p>
      */
-    private @Nullable String adamClassForDomain(String aDomain)
+    private static @Nullable String adamClassOf(@Nullable SourcedStructure aSourced)
     {
-        SourcedStructure sourced = adamDataStructureFor(aDomain);
-        return sourced != null
-                ? AdamStructures.structureTokenOf(sourced.cacheKey(), sourced.structure())
+        return aSourced != null
+                ? AdamStructures.structureTokenOf(aSourced.cacheKey(), aSourced.structure())
                 : null;
     }
 
@@ -2305,10 +2306,10 @@ public final class StoreStandardsView implements StandardsView
      * </p>
      *
      * <p>
-     * ⛔ The cache key is returned with the structure because {@link #adamClassForDomain} must run
-     * it through the product-keyed {@code STRUCTURE_CLASS_OVERRIDES}; reading
-     * {@code ds.className()} directly is what made {@code getDatasetClass("ADAE")} answer the raw
-     * {@code "ADAE"} under {@code -mp adam/adam-adae-1-0}.
+     * ⛔ The cache key is returned with the structure because {@link #adamClassOf} must run it
+     * through the product-keyed {@code STRUCTURE_CLASS_OVERRIDES}; reading {@code ds.className()}
+     * directly is what made {@code getDatasetClass("ADAE")} answer the raw {@code "ADAE"} under
+     * {@code -mp adam/adam-adae-1-0}.
      * </p>
      */
     private @Nullable SourcedStructure adamDataStructureFor(String aDomain)
