@@ -209,7 +209,9 @@ class CatalogueDatasetTest
      * Over a store SEEDED from the seed fixtures (the production pickle seeder, not a hand-built
      * product): an ADaM IG files no datasets under classes and none at the top, so every unit the
      * catalogue serves is a data structure with no dataset record, no owning class and no model.
-     * Pins the premise the ADaM branch of {@code CatalogueDataset.of} rests on.
+     * Pins the fixture's ADaM shape, the shape the ADaM branch of {@code CatalogueDataset.of}
+     * assumes; that the real corpus has it is pinned by the engine's real-corpus
+     * {@code AdamTemplateRealStoreTest}.
      */
     @Test
     void aSeededAdamIgFilesNoClassOwnedDatasets() throws IOException
