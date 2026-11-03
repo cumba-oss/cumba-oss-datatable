@@ -1,7 +1,9 @@
 package net.cumba.cdisc.metadata.store.seed;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -10,9 +12,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 import net.cumba.cdisc.metadata.store.CodetableState;
 import net.cumba.cdisc.metadata.store.MetadataStore;
 import net.cumba.cdisc.metadata.store.MetadataStoreWriter;
@@ -104,6 +109,11 @@ final class SeedRun
 
     private static final String CODETABLES_PREFIX = "codetables: ";
 
+    /** The store's optional codetables part, as its manifest declares it. */
+    private static final String CODETABLES_PART = "ct/codetables.json";
+
+    private static final ObjectMapper MAPPER = new ObjectMapper();
+
     private final StoreSeedOptions options;
 
     private final List<String> warnings = new ArrayList<>();
@@ -160,7 +170,8 @@ final class SeedRun
      *            the seed source the errata register is scoped by
      *            ({@link StoreErrata#SOURCE_PICKLE} or {@link StoreErrata#SOURCE_WEBAPI})
      * @throws IOException
-     *             when the target holds a store of a newer format and {@code refresh} is off
+     *             when the target holds a store of a newer format, or codetables a newer reader
+     *             wrote while no codetables folder is given, and {@code refresh} is off
      */
     SeedRun(StoreSeedOptions aOptions, String aErrataSource) throws IOException
     {
@@ -178,7 +189,8 @@ final class SeedRun
      * @param aSupplements
      *            the seed supplements to apply
      * @throws IOException
-     *             when the target holds a store of a newer format and {@code refresh} is off
+     *             when the target holds a store of a newer format, or codetables a newer reader
+     *             wrote while no codetables folder is given, and {@code refresh} is off
      */
     SeedRun(StoreSeedOptions aOptions, String aErrataSource, StoreSupplements aSupplements)
         throws IOException
@@ -199,16 +211,78 @@ final class SeedRun
         }
         else
         {
+            OptionalInt newer = newerReaderRevision(aOptions, existing);
+            if (newer.isPresent() && !aOptions.refresh())
+            {
+                // Review REV-A M1: by the precedent of a newer-format store (openBaseline), a part
+                // this build cannot bind is never dropped by accident; the folder or refresh
+                // decides.
+                throw new IOException(aOptions.target() + ": the existing store's codetables were"
+                        + " written by a newer build (" + revisions(newer.getAsInt())
+                        + "). Refusing to drop them without an explicit refresh: re-seed with the"
+                        + " codetables folder, or with refresh");
+            }
             codetables = existing == null ? StoredCodetables.notSeeded() : existing.codetables();
-            codetableLines = List.of(carriedCodetablesLine(aOptions, existing, codetables));
+            codetableLines = List.of(carriedCodetablesLine(aOptions, existing, codetables, newer));
+        }
+    }
+
+
+    private static String revisions(int aNewer)
+    {
+        return "reader revision " + aNewer + " > " + CodetableFolderReader.REVISION;
+    }
+
+
+    /**
+     * The reader revision of a codetables part at the target that a NEWER reader wrote, if any.
+     * Without refresh only an opened baseline whose part this build did not bind is looked at (it
+     * has been hash-verified by the open); under refresh the target is read as it is, for the
+     * report line only, and anything unreadable answers empty.
+     */
+    private static OptionalInt newerReaderRevision(StoreSeedOptions aOptions,
+            @Nullable MetadataStore aExisting)
+    {
+        boolean look = aOptions.refresh() ? Files.isRegularFile(aOptions.target())
+                : aExisting != null && aExisting.codetables().state() == CodetableState.NOT_SEEDED;
+        if (!look)
+        {
+            return OptionalInt.empty();
+        }
+        try (ZipFile zip = new ZipFile(aOptions.target().toFile()))
+        {
+            ZipEntry entry = zip.getEntry(CODETABLES_PART);
+            if (entry == null)
+            {
+                return OptionalInt.empty();
+            }
+            JsonNode revision;
+            try (InputStream in = zip.getInputStream(entry))
+            {
+                revision = MAPPER.readTree(in).path("readerRevision");
+            }
+            return revision.isInt() && revision.intValue() > CodetableFolderReader.REVISION
+                    ? OptionalInt.of(revision.intValue())
+                    : OptionalInt.empty();
+        }
+        catch (IOException e)
+        {
+            return OptionalInt.empty();
         }
     }
 
 
     /** The one codetables line of a seed without a folder (ENG-D21). */
     private static String carriedCodetablesLine(StoreSeedOptions aOptions,
-            @Nullable MetadataStore aExisting, StoredCodetables aCodetables)
+            @Nullable MetadataStore aExisting, StoredCodetables aCodetables, OptionalInt aNewer)
     {
+        if (aOptions.refresh() && aNewer.isPresent())
+        {
+            return CODETABLES_PREFIX + "refresh without a codetables folder - not seeded (the"
+                    + " existing store's codetables, written by a newer build ("
+                    + revisions(aNewer.getAsInt()) + "), are dropped): re-seed with the codetables"
+                    + " folder";
+        }
         if (aOptions.refresh())
         {
             return CODETABLES_PREFIX + "refresh without a codetables folder - not seeded (any"

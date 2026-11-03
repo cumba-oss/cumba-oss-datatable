@@ -1,13 +1,14 @@
 package net.cumba.cdisc.metadata.store.seed;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import net.cumba.cdisc.metadata.store.CodetableEdition;
 import net.cumba.cdisc.metadata.store.CodetableFixtures;
 import net.cumba.cdisc.metadata.store.CodetableState;
 import net.cumba.cdisc.metadata.store.MetadataStore;
@@ -15,6 +16,7 @@ import net.cumba.cdisc.metadata.store.MetadataStoreFixtures;
 import net.cumba.cdisc.metadata.store.StoreProvenance;
 import net.cumba.cdisc.metadata.store.StoredCodetables;
 import net.cumba.cdisc.metadata.store.pickle.LocalPickleSource;
+import net.cumba.cdisc.metadata.store.seed.codetable.CodetableFolderReader;
 import net.cumba.cdisc.metadata.store.seed.codetable.CodetableWorkbooks;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -28,6 +30,9 @@ import org.junit.jupiter.api.io.TempDir;
  */
 class SeedRunCodetablesTest
 {
+
+    /** A reader revision this build does not know. */
+    private static final int NEWER = CodetableFolderReader.REVISION + 1;
 
     @TempDir
     private Path temp;
@@ -111,10 +116,81 @@ class SeedRunCodetablesTest
             assertEquals(CodetableState.NOT_SEEDED, store.codetables().state());
             assertEquals(List.of(), codetableLines(store.manifest().provenance()));
         }
-        assertTrue(
-                report.codetableLines().get(0)
-                        .startsWith("codetables: refresh without a codetables folder - not seeded"),
-                report.codetableLines().toString());
+        assertEquals(List.of("codetables: refresh without a codetables folder - not seeded (any"
+                + " codetables of the existing store are dropped): re-seed with the codetables"
+                + " folder"), report.codetableLines());
+    }
+
+
+    /**
+     * Review REV-A M1 / REV-B L5: a part a NEWER reader wrote opens as not seeded in this build. A
+     * seed without a folder and without refresh must not silently drop it - it is refused, by the
+     * precedent of a newer-format store (the store stays byte for byte).
+     */
+    @Test
+    void aNewerReadersPartRefusesASeedWithoutAFolderOrRefresh() throws IOException
+    {
+        writeNewerReaderBaseline();
+        byte[] before = Files.readAllBytes(target);
+        IOException refused = assertThrows(IOException.class,
+                () -> seed(StoreSeedOptions.of(target)));
+        assertEquals(target + ": the existing store's codetables were written by a newer build"
+                + " (reader revision " + NEWER + " > " + CodetableFolderReader.REVISION
+                + "). Refusing to drop them without an explicit refresh: re-seed with the"
+                + " codetables folder, or with refresh", refused.getMessage());
+        assertEquals(-1, java.util.Arrays.mismatch(before, Files.readAllBytes(target)),
+                "the refused seed leaves the store untouched");
+    }
+
+
+    @Test
+    void aNewerReadersPartIsReplacedWhenTheFolderGoverns() throws IOException
+    {
+        writeNewerReaderBaseline();
+        StoreSeedReport report = seed(StoreSeedOptions.of(target).withCodetablesDir(folder));
+        try (MetadataStore store = MetadataStore.open(target))
+        {
+            StoredCodetables.Seeded seeded = (StoredCodetables.Seeded) store.codetables();
+            assertEquals(CodetableFolderReader.REVISION, seeded.readerRevision());
+            assertEquals(List.of("DD"),
+                    seeded.editions().stream().map(CodetableEdition::id).toList(),
+                    "the folder governs: the newer part's ONCOLOGY edition is gone");
+        }
+        assertEquals("codetables: read 1 editions from " + folder + ": DD@2023-06-30",
+                report.codetableLines().get(0));
+    }
+
+
+    @Test
+    void refreshDropsANewerReadersPartAndTheLineSaysSo() throws IOException
+    {
+        writeNewerReaderBaseline();
+        StoreSeedReport report = seed(StoreSeedOptions.of(target).withRefresh(true));
+        try (MetadataStore store = MetadataStore.open(target))
+        {
+            assertEquals(CodetableState.NOT_SEEDED, store.codetables().state());
+            assertNull(store.manifest().partHashes().get("ct/codetables.json"),
+                    "no part is written");
+        }
+        assertEquals(
+                List.of("codetables: refresh without a codetables folder - not seeded (the"
+                        + " existing store's codetables, written by a newer build (reader revision "
+                        + NEWER + " > " + CodetableFolderReader.REVISION
+                        + "), are dropped): re-seed with" + " the codetables folder"),
+                report.codetableLines());
+    }
+
+
+    private void writeNewerReaderBaseline() throws IOException
+    {
+        Files.createDirectories(target.getParent());
+        MetadataStoreFixtures.populatedWriter().codetables(CodetableFixtures.seeded(NEWER))
+                .write(target);
+        try (MetadataStore store = MetadataStore.open(target))
+        {
+            assertEquals(CodetableState.NOT_SEEDED, store.codetables().state(),
+                    "premise: this build does not bind a newer reader's part");
+        }
     }
 
 

@@ -25,7 +25,8 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * A part written by a NEWER reader revision than this build's is hash-verified but not bound: this
  * build cannot know what that reader projects, so it answers {@link StoredCodetables#notSeeded()}
- * (the rules then SKIP visibly), the same outcome as a store an older build re-seeded.
+ * (the rules then SKIP visibly). A seed without a codetables folder refuses to drop such a part
+ * unless refresh is asked for (review REV-A M1, the newer-format precedent).
  * </p>
  */
 final class CodetablesPart
