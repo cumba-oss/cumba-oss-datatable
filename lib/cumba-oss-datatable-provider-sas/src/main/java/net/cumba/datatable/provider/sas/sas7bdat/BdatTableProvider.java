@@ -334,7 +334,10 @@ public class BdatTableProvider extends AbstractDataTableProvider
         {
             try (PositionAwareInputStream pais = new PositionAwareInputStream(in))
             {
-                DatasetBdat bdat = new ParserBdat().parseDataset(pais);
+                // the reopener serves text SAS stored after the data pages (FR-D14); the rows
+                // keep reading pais
+                DatasetBdat bdat = new ParserBdat().parseDataset(null, null, pais,
+                        () -> URIHelper.openStream(aUri));
                 return provide(aUri, pais, bdat, mmapCandidate(aUri));
             }
         }
@@ -348,7 +351,9 @@ public class BdatTableProvider extends AbstractDataTableProvider
         {
             try (PositionAwareInputStream pais = new PositionAwareInputStream(in))
             {
-                DatasetBdat bdat = new ParserBdat().parseDataset(pais);
+                // the reopener serves text SAS stored after the data pages (FR-D14)
+                DatasetBdat bdat = new ParserBdat().parseDataset(null, null, pais,
+                        () -> URIHelper.openStream(aUri));
                 return buildMeta(aUri, bdat);
             }
         }
