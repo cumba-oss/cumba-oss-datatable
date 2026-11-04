@@ -16,6 +16,8 @@ import net.cumba.cdisc.metadata.store.CodetablePairing;
 import net.cumba.cdisc.metadata.store.CodetableRole;
 import net.cumba.cdisc.metadata.store.CodetableSheet;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
@@ -165,8 +167,6 @@ class CodetableFolderReaderTest
                                 header("No Yes Response", "NY", "C66742"))))
                 .write(folder.resolve("DD_Codetable_Mapping_2023-06-30.xlsx"));
         Files.writeString(folder.resolve("notes.txt"), "not a workbook");
-        Files.writeString(folder.resolve("DD_Codetable_Mapping_2023-06-30.xlsx:Zone.Identifier"),
-                "[ZoneTransfer]");
         new CodetableWorkbooks().sheet("DS_x", List.of(List.of("x")))
                 .write(folder.resolve("DS_Codetable_Mapping_2026-09-25.xlsx"));
         Files.createDirectories(folder.resolve("SC_Codetable_Mapping_2026-09-25.xlsx.d"));
@@ -178,15 +178,13 @@ class CodetableFolderReaderTest
                         "DD_No_C-code: codelist column without a C-code column",
                         "XX_Codetable_Mapping 2026-09-25: unknown sheet prefix"),
                 read.misfits().stream().map(n -> n.sheet() + ": " + n.detail()).sorted().toList());
-        assertEquals(List.of("DD_Codetable_Mapping_2023-06-30.xlsx:Zone.Identifier", "notes.txt"),
-                read.ignoredFiles(), "a directory is not a folder entry the reader names");
+        assertEquals(List.of("notes.txt"), read.ignoredFiles(),
+                "a directory is not a folder entry the reader names");
         assertEquals(List.of("DS_Codetable_Mapping_2026-09-25.xlsx"), read.unknownIdFiles(),
                 "DS is not a codetable this build reads, so it is not even opened");
         assertEquals(List.of("codetables: read 1 editions from " + folder + ": DD@2023-06-30",
                 "codetables: 0 sheets, 0 pairings (0 result, 0 unit, 0 unclassified),"
                         + " reader revision 1",
-                "codetables: not a codetable mapping file, ignored:"
-                        + " DD_Codetable_Mapping_2023-06-30.xlsx:Zone.Identifier",
                 "codetables: not a codetable mapping file, ignored: notes.txt",
                 "codetables: not a codetable this build reads, ignored:"
                         + " DS_Codetable_Mapping_2026-09-25.xlsx",
@@ -197,6 +195,34 @@ class CodetableFolderReaderTest
                 "codetables: misfit sheet, not read: DD@2023-06-30 \"DD_No_C-code\": codelist"
                         + " column without a C-code column"),
                 read.lines(folder));
+    }
+
+
+    /**
+     * A file copied into a WSL / Linux checkout from a Windows download leaves a
+     * {@code <name>:Zone.Identifier} sibling; the reader names it as ignored, never reads it.
+     * Disabled on Windows: there {@code :} is not a file-name character ({@code name:stream} is an
+     * NTFS alternate data stream, invisible to a directory listing), so the residue cannot exist as
+     * a folder entry and the JVM refuses the path.
+     */
+    @Test
+    @DisabledOnOs(OS.WINDOWS)
+    void zoneIdentifierDownloadResidueIsIgnoredNotRead() throws IOException
+    {
+        CodetableWorkbooks.ddShaped().write(folder.resolve("DD_Codetable_Mapping_2023-06-30.xlsx"));
+        Files.writeString(folder.resolve("DD_Codetable_Mapping_2023-06-30.xlsx:Zone.Identifier"),
+                "[ZoneTransfer]");
+        CodetableFolderReader.Result read = CodetableFolderReader.read(folder);
+
+        assertEquals("DD", only(read.codetables().editions()).id());
+        assertEquals(1, read.codetables().sources().size(), "the residue is not a source");
+        assertEquals(List.of("DD_Codetable_Mapping_2023-06-30.xlsx:Zone.Identifier"),
+                read.ignoredFiles());
+        assertTrue(
+                read.lines(folder)
+                        .contains("codetables: not a codetable mapping file, ignored:"
+                                + " DD_Codetable_Mapping_2023-06-30.xlsx:Zone.Identifier"),
+                "the report names it");
     }
 
 
