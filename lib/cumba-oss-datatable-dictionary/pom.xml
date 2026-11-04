@@ -38,6 +38,10 @@
     <properties>
         <!-- Repo-root anchor, depth 2 (see the root pom). -->
         <repo.root.dir>${project.basedir}/../..</repo.root.dir>
+        <!-- PLAN-engine-lf-output: the forked-JVM line-ending test runs its writer in-process too,
+             so pitest would select it (one JVM launch per mutant) as a self-referential killer.
+             It keeps running in every surefire pass. -->
+        <pitest.excludedTestClasses>net.cumba.datatable.dictionary.convert.SelectionManifestLineEndingTest</pitest.excludedTestClasses>
 
         <!--
             Floors of a new module, set from ONE COLD full-module run; never lowered. ⛔ Never pass

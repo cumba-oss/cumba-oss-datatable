@@ -3,6 +3,8 @@ package net.cumba.datatable.dictionary.convert;
 // OSS-IDENTITY datatable-dictionary: byte-identical in cumba-datatable and cumba-oss-datatable.
 // Edit in cumba-datatable, then copy; check_oss_identity.py fails on any divergence.
 
+import com.fasterxml.jackson.core.util.DefaultIndenter;
+import com.fasterxml.jackson.core.util.DefaultPrettyPrinter;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -60,6 +62,14 @@ public final class DictionaryInstaller
     public static final String SOURCES_FILE = "SOURCES.md";
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
+
+    /**
+     * The selection manifest's printer: Jackson's default with a {@code \n} object indenter. LF on
+     * every platform, like the sources file ({@code recordSource}): the default indenter ends lines
+     * with the JVM's line separator, CRLF on Windows.
+     */
+    private static final DefaultPrettyPrinter LF_PRINTER = new DefaultPrettyPrinter()
+            .withObjectIndenter(new DefaultIndenter("  ", "\n"));
 
     /** Above this many bytes the document is written gzipped rather than plain. */
     private static final long GZIP_THRESHOLD_BYTES = 1_000_000L;
@@ -673,7 +683,7 @@ public final class DictionaryInstaller
             return;
         }
         selections.put(aType, aVersion);
-        Files.write(file, MAPPER.writerWithDefaultPrettyPrinter().writeValueAsBytes(selections));
+        Files.write(file, MAPPER.writer(LF_PRINTER).writeValueAsBytes(selections));
     }
 
 }

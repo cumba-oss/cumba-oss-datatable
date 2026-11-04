@@ -1,5 +1,6 @@
 package net.cumba.cdisc.define;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -59,7 +60,12 @@ public final class DefineDomIo
 
     /**
      * Serialise a DOM to a stream with 2-space indentation and the XML declaration retained, after
-     * stripping whitespace-only text nodes left behind by element edits.
+     * stripping whitespace-only text nodes left behind by element edits. Lines end with {@code \n}
+     * on every platform: the JDK serializer ends indented lines, and writes an LF inside a text
+     * node, as the JVM's line separator ({@code \r\n} on Windows) and ignores its line-separator
+     * output property (measured), so its output is buffered and every {@code \r\n} is rewritten to
+     * {@code \n}. That is sound because the serializer escapes a CR in text or attribute content as
+     * a character reference: a raw CR in its output can only be a line separator.
      */
     public static void write(Document doc, OutputStream os) throws TransformerException
     {
@@ -75,9 +81,25 @@ public final class DefineDomIo
         transformer.setOutputProperty("{http://xml.apache.org/xslt}indent-amount", "2");
         transformer.setOutputProperty(OutputKeys.OMIT_XML_DECLARATION, "no");
 
-        DOMSource source = new DOMSource(doc);
-        StreamResult result = new StreamResult(os);
-        transformer.transform(source, result);
+        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+        transformer.transform(new DOMSource(doc), new StreamResult(buffer));
+        byte[] bytes = buffer.toByteArray();
+        int length = 0;
+        for (int i = 0; i < bytes.length; i++)
+        {
+            if (bytes[i] != '\r' || i + 1 == bytes.length || bytes[i + 1] != '\n')
+            {
+                bytes[length++] = bytes[i];
+            }
+        }
+        try
+        {
+            os.write(bytes, 0, length);
+        }
+        catch (IOException e)
+        {
+            throw new TransformerException("writing the serialised define failed", e);
+        }
     }
 
 
