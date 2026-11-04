@@ -84,8 +84,10 @@ public interface IDataTableColumnMeta
     /**
      * Whether a metadata key annotates the column as <b>loaded or displayed</b> rather than
      * describing the data: the two load-time format flags
-     * ({@link #META_KEY_HAS_UNMAPPED_FORMAT_VALUES}, {@link #META_KEY_DISPLAY_FORMAT_UNAVAILABLE})
-     * and every {@link #META_KEY_CATALOG_PREFIX catalog} key. A writer skips these keys, so a file
+     * ({@link #META_KEY_HAS_UNMAPPED_FORMAT_VALUES}, {@link #META_KEY_DISPLAY_FORMAT_UNAVAILABLE}),
+     * every {@link #META_KEY_CATALOG_PREFIX catalog} key, and every key the display fill writes
+     * from the library's define, prefix {@code .define.} (PLAN-feature-metadata-view: what the
+     * define says about the library as opened, not the data). A writer skips these keys, so a file
      * never carries them back as live values.
      *
      * @param aKey
@@ -96,7 +98,7 @@ public interface IDataTableColumnMeta
     {
         return META_KEY_HAS_UNMAPPED_FORMAT_VALUES.equals(aKey)
                 || META_KEY_DISPLAY_FORMAT_UNAVAILABLE.equals(aKey)
-                || aKey.startsWith(META_KEY_CATALOG_PREFIX);
+                || aKey.startsWith(META_KEY_CATALOG_PREFIX) || aKey.startsWith(".define.");
     }
 
 
