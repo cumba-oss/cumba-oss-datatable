@@ -1,5 +1,8 @@
 package net.cumba.datatable.provider.xlsx.library;
 
+// OSS-IDENTITY datatable-entitlement: byte-identical in cumba-datatable and cumba-oss-datatable.
+// Edit in cumba-datatable, then copy; check_oss_identity.py fails on any divergence.
+
 import java.net.URI;
 import java.util.List;
 import net.cumba.datatable.help.CDT;

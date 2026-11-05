@@ -5,6 +5,7 @@ package net.cumba.datatable.io;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
@@ -141,6 +142,23 @@ class GenericServiceFactoryEntitlementTest
         TestEntitlements.deny("test-a", "test-b");
         assertEquals(List.of("free"), new Factory().ids());
         assertEquals(List.of("test-a", "test-b"), List.copyOf(Entitlements.denied()));
+    }
+
+
+    @Test
+    void aQuestionBeforeTheLicenceGateFailsLoudlyAndCachesNothing()
+    {
+        // T2 review L1: the provider's "asked before the gate" is a defect to catch loudly
+        // (PLAN-license-feature-gating 2.2), never a truncated list cached for the JVM's life
+        TestEntitlements.install(aFeature ->
+        {
+            throw new IllegalStateException("entitlements asked before the licence gate");
+        });
+        Factory f = new Factory();
+        IllegalStateException ex = assertThrows(IllegalStateException.class, f::ids);
+        assertEquals("entitlements asked before the licence gate", ex.getMessage());
+        TestEntitlements.grantAll();
+        assertEquals(List.of("free", "a", "ab"), f.ids());
     }
 
 

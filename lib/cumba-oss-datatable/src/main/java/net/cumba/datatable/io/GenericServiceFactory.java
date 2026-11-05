@@ -80,7 +80,10 @@ public class GenericServiceFactory<S, P>
 
     /**
      * Load the available suppliers from service interface. This is only called once at the first
-     * call to {@link #getSuppliers()}.
+     * call to {@link #getSuppliers()}. The entitlement filter runs after the load, outside its
+     * failure handling: an {@link IllegalStateException} of the entitlement provider (asked before
+     * the licence gate) propagates, and {@link #getSuppliers()} then caches nothing, rather than a
+     * truncated list for the JVM's life (PLAN-license-feature-gating 2.2, T2 review L1).
      *
      * @return a list of all available suppliers. This might be empty, but never null.
      */
@@ -88,7 +91,7 @@ public class GenericServiceFactory<S, P>
     {
         LOGGER.log(Level.DEBUG, "Find all available suppliers.");
 
-        List<S> res = new ArrayList<>();
+        List<S> created = new ArrayList<>();
         try
         {
             String supClsName = supplierClass.getName();
@@ -120,10 +123,10 @@ public class GenericServiceFactory<S, P>
                 if (oc.isPresent())
                 {
                     Optional<? extends S> os = createSupplier(oc.get());
-                    if (os.isPresent() && isEntitled(os.get()))
+                    if (os.isPresent())
                     {
                         LOGGER.log(Level.DEBUG, "Supplier created from class {0}.", clsName);
-                        res.add(os.get());
+                        created.add(os.get());
                     }
                 }
             }
@@ -133,6 +136,14 @@ public class GenericServiceFactory<S, P>
             LOGGER.log(Level.ERROR, ex.getMessage(), ex);
         }
 
+        List<S> res = new ArrayList<>(created.size());
+        for (S s : created)
+        {
+            if (isEntitled(s))
+            {
+                res.add(s);
+            }
+        }
         return res;
     }
 
