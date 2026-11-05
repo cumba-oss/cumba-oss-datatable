@@ -1,6 +1,5 @@
 package net.cumba.cdisc.metadata.store.seed;
 
-import java.nio.file.Path;
 import java.util.Optional;
 
 import org.jspecify.annotations.Nullable;
@@ -71,24 +70,4 @@ public interface CdiscLibraryAccess
         return CdiscLibraryAccessImpl.open(aApiKey, aBaseUrl);
     }
 
-
-    /**
-     * ⚠ Interim only, removed with its last caller (the rule editor's
-     * {@code EngineStoreSeedSource}, PLAN-feature-seed-from-cdisc-api §4b): the cache directory is
-     * <b>ignored</b> — this is {@link #open(String, String)}, with no response cache (SC-Q7). Not
-     * annotated {@code @Deprecated}: its caller compiles with {@code -Werror}.
-     *
-     * @param aApiKey
-     *            the key; a blank key is refused.
-     * @param aBaseUrl
-     *            the base URL, or {@code null} for the default Library.
-     * @param aIgnoredCacheDir
-     *            ignored.
-     * @return {@link #open(String, String)}.
-     */
-    static CdiscLibraryAccess open(String aApiKey, @Nullable String aBaseUrl,
-            @Nullable Path aIgnoredCacheDir)
-    {
-        return open(aApiKey, aBaseUrl);
-    }
 }

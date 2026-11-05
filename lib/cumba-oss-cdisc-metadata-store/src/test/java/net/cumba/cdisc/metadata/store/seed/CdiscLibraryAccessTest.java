@@ -196,19 +196,6 @@ class CdiscLibraryAccessTest
     }
 
 
-    /** The interim three-argument form ignores its cache directory (§4b). */
-    @Test
-    void open_interimCacheDirIsIgnored(@TempDir Path cacheDir) throws IOException
-    {
-        CdiscLibraryAccess access = CdiscLibraryAccess.open("k", null, cacheDir);
-        assertSame(NoOpApiCache.INSTANCE, ((CdiscLibraryAccessImpl) access).client().cache());
-        try (Stream<Path> files = Files.list(cacheDir))
-        {
-            assertEquals(0, files.count());
-        }
-    }
-
-
     private static void restore(String aKey, String aSaved)
     {
         if (aSaved != null)
