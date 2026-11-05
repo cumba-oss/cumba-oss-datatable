@@ -54,10 +54,10 @@ import org.jspecify.annotations.Nullable;
  * the dictionary formats of the data browser — in three load {@link Profile profiles}:
  * {@link Profile#FULL} parses the whole file as a tree ({@link #load}, {@link #parse});
  * {@link Profile#ENGINE} parses it the same way but keeps of the {@value #DECODES} section only the
- * engine's pair levels (LANE-dictionary-followup, owner 2026-10-10; since
- * {@code PLAN-meddra-code-term-pairs} MP-Q3 (a) MedDRA's {@code PTCD}); {@link Profile#FORMAT} is
- * streamed by {@link HouseDictionaryReader} and holds only what the format path reads (DF25 as
- * amended by owner ruling OQ2, 2026-10-10). Besides, the engine's
+ * engine's pair levels (LANE-dictionary-followup, owner 2026-10-10; MedDRA's five code levels since
+ * {@code PLAN-corej-engine-cdash-metadata} E-11, {@code PTCD} alone before it);
+ * {@link Profile#FORMAT} is streamed by {@link HouseDictionaryReader} and holds only what the
+ * format path reads (DF25 as amended by owner ruling OQ2, 2026-10-10). Besides, the engine's
  * {@code DictionaryValidationTest.caseContractViolations} walks the same four sections
  * independently to audit the preferred-case contract of the engine's dummy files.
  * </p>
@@ -156,15 +156,25 @@ public final class ValueMapDictionary
      * {@link #codeDecodePair}, as before.
      *
      * <p>
-     * MedDRA: {@code PTCD} only (MP-Q2 (b) — {@code COREJ-SDTM-0108}, {@code AEPTCD} &harr;
-     * {@code AEDECOD}, is the one rule waiting). Each further level is one more entry here, and its
-     * memory one more code &rarr; name map. ⛔ Never a scan across levels: an LLT code with that
-     * LLT's name in {@code AEPTCD} / {@code AEDECOD} is a mis-coded PT, and only the code column's
-     * own level tells it apart.
+     * MedDRA: its five code levels, child to parent — {@code LLTCD}, {@code PTCD}, {@code HLTCD},
+     * {@code HLGTCD}, {@code SOCCD} ({@code PLAN-corej-engine-cdash-metadata} E-11, CE-Q5 (a): all
+     * five static; MP-Q2 (b) held {@code PTCD} alone). Measured at a real release's row counts (P0
+     * item 9, synthetic MedDRA 28.1): {@code LLTCD} +3.3 MB, the other three together +0.1 MB; the
+     * folded twins cost nothing (every code is numeric, {@link #foldOrShare}). ⛔ Never a scan
+     * across levels: an LLT code with that LLT's name in {@code AEPTCD} / {@code AEDECOD} is a
+     * mis-coded PT, and only the code column's own level tells it apart — holding the LLT level
+     * changes nothing there.
      * </p>
      */
     private static final Map<String, Set<String>> ENGINE_PAIR_LEVELS = Map.of("meddra",
-            Set.of("PTCD"));
+            orderedLevels("LLTCD", "PTCD", "HLTCD", "HLGTCD", "SOCCD"));
+
+    /** An immutable set iterating in the given order (the order messages name the levels in). */
+    private static Set<String> orderedLevels(String... aLevels)
+    {
+        return java.util.Collections
+                .unmodifiableSet(new java.util.LinkedHashSet<>(java.util.Arrays.asList(aLevels)));
+    }
 
     /**
      * What a load holds (plan D-B0-2: one model class, load profiles, one cache). {@link #FULL} is
@@ -183,14 +193,14 @@ public final class ValueMapDictionary
         /**
          * The conformance engine's load (LANE-dictionary-followup, owner 2026-10-10): every section
          * of {@link #FULL} with its folded twins, <b>except</b> {@value #DECODES} beyond the type's
-         * pair levels ({@link #enginePairLevels}: MedDRA's {@code PTCD}, owner ruling MP-Q3 (a) of
-         * {@code PLAN-meddra-code-term-pairs}, 2026-10-24 — the one level a pair rule reads; every
-         * other type and level is read by no engine lookup). {@code decodes} are no content, so
-         * {@link #hasContent} is unchanged. Answers every engine lookup exactly as a {@link #FULL}
-         * load does; the format-path decode API ({@link #decode}, {@link #decodes}) refuses — it
-         * would answer "no decode" at a level the load does not hold. ⚠ Every {@code levels} entry
-         * stays — {@code levels.DRUGCD} too: a rule's {@code dictionary_term_type} names any level,
-         * and a blank one scans them all.
+         * pair levels ({@link #enginePairLevels}: MedDRA's five code levels,
+         * {@code PLAN-corej-engine-cdash-metadata} E-11 — the levels a pair rule reads; every other
+         * type is read by no engine lookup). {@code decodes} are no content, so {@link #hasContent}
+         * is unchanged. Answers every engine lookup exactly as a {@link #FULL} load does; the
+         * format-path decode API ({@link #decode}, {@link #decodes}) refuses — it would answer "no
+         * decode" at a level the load does not hold. ⚠ Every {@code levels} entry stays —
+         * {@code levels.DRUGCD} too: a rule's {@code dictionary_term_type} names any level, and a
+         * blank one scans them all.
          */
         ENGINE,
 
@@ -491,8 +501,9 @@ public final class ValueMapDictionary
         // no hierarchy probe, so {"hierarchy":{"X":[]}} is no more content than {"levels":{"X":{}}}
         // — counting it would register the dictionary as available and bypass the SKIP arm.
         // ⚠ decodes do NOT count (B-T review lane 1 MED-1): decode() asks isMember first, so a
-        // decodes-only file decodes nothing; the engine's level-scoped pair lookup (MedDRA PTCD,
-        // codeDecodePairAt) is the one reader that would answer from one, and a file this test
+        // decodes-only file decodes nothing; the engine's level-scoped pair lookup (MedDRA's code
+        // levels, codeDecodePairAt) is the one reader that would answer from one, and a file this
+        // test
         // refuses is never loaded (RuntimeDictionaryProvider.loadDirectory) — a converted file
         // always carries the levels its decodes pair.
         return anyEntry(levels) || bareHierarchyContent || !hierarchyByLevel.isEmpty()
@@ -1378,13 +1389,15 @@ public final class ValueMapDictionary
 
     /**
      * The code levels a type answers code&harr;term pairs at, level-scoped from its
-     * {@value #DECODES} ({@code PLAN-meddra-code-term-pairs}): {@code {PTCD}} for MedDRA, empty for
-     * every other type (its pairs are the {@link #codeDecodePair} scan's). These are also the only
-     * {@code decodes} an {@link Profile#ENGINE} load holds.
+     * {@value #DECODES} ({@code PLAN-meddra-code-term-pairs}): MedDRA's five code levels
+     * ({@code LLTCD}, {@code PTCD}, {@code HLTCD}, {@code HLGTCD}, {@code SOCCD}, in that order;
+     * {@code PLAN-corej-engine-cdash-metadata} E-11), empty for every other type (its pairs are the
+     * {@link #codeDecodePair} scan's). These are also the only {@code decodes} an
+     * {@link Profile#ENGINE} load holds.
      *
      * @param aType
      *            the dictionary type, any case
-     * @return the code levels, empty when the type has none
+     * @return the code levels, child to parent; empty when the type has none
      */
     public static Set<String> enginePairLevels(String aType)
     {
@@ -1398,11 +1411,11 @@ public final class ValueMapDictionary
      * reads, as {@link #answersHierarchyAt} is for the hierarchy): the level is one of the type's
      * {@link #enginePairLevels} and the file's {@value #DECODES} section carries it with at least
      * one entry. {@code false} for a house-format-1 file (no {@code decodes}; re-installing
-     * re-converts it), and for any level outside the pair table (MP-Q2 (b): PT only) —
+     * re-converts it), and for any level outside the pair table (a name level such as {@code PT}) —
      * {@link Profile#FULL} and {@link Profile#ENGINE} answer alike.
      *
      * @param aCodeLevel
-     *            the house-format level the code column reads ({@code PTCD})
+     *            the house-format level the code column reads ({@code PTCD}, {@code LLTCD}, ...)
      * @return whether {@link #codeDecodePairAt} can answer at that level
      */
     public boolean answersPairAt(String aCodeLevel)
@@ -1423,7 +1436,7 @@ public final class ValueMapDictionary
      * an LLT code is no PT code even where the LLT's name is a PT name.
      *
      * @param aCodeLevel
-     *            the code level ({@code PTCD})
+     *            the code level ({@code PTCD}, {@code LLTCD}, ...)
      * @param aCode
      *            the code as it appears in the data, or {@code null}
      * @param aCaseSensitive
@@ -1462,7 +1475,7 @@ public final class ValueMapDictionary
      * {@link #codeDecodePair}, at one level.
      *
      * @param aCodeLevel
-     *            the code level ({@code PTCD})
+     *            the code level ({@code PTCD}, {@code LLTCD}, ...)
      * @param aCode
      *            the code, or {@code null}
      * @param aDecode

@@ -12,7 +12,11 @@ import org.jspecify.annotations.Nullable;
  * given field is {@code null}.
  *
  * <p>
- * A format-3 level (T1-9); nothing reads it yet ({@code reached-by: none}).
+ * A format-3 level (T1-9). Read by the CDASH mode of the standards view
+ * ({@code PLAN-corej-engine-cdash-metadata} P2: {@code StoreStandardsView.cdash},
+ * {@code CdashDomain}) — name, label, ordinal, core (verbatim: {@code HR} / {@code R/C} /
+ * {@code O}), simpleDatatype and the codelist references; the field manifest marks those slots
+ * {@code reached-by: coreJ}.
  * </p>
  *
  * <p>

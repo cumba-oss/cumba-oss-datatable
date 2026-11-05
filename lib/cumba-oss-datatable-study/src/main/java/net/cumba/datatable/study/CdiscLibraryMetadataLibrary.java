@@ -16,10 +16,12 @@ import net.cumba.cdisc.metadata.store.StoredCodelist;
 import net.cumba.cdisc.metadata.store.StoredCtPackage;
 import net.cumba.cdisc.metadata.store.StoredDataStructure;
 import net.cumba.cdisc.metadata.store.StoredDataset;
+import net.cumba.cdisc.metadata.store.StoredField;
 import net.cumba.cdisc.metadata.store.StoredProduct;
 import net.cumba.cdisc.metadata.store.StoredTerm;
 import net.cumba.cdisc.metadata.store.StoredVariable;
 import net.cumba.cdisc.metadata.store.StoredVariableSet;
+import net.cumba.cdisc.metadata.store.standards.CdashDomain;
 import net.cumba.datatable.metadata.ICodeList;
 import net.cumba.datatable.metadata.ICodelistEntry;
 import net.cumba.datatable.metadata.IColumnMetadata;
@@ -42,6 +44,8 @@ import org.jspecify.annotations.Nullable;
  * <li>{@link #fromStoredAdam(String, String, StoredProduct, List, List, List)} — ADaM / ADaMIG,
  * with an optional SDTM CT fallback for codelists that ADaM variables reference but that live in
  * SDTM CT (e.g. {@code SEX}, {@code RACE})</li>
+ * <li>{@link #fromStoredCdash(String, String, List, List, List, List)} — a CDASH IG, one table per
+ * CDASH domain ({@code PLAN-corej-engine-cdash-metadata} C-5)</li>
  * </ul>
  *
  * <p>
@@ -266,6 +270,126 @@ public final class CdiscLibraryMetadataLibrary implements IMetadataLibrary
 
         return new CdiscLibraryMetadataLibrary(aStandardName, aStandardVersion, tables, codelists,
                 libMeta);
+    }
+
+
+    /**
+     * The CDASH factory ({@code PLAN-corej-engine-cdash-metadata} C-5, CE-D13): one table per
+     * domain of the bound CDASH IG — the domains a CDASH-mode {@code StoreStandardsView} built once
+     * ({@code StoreStandardsView.cdashDomains()}, CE-D12) — whose columns are the domain-level
+     * fields in ordinal order, each with its label, {@code simpleDatatype}, its core
+     * <b>verbatim</b> ({@code HR} / {@code R/C} / {@code O}: CDASHIG's own vocabulary, never mapped
+     * to SDTM's, catalog {@code Q361}) and its codelist. The table carries the domain's CDASH class
+     * and no model variables (a CDASH run reads no SDTM model, CE-D3).
+     *
+     * <p>
+     * The codelist of a field is its published short name when the IG prints one (CDASHIG 2.3,
+     * {@code codelistSubmissionValues}), else its first C-code ({@code codelistIds}, CDASHIG 1.1.1
+     * to 2.2) resolved to the bound CT's submission value, else the raw C-code — the SDTM path's
+     * resolution. A scenario-only domain is a table with <b>no</b> column: the domain is standard,
+     * but its field table is the matched scenario's, which the caller must refuse to answer from
+     * this table ({@code CdashDomain.hasFieldTable()}).
+     * </p>
+     *
+     * @param aStandardName
+     *            the standard name ({@code cdashig})
+     * @param aStandardVersion
+     *            the standard version ({@code 2-3})
+     * @param aDomains
+     *            the CDASH IG's domains, in product order
+     * @param aCdashCtPackages
+     *            the {@code cdashct} packages in precedence order
+     * @param aSdtmCtPackages
+     *            the {@code sdtmct} packages in precedence order; the two lists together must be
+     *            non-empty (the no-CT path passes one anonymous empty package)
+     * @param aPublishedCtPackages
+     *            the store's whole published CT enumeration (see {@link #fromStoredSdtm})
+     * @return the assembled library
+     */
+    public static CdiscLibraryMetadataLibrary fromStoredCdash(String aStandardName,
+            String aStandardVersion, List<CdashDomain> aDomains,
+            List<StoredCtPackage> aCdashCtPackages, List<StoredCtPackage> aSdtmCtPackages,
+            List<String> aPublishedCtPackages)
+    {
+        Objects.requireNonNull(aStandardName, "standardName");
+        Objects.requireNonNull(aStandardVersion, "standardVersion");
+        Objects.requireNonNull(aDomains, "domains");
+        Objects.requireNonNull(aPublishedCtPackages, "publishedCtPackages");
+        // CE-D4: cdashct first, then sdtmct — collapsed by buildCodelists' putIfAbsent, as fromAdam
+        List<StoredCtPackage> orderedCts = new ArrayList<>(aCdashCtPackages);
+        orderedCts.addAll(aSdtmCtPackages);
+        if (orderedCts.isEmpty())
+        {
+            throw new IllegalArgumentException(
+                    "the CT packages must be non-empty — the no-CT path passes one anonymous "
+                            + "empty package");
+        }
+        List<ICodeList> codelists = buildCodelists(orderedCts);
+        Map<String, String> conceptIdToSubmissionValue = buildConceptIdIndex(codelists);
+
+        List<IDataTableMetadata> tables = new ArrayList<>(aDomains.size());
+        for (CdashDomain domain : aDomains)
+        {
+            tables.add(buildCdashTable(domain, conceptIdToSubmissionValue));
+        }
+
+        Map<String, Object> libMeta = new LinkedHashMap<>();
+        libMeta.put(MetadataKeys.STANDARD_NAME, aStandardName);
+        libMeta.put(MetadataKeys.STANDARD_VERSION, aStandardVersion);
+        List<String> ctVersions = ctVersionPerRoot(orderedCts);
+        if (!ctVersions.isEmpty())
+        {
+            libMeta.put(MetadataKeys.CT_VERSION, ctVersions);
+        }
+        if (!aPublishedCtPackages.isEmpty())
+        {
+            libMeta.put(MetadataKeys.PUBLISHED_CT_PACKAGES, List.copyOf(aPublishedCtPackages));
+        }
+        return new CdiscLibraryMetadataLibrary(aStandardName, aStandardVersion, tables, codelists,
+                libMeta);
+    }
+
+
+    private static IDataTableMetadata buildCdashTable(CdashDomain aDomain,
+            Map<String, String> aConceptIdToSubmissionValue)
+    {
+        List<IColumnMetadata> columns = new ArrayList<>(aDomain.fields().size());
+        int idx = 0;
+        for (StoredField f : aDomain.fields())
+        {
+            columns.add(new CdiscColumnMetadata(Objects.requireNonNull(f.name(), "named"),
+                    f.label(), idx++, mapSimpleDatatype(f.simpleDatatype()), f.core(), null,
+                    cdashCodelistRef(f, aConceptIdToSubmissionValue)));
+        }
+        Map<String, Object> tableMeta = new LinkedHashMap<>();
+        tableMeta.put(MetadataKeys.IS_CUSTOM_DOMAIN, false);
+        if (aDomain.className() != null)
+        {
+            tableMeta.put(MetadataKeys.CLASS_NAME, aDomain.className());
+        }
+        return new CdiscTableMetadata(aDomain.code(), aDomain.label(), aDomain.className(),
+                /* structure */ null, columns, tableMeta);
+    }
+
+
+    /**
+     * CE-D13 — a CDASH field's codelist: the published short name (2.3), else the first C-code
+     * resolved to the bound CT's submission value (1.1.1 to 2.2), else the raw C-code, else none.
+     */
+    private static @Nullable String cdashCodelistRef(StoredField aField,
+            Map<String, String> aConceptIdToSubmissionValue)
+    {
+        List<String> shortNames = aField.codelistSubmissionValues();
+        if (shortNames != null && !shortNames.isEmpty() && isNamed(shortNames.get(0)))
+        {
+            return shortNames.get(0);
+        }
+        List<String> ids = aField.codelistIds();
+        if (ids != null && !ids.isEmpty() && isNamed(ids.get(0)))
+        {
+            return aConceptIdToSubmissionValue.getOrDefault(ids.get(0), ids.get(0));
+        }
+        return null;
     }
 
     // ------------------------------------------------------------------

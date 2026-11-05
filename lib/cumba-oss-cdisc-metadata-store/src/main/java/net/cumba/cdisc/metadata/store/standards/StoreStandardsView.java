@@ -22,7 +22,9 @@ import net.cumba.cdisc.metadata.store.StoredCodelist;
 import net.cumba.cdisc.metadata.store.StoredCtPackage;
 import net.cumba.cdisc.metadata.store.StoredDataStructure;
 import net.cumba.cdisc.metadata.store.StoredDataset;
+import net.cumba.cdisc.metadata.store.StoredDomain;
 import net.cumba.cdisc.metadata.store.StoredProduct;
+import net.cumba.cdisc.metadata.store.StoredScenario;
 import net.cumba.cdisc.metadata.store.StoredTerm;
 import net.cumba.cdisc.metadata.store.StoredVariable;
 import net.cumba.cdisc.metadata.store.StoredVariableSet;
@@ -34,7 +36,20 @@ import org.jspecify.annotations.Nullable;
  * The {@link StandardsView} over stored products: the SDTM / SEND IG product with its model (Fix
  * #42 / #61 — algorithms A and B, the SUPPQUAL cascade, the {@code AP--} and FINDINGS ABOUT shims),
  * the declared ADaM products (ruling 1 × ruling 2 — the governing chain pooled across every
- * declared product) and the configured CT package with a loader for the others.
+ * declared product), a CDASH IG product (the CDASH mode, below) and the configured CT package with
+ * a loader for the others.
+ *
+ * <p>
+ * <b>CDASH mode</b> ({@code PLAN-corej-engine-cdash-metadata} CE-D3, built by {@link #cdash}): the
+ * view holds a CDASH IG product in its own slot ({@link #cdashProduct()},
+ * {@link #hasCdashProduct()}) and <b>no</b> SDTM IG and no SDTM model product —
+ * {@link #sdtmProduct()} and {@link #sdtmModelProduct()} are {@code null}, so no SDTM walk ever
+ * reads a CDASH product as an SDTM IG (the CDASHIG's {@code modelHref} {@code /mdr/cdash/1-3} names
+ * the CDASH model, which a caller of {@link #sdtmModelProduct()} would serve as the SDTM model).
+ * Its per-domain field tables and scenarios are built once, at construction ({@link #cdashDomain},
+ * CE-D12); a scenario-only domain reports {@link CdashDomain#hasFieldTable()} {@code false}, never
+ * an empty field list.
+ * </p>
  *
  * <p>
  * Moved from the engine's {@code MetadataLibraryProvider}, whose {@code Stored*}-backed branches
@@ -68,6 +83,15 @@ public final class StoreStandardsView implements StandardsView
 
     /** Declared ADaM products, in the user's precedence order (first-match-wins). */
     private final List<DeclaredAdamProduct> adamProducts;
+
+    /** The CDASH IG product of a CDASH-mode view ({@link #cdash}), else {@code null}. */
+    private final @Nullable StoredProduct cdashProduct;
+
+    /**
+     * The CDASH product's domains by upper-case code, in product order (class, then domain) — built
+     * once at construction (CE-D12); empty when {@link #cdashProduct} is {@code null}.
+     */
+    private final Map<String, CdashDomain> cdashDomains;
 
     /** The configured CT package id, or {@code null}; paired with {@link #configuredCtPackage}. */
     private final @Nullable String configuredCtPackageId;
@@ -105,14 +129,93 @@ public final class StoreStandardsView implements StandardsView
             @Nullable StoredCtPackage aCtPackage,
             @Nullable Function<String, Optional<StoredCtPackage>> aCtPackageLoader)
     {
+        this(aStandardName, aStandardVersion, aSdtmProduct, aSdtmModelProduct, aAdamProducts, null,
+                aCtPackageId, aCtPackage, aCtPackageLoader);
+    }
+
+
+    private StoreStandardsView(@Nullable String aStandardName, @Nullable String aStandardVersion,
+            @Nullable StoredProduct aSdtmProduct, @Nullable StoredProduct aSdtmModelProduct,
+            List<DeclaredAdamProduct> aAdamProducts, @Nullable StoredProduct aCdashProduct,
+            @Nullable String aCtPackageId, @Nullable StoredCtPackage aCtPackage,
+            @Nullable Function<String, Optional<StoredCtPackage>> aCtPackageLoader)
+    {
         standardName = aStandardName;
         standardVersion = aStandardVersion;
         sdtmProduct = aSdtmProduct;
         sdtmModelProduct = aSdtmModelProduct;
         adamProducts = List.copyOf(aAdamProducts);
+        cdashProduct = aCdashProduct;
+        cdashDomains = aCdashProduct == null ? Map.of() : cdashDomainsOf(aCdashProduct);
         configuredCtPackageId = aCtPackageId;
         configuredCtPackage = aCtPackage;
         ctPackageLoader = aCtPackageLoader;
+    }
+
+
+    /**
+     * A CDASH-mode view ({@code PLAN-corej-engine-cdash-metadata} CE-D3): the CDASH IG product in
+     * its own slot, no SDTM IG, no SDTM model, no ADaM product. {@link StandardsMetadata} builds it
+     * from a store; a test holding the product builds it directly.
+     *
+     * @param aStandardName
+     *            the configured standard ({@code cdashig})
+     * @param aStandardVersion
+     *            its version ({@code 2-3})
+     * @param aCdashProduct
+     *            the CDASH IG product
+     * @param aCtPackageId
+     *            the CT precedence head's id, or {@code null}
+     * @param aCtPackage
+     *            the pre-fetched precedence head, or {@code null}
+     * @param aCtPackageLoader
+     *            loader for other CT packages by id, or {@code null}
+     * @return the view
+     */
+    public static StoreStandardsView cdash(@Nullable String aStandardName,
+            @Nullable String aStandardVersion, StoredProduct aCdashProduct,
+            @Nullable String aCtPackageId, @Nullable StoredCtPackage aCtPackage,
+            @Nullable Function<String, Optional<StoredCtPackage>> aCtPackageLoader)
+    {
+        return new StoreStandardsView(aStandardName, aStandardVersion, null, null, List.of(),
+                Objects.requireNonNull(aCdashProduct, "cdashProduct"), aCtPackageId, aCtPackage,
+                aCtPackageLoader);
+    }
+
+
+    /**
+     * The domains of a CDASH IG product (CE-D12): every class's {@code domains[]} entry with its
+     * fields in ordinal order and the scenarios of the same class naming it by {@code domainName}
+     * (the scenario's {@code domain} key is a descriptive name, inconsistent within a version —
+     * {@code Labs} / {@code Laboratory Test Results} — so the code is the only key).
+     */
+    private static Map<String, CdashDomain> cdashDomainsOf(StoredProduct aProduct)
+    {
+        Map<String, CdashDomain> out = new LinkedHashMap<>();
+        for (StoredClass klass : aProduct.classes())
+        {
+            Map<String, List<StoredScenario>> byCode = new HashMap<>();
+            for (StoredScenario sc : klass.scenarios())
+            {
+                String code = sc.domainName();
+                if (code != null && !code.isBlank())
+                {
+                    byCode.computeIfAbsent(code.strip().toUpperCase(Locale.ROOT),
+                            _ -> new ArrayList<>()).add(sc);
+                }
+            }
+            for (StoredDomain d : klass.domains())
+            {
+                String code = d.name() == null ? "" : d.name().strip().toUpperCase(Locale.ROOT);
+                CdashDomain domain = CdashDomain.of(d, klass.name(),
+                        byCode.getOrDefault(code, List.of()));
+                if (domain != null)
+                {
+                    out.putIfAbsent(domain.code(), domain);
+                }
+            }
+        }
+        return Collections.unmodifiableMap(out);
     }
 
 
@@ -127,6 +230,55 @@ public final class StoreStandardsView implements StandardsView
     public @Nullable StoredProduct sdtmModelProduct()
     {
         return sdtmModelProduct;
+    }
+
+
+    /** The bound CDASH IG product of a CDASH-mode view ({@link #cdash}), or {@code null}. */
+    public @Nullable StoredProduct cdashProduct()
+    {
+        return cdashProduct;
+    }
+
+
+    /**
+     * Whether this is a CDASH-mode view ({@link #cdash}) — then {@link #hasSdtmProduct()} and
+     * {@link #hasAdamProducts()} are {@code false}.
+     *
+     * @return {@code true} when a CDASH IG product is bound
+     */
+    public boolean hasCdashProduct()
+    {
+        return cdashProduct != null;
+    }
+
+
+    /**
+     * The CDASH IG's domain {@code aDomain} (CE-D3, CE-D12): its field table in ordinal order and
+     * its scenarios; empty when no CDASH product is bound or the IG defines no such domain. ⚠ A
+     * present domain may have no field table ({@link CdashDomain#hasFieldTable()}).
+     *
+     * @param aDomain
+     *            the domain code, any letter case
+     * @return the domain, or empty
+     */
+    public Optional<CdashDomain> cdashDomain(@Nullable String aDomain)
+    {
+        if (aDomain == null || cdashDomains.isEmpty())
+        {
+            return Optional.empty();
+        }
+        return Optional.ofNullable(cdashDomains.get(aDomain.strip().toUpperCase(Locale.ROOT)));
+    }
+
+
+    /**
+     * Every domain of the bound CDASH IG, in product order; empty without a CDASH product.
+     *
+     * @return the domains
+     */
+    public List<CdashDomain> cdashDomains()
+    {
+        return List.copyOf(cdashDomains.values());
     }
 
 
@@ -897,6 +1049,10 @@ public final class StoreStandardsView implements StandardsView
     @Override
     public @Nullable List<String> standardVariableNames()
     {
+        if (cdashProduct != null)
+        {
+            return cdashFieldNames();
+        }
         if (sdtmProduct == null)
         {
             return null;
@@ -933,6 +1089,12 @@ public final class StoreStandardsView implements StandardsView
     @Override
     public @Nullable List<String> standardDatasetNames()
     {
+        if (cdashProduct != null)
+        {
+            // CE-D3: the CDASH IG's domain codes, a scenario-only domain included (the IG defines
+            // it); no model product is bound in CDASH mode, so nothing is unioned
+            return List.copyOf(cdashDomains.keySet());
+        }
         if (sdtmProduct == null)
         {
             return null;
@@ -959,6 +1121,36 @@ public final class StoreStandardsView implements StandardsView
             }
         }
         return List.copyOf(names);
+    }
+
+
+    /**
+     * {@link #standardVariableNames()} of a CDASH-mode view: the union of every domain-level field
+     * name and every scenario field name of the bound CDASH IG, in product order. A template field
+     * ({@code [VSTESTCD]_VSORRES}, a scenario's horizontal shape) names no variable and is left
+     * out.
+     */
+    private List<String> cdashFieldNames()
+    {
+        Set<String> names = new LinkedHashSet<>();
+        for (CdashDomain domain : cdashDomains.values())
+        {
+            domain.fields().forEach(f -> addFieldName(names, f.name()));
+            for (StoredScenario sc : domain.scenarios())
+            {
+                sc.fields().forEach(f -> addFieldName(names, f.name()));
+            }
+        }
+        return List.copyOf(names);
+    }
+
+
+    private static void addFieldName(Set<String> aNames, @Nullable String aName)
+    {
+        if (aName != null && !aName.isBlank() && aName.indexOf('[') < 0)
+        {
+            aNames.add(aName);
+        }
     }
 
 
@@ -2011,6 +2203,13 @@ public final class StoreStandardsView implements StandardsView
     @Override
     public Answer<Optional<String>> productClass(String aCdiscDomain)
     {
+        if (cdashProduct != null)
+        {
+            // CE-D3: the CDASH class that lists the domain (Interventions, Events, Findings,
+            // Findings About, Special-Purpose)
+            String c = cdashDomain(aCdiscDomain).map(CdashDomain::className).orElse(null);
+            return c == null ? Answer.none() : Answer.of(c, prov(Tier.PRODUCT, cdashProduct));
+        }
         if (sdtmProduct != null)
         {
             String c = sdtmClassForDomain(aCdiscDomain);

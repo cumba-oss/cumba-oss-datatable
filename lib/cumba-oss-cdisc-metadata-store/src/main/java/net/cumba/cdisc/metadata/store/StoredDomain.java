@@ -10,8 +10,9 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>
  * A format-3 level (PLAN-define-ct-evaluation T1-9: <i>the pickle cache is the universe</i>): the
- * source publishes it, so the store keeps it. Nothing reads it yet; the field manifest says so
- * ({@code reached-by: none}). Empty, never {@code null}, on every non-CDASH product.
+ * source publishes it, so the store keeps it. A CDASH IG class's domains are read by the CDASH mode
+ * of the standards view ({@code PLAN-corej-engine-cdash-metadata} P2, {@code CdashDomain}); a CDASH
+ * model product's are read by nothing yet. Empty, never {@code null}, on every non-CDASH product.
  * </p>
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)

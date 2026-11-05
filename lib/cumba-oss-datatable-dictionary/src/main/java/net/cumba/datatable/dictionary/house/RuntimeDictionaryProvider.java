@@ -169,7 +169,7 @@ public final class RuntimeDictionaryProvider
                     // per-request caller (the REST service) does not re-decompress and re-parse
                     // a multi-MB store on every run while an install is still picked up. The
                     // ENGINE profile: `decodes` only at the pair levels (LANE-dictionary-followup;
-                    // PLAN-meddra-code-term-pairs MP-Q3 (a): MedDRA PTCD).
+                    // PLAN-corej-engine-cdash-metadata E-11: MedDRA's five code levels).
                     ValueMapDictionary dict;
                     try
                     {
@@ -214,19 +214,24 @@ public final class RuntimeDictionaryProvider
                                         + " hierarchy rules will SKIP until it is re-installed ({1})",
                                 key, file);
                     }
+                    // PLAN-meddra-code-term-pairs (MED-7): reported like the stale hierarchy above,
+                    // never dropped — only the pair rules at a missing level SKIP (answersPairAt);
+                    // one warning names every missing level (PLAN-corej-engine-cdash-metadata P6)
+                    java.util.StringJoiner missing = new java.util.StringJoiner(", ");
                     for (String level : pairLevelsOf(key))
                     {
                         if (!dict.answersPairAt(level))
                         {
-                            // PLAN-meddra-code-term-pairs (MED-7): reported like the stale
-                            // hierarchy above, never dropped — only the pair rules at this level
-                            // SKIP (answersPairAt)
-                            LOGGER.log(System.Logger.Level.WARNING,
-                                    "Dictionary {0} has no decodes.{1} — it was converted"
-                                            + " before house format 2; its code↔term pair"
-                                            + " rules will SKIP until it is re-installed ({2})",
-                                    key, level, file);
+                            missing.add(ValueMapDictionary.DECODES + "." + level);
                         }
+                    }
+                    if (missing.length() > 0)
+                    {
+                        LOGGER.log(System.Logger.Level.WARNING,
+                                "Dictionary {0} has no {1} — it was converted before house"
+                                        + " format 2; its code↔term pair rules at those levels"
+                                        + " will SKIP until it is re-installed ({2})",
+                                key, missing.toString(), file);
                     }
                 }
             }
@@ -522,10 +527,10 @@ public final class RuntimeDictionaryProvider
 
 
     /**
-     * The code levels {@code type} answers level-scoped pairs at ({@code {PTCD}} for MedDRA, MP-Q2
-     * (b)) — the roster the engine's load-time seam checks a call's code column against, so a code
-     * column at another level (an {@code --LLTCD}) is the rule's load error, never a SKIP on every
-     * run.
+     * The code levels {@code type} answers level-scoped pairs at (MedDRA's five code levels,
+     * {@code PLAN-corej-engine-cdash-metadata} E-11; {@code {PTCD}} alone under MP-Q2 (b)) — the
+     * roster the engine's load-time seam checks a call's code column against, so a code column at a
+     * level outside it is the rule's load error, never a SKIP on every run.
      *
      * @param type
      *            the dictionary type, or {@code null}

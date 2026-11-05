@@ -32,9 +32,11 @@ public final class StandardsMetadata
      *            the standards view over the bound products
      * @param ctPackages
      *            SDTM / SEND: every requested CT package (a missing one substituted empty), the
-     *            configured one first; ADaM: the ADaM CT packages, likewise
+     *            configured one first; ADaM: the ADaM CT packages, likewise; CDASH: the
+     *            {@code cdashct} packages, likewise
      * @param sdtmCtPackages
-     *            ADaM: the SDTM CT fallback packages the store holds; empty for SDTM / SEND
+     *            ADaM: the SDTM CT fallback packages the store holds; CDASH: the {@code sdtmct}
+     *            packages the store holds; empty for SDTM / SEND
      * @param publishedCtPackages
      *            the CT package ids the store records as published
      */
@@ -70,19 +72,44 @@ public final class StandardsMetadata
      * package requested keeps a single anonymous empty package. ADaM: the ADaM CT likewise; the
      * SDTM fallback drops a package the store lacks (it was optional). The SDTM / SEND view's
      * configured package is the precedence head, the others reachable through the store's loader;
-     * the ADaM view has no configured package and no loader.
+     * the ADaM view has no configured package and no loader. CDASH: the view is a CDASH-mode
+     * {@link StoreStandardsView} ({@link StoreStandardsView#cdash}); its CT lists keep ADaM's
+     * dispositions ({@code cdashct} as the ADaM CT, {@code sdtmct} as the SDTM fallback), and its
+     * configured package is the merged precedence head — {@code cdashct} first — with the store's
+     * loader for the others.
+     * </p>
+     *
+     * <p>
+     * ⚠ SDTM / SEND binds <b>only an SDTM-family key</b> ({@code PLAN-corej-engine-cdash-metadata}
+     * C-3b): a {@code standards/<std>/<ver>} key for which {@link MetadataProductKeys#sdtmLoaderOf}
+     * answers {@code null} — a CDASH IG, a TIG CDASH or ADaM leg, a model — binds nothing, so the
+     * store never serves such a product as if it were an SDTM IG (probe 9907-ref fired through that
+     * route). Which key counts as SDTM-family is the loader's one answer, so the loader and the
+     * bind cannot drift.
      * </p>
      */
     public static Optional<Binding> bind(MetadataStore aStore, StandardsRequest aRequest)
     {
-        return aRequest.family() == StandardsRequest.Family.SDTM ? bindSdtm(aStore, aRequest)
-                : bindAdam(aStore, aRequest);
+        return switch (aRequest.family())
+        {
+        case SDTM -> bindSdtm(aStore, aRequest);
+        case ADAM -> bindAdam(aStore, aRequest);
+        case CDASH -> bindCdash(aStore, aRequest);
+        };
     }
 
 
     private static Optional<Binding> bindSdtm(MetadataStore store, StandardsRequest aRequest)
     {
         String igKey = MetadataProductKeys.standardsKey(aRequest.standard(), aRequest.version());
+        if (MetadataProductKeys.sdtmLoaderOf(igKey) == null)
+        {
+            // C-3b: not an SDTM-family product — never bound as one (a CDASH IG, a TIG non-SDTM
+            // leg); the caller sees the unserved product, as for a key the store lacks
+            LOGGER.log(System.Logger.Level.DEBUG,
+                    "{0} is not an SDTM-family product key; the SDTM binding refuses it", igKey);
+            return Optional.empty();
+        }
         return store.product(igKey).map(stored ->
         {
             StoredProduct ig = withBaseIgView(store, stored);
@@ -149,6 +176,44 @@ public final class StandardsMetadata
                 null, null, declared, null, null, null);
         return Optional
                 .of(new Binding(view, adamPackages, sdtmPackages, store.publishedCtPackages()));
+    }
+
+
+    /**
+     * {@code PLAN-corej-engine-cdash-metadata} CE-D3 / CE-D5 — a CDASH IG ({@code cdashig/<v>}) in
+     * the CDASH mode of the view: never {@link #withBaseIgView} (a SEND composition) and never
+     * {@link #modelFor} (its {@code modelHref} names the CDASH model, which would land where the
+     * SDTM model is served). The {@code cdashct} list keeps the ADaM CT's disposition (a missing
+     * package substituted empty, none kept as one anonymous empty package), the {@code sdtmct} list
+     * the SDTM fallback's (a missing package dropped). The view's configured package is the
+     * precedence head of {@code cdashct} then {@code sdtmct}; the others load through the store.
+     */
+    private static Optional<Binding> bindCdash(MetadataStore store, StandardsRequest aRequest)
+    {
+        String igKey = MetadataProductKeys.standardsKey(aRequest.standard(), aRequest.version());
+        return store.product(igKey).map(product ->
+        {
+            List<StoredCtPackage> cdashPackages = new ArrayList<>();
+            for (String id : aRequest.ctPackageIds())
+            {
+                cdashPackages.add(ctPackageOrEmpty(store, id));
+            }
+            List<StoredCtPackage> sdtmPackages = new ArrayList<>();
+            for (String id : aRequest.sdtmCtPackageIds())
+            {
+                loadCtPackage(store, id).ifPresent(sdtmPackages::add);
+            }
+            if (cdashPackages.isEmpty() && sdtmPackages.isEmpty())
+            {
+                // No CT selected: the pre-merge shape — a single anonymous empty package
+                cdashPackages.add(new StoredCtPackage(null, List.of()));
+            }
+            StoredCtPackage head = !cdashPackages.isEmpty() ? cdashPackages.get(0)
+                    : sdtmPackages.get(0);
+            StoreStandardsView view = StoreStandardsView.cdash(aRequest.standard(),
+                    aRequest.version(), product, head.id(), head, id -> loadCtPackage(store, id));
+            return new Binding(view, cdashPackages, sdtmPackages, store.publishedCtPackages());
+        });
     }
 
 

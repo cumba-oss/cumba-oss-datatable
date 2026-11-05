@@ -30,9 +30,10 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * {@code PLAN-meddra-code-term-pairs} (engine gap G-28), the dictionary half: the engine's load
- * ({@link ValueMapDictionary.Profile#ENGINE}) holds {@code decodes.PTCD} — and only it (MP-Q2 (b),
- * MP-Q3 (a)) — and answers a MedDRA code&harr;term pair <b>at the code level the code column
- * reads</b> ({@link RuntimeDictionaryProvider#codeDecodePairAt}), never by a scan across levels.
+ * ({@link ValueMapDictionary.Profile#ENGINE}) holds the {@code decodes} of the five MedDRA code
+ * levels ({@code PLAN-corej-engine-cdash-metadata} E-11, CE-Q5 (a); PT only before it, MP-Q2 (b))
+ * and answers a MedDRA code&harr;term pair <b>at the code level the code column reads</b>
+ * ({@link RuntimeDictionaryProvider#codeDecodePairAt}), never by a scan across levels.
  *
  * <p>
  * ⚠ The house file is built <b>through {@link MedDraConverter}</b> from a mini {@code MedAscii} set
@@ -191,14 +192,20 @@ class MedDraCodeTermPairTest
 
 
     /**
-     * MP-Q2 (b) / MP-Q3 (a): PT is the one pair level; the engine's load holds {@code decodes.PTCD}
-     * and none of the other four, and its numeric codes need no separate folded copy.
+     * E-11 / CE-Q5 (a): the five MedDRA code levels are the pair levels; the engine's load holds
+     * their {@code decodes} and nothing else, and each numeric level's folded twin is the verbatim
+     * map (no second copy). A name level or an unknown level is no pair level. (MP-Q2 (b) held
+     * {@code PTCD} alone.)
      */
     @Test
-    void theEngineLoadHoldsThePtDecodesOnly() throws IOException
+    void theEngineLoadHoldsTheDecodesOfTheFiveCodeLevels() throws IOException
     {
-        assertEquals(Set.of(PTCD), ValueMapDictionary.enginePairLevels(MEDDRA));
-        assertEquals(Set.of(PTCD), RuntimeDictionaryProvider.pairLevelsOf("MedDRA"));
+        Set<String> five = Set.of("LLTCD", PTCD, "HLTCD", "HLGTCD", "SOCCD");
+        assertEquals(five, ValueMapDictionary.enginePairLevels(MEDDRA));
+        assertEquals(five, RuntimeDictionaryProvider.pairLevelsOf("MedDRA"));
+        assertEquals(List.of("LLTCD", PTCD, "HLTCD", "HLGTCD", "SOCCD"),
+                List.copyOf(ValueMapDictionary.enginePairLevels(MEDDRA)),
+                "child to parent: the order a report and a warning name them in");
         assertEquals(Set.of(), ValueMapDictionary.enginePairLevels("unii"));
         assertTrue(RuntimeDictionaryProvider.levelScopedPair("MEDDRA"));
         assertFalse(RuntimeDictionaryProvider.levelScopedPair("unii"));
@@ -206,18 +213,60 @@ class MedDraCodeTermPairTest
 
         ValueMapDictionary engine = engineProvider().dictionaryOf(MEDDRA);
         assertNotNull(engine);
-        assertEquals(Set.of(PTCD), engine.heldDecodeLevels());
-        assertEquals(Set.of("LLTCD", PTCD, "HLTCD", "HLGTCD", "SOCCD"),
-                ValueMapDictionary.load(installedFile()).heldDecodeLevels());
-        Map<String, String> verbatim = engine.pairDecodes(PTCD, false);
-        assertNotNull(verbatim);
-        assertSame(verbatim, engine.pairDecodes(PTCD, true),
-                "a numeric code folds to itself: the folded twin is the verbatim map");
-        for (String level : List.of("LLTCD", "HLTCD", "HLGTCD", "SOCCD", "PT", "NOPE"))
+        assertEquals(five, engine.heldDecodeLevels());
+        assertEquals(five, ValueMapDictionary.load(installedFile()).heldDecodeLevels());
+        for (String level : five)
+        {
+            assertTrue(engine.answersPairAt(level), level);
+            Map<String, String> verbatim = engine.pairDecodes(level, false);
+            assertNotNull(verbatim, level);
+            assertSame(verbatim, engine.pairDecodes(level, true), level
+                    + ": a numeric code folds to itself, the folded twin is the verbatim map");
+        }
+        for (String level : List.of("LLT", "PT", "HLT", "SOC", "NOPE"))
         {
             assertFalse(engine.answersPairAt(level), level);
             assertThrows(IllegalStateException.class,
                     () -> engine.codeDecodeAtLevel(level, CEPHALGIA_CODE, true), level);
+        }
+    }
+
+
+    /**
+     * E-11: each code level answers its own pairs and no other level's — an LLT code with its LLT
+     * name pairs at {@code LLTCD} (and a PT's self-referencing LLT too), a mis-coded LLT (another
+     * LLT's name, or a PT name the LLT does not carry) does not, and an HLT or SOC code is no LLT
+     * code; the HLT, HLGT and SOC levels likewise. The engine's load and the full one agree.
+     */
+    @Test
+    void eachCodeLevelAnswersItsOwnPairsAndNoOtherLevels() throws IOException
+    {
+        ValueMapDictionary full = ValueMapDictionary.load(installedFile());
+        ValueMapDictionary engine = engineProvider().dictionaryOf(MEDDRA);
+        assertNotNull(engine);
+        for (ValueMapDictionary d : List.of(engine, full))
+        {
+            String p = d.getProfile().toString();
+            assertTrue(d.codeDecodePairAt("LLTCD", CEPHALGIA_CODE, "Cephalgia", true), p);
+            assertTrue(d.codeDecodePairAt("LLTCD", HEADACHE_CODE, "Headache", true),
+                    p + ": the PT's self-referencing LLT");
+            assertTrue(d.codeDecodePairAt("LLTCD", CEPHALGIA_CODE, "CEPHALGIA", false), p);
+            assertFalse(d.codeDecodePairAt("LLTCD", CEPHALGIA_CODE, "Head pain", true),
+                    p + ": a mis-coded LLT (another LLT's name)");
+            assertFalse(d.codeDecodePairAt("LLTCD", CEPHALGIA_CODE, "Headache", true),
+                    p + ": a mis-coded LLT (its PT's name)");
+            assertFalse(d.codeDecodePairAt("LLTCD", HLT_CODE, "Headaches NEC", true),
+                    p + ": an HLT code with its own name is no LLT pair");
+            assertFalse(d.codeDecodePairAt("LLTCD", SOC_CODE, "Nervous system disorders", true),
+                    p + ": a SOC code with its own name is no LLT pair");
+            assertTrue(d.codeDecodePairAt("HLTCD", HLT_CODE, "Headaches NEC", true), p);
+            assertFalse(d.codeDecodePairAt("HLTCD", HEADACHE_CODE, "Headache", true),
+                    p + ": a PT code is no HLT code");
+            assertTrue(d.codeDecodePairAt("HLGTCD", "10019233", "Headaches", true), p);
+            assertFalse(d.codeDecodePairAt("HLGTCD", HLT_CODE, "Headaches NEC", true), p);
+            assertTrue(d.codeDecodePairAt("SOCCD", SOC_CODE, "Nervous system disorders", true), p);
+            assertFalse(d.codeDecodePairAt("SOCCD", SOC_CODE, "Nerv", true),
+                    p + ": the SOC abbreviation is not its name");
         }
     }
 
@@ -261,9 +310,11 @@ class MedDraCodeTermPairTest
     void theCapabilityNamesTheBuiltLevelAndLeavesOtherTypesAsBefore() throws IOException
     {
         RuntimeDictionaryProvider provider = engineProvider();
-        assertFalse(provider.answersPairAt(MEDDRA, "LLTCD"));
-        String detail = provider.pairGapDetail(MEDDRA, "LLTCD");
-        assertTrue(detail.contains("PTCD") && detail.contains("LLTCD"), detail);
+        assertTrue(provider.answersPairAt(MEDDRA, "LLTCD"), "E-11: LLTCD is a pair level");
+        assertFalse(provider.answersPairAt(MEDDRA, "PT"), "a name level is no code level");
+        String detail = provider.pairGapDetail(MEDDRA, "PT");
+        assertEquals("its code↔term pairs are built at [HLGTCD, HLTCD, LLTCD, PTCD, SOCCD]"
+                + " only, not at PT", detail);
         assertFalse(provider.answersPairAt(MEDDRA, null));
         assertFalse(provider.answersPairAt("unii", null), "not loaded");
 
@@ -283,7 +334,10 @@ class MedDraCodeTermPairTest
                  "levels":{"PT":{"HEADACHE":"Headache"},"PTCD":{"AB1":"ab1"}},
                  "decodes":{"PTCD":{"ab1":"Headache"},"LLTCD":{"x9":"Cephalgia"}}}
                 """), ValueMapDictionary.Profile.ENGINE);
-        assertEquals(Set.of(PTCD), d.heldDecodeLevels());
+        assertEquals(Set.of(PTCD, "LLTCD"), d.heldDecodeLevels());
+        assertTrue(d.codeDecodePairAt("LLTCD", "X9", "cephalgia", false),
+                "every pair level gets its folded twin");
+        assertFalse(d.codeDecodePairAt("LLTCD", "X9", "Cephalgia", true));
         assertTrue(d.codeDecodePairAt(PTCD, "ab1", "Headache", true));
         assertFalse(d.codeDecodePairAt(PTCD, "AB1", "Headache", true));
         assertTrue(d.codeDecodePairAt(PTCD, "AB1", "headache", false));

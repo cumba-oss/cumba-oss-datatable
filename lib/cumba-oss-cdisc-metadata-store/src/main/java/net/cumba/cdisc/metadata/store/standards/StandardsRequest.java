@@ -16,13 +16,16 @@ import java.util.Objects;
  * @param version
  *            the standard version ({@code 3-4}, {@code 1-3}, …)
  * @param ctPackageIds
- *            SDTM / SEND: the CT packages, precedence order (the first is the configured one)
+ *            SDTM / SEND: the CT packages, precedence order (the first is the configured one);
+ *            CDASH: the {@code cdashct} packages, precedence order
  * @param declaredProducts
  *            ADaM: the declared products, ordered, FIRST MATCH WINS
  * @param adamCtPackageIds
  *            ADaM: the ADaM CT packages
  * @param sdtmCtPackageIds
- *            ADaM: the SDTM CT fallback packages (a package the store lacks is dropped)
+ *            ADaM / CDASH: the SDTM CT packages, precedence order (a package the store lacks is
+ *            dropped); on CDASH their head picks the codetable edition
+ *            ({@code PLAN-corej-engine-cdash-metadata} CE-D5)
  */
 public record StandardsRequest(Family family, String standard, String version,
         List<String> ctPackageIds, List<String> declaredProducts, List<String> adamCtPackageIds,
@@ -35,7 +38,12 @@ public record StandardsRequest(Family family, String standard, String version,
         /** An SDTM or SEND IG with its model. */
         SDTM,
         /** The declared ADaM products. */
-        ADAM
+        ADAM,
+        /**
+         * A CDASH IG ({@code cdashig}), read in the CDASH mode of {@link StoreStandardsView} —
+         * never as an SDTM IG ({@code PLAN-corej-engine-cdash-metadata} CE-D3).
+         */
+        CDASH
     }
 
     public StandardsRequest
@@ -55,6 +63,31 @@ public record StandardsRequest(Family family, String standard, String version,
     {
         return new StandardsRequest(Family.SDTM, aStd, aVer, aCtIds, List.of(), List.of(),
                 List.of());
+    }
+
+
+    /**
+     * A CDASH request ({@code PLAN-corej-engine-cdash-metadata} CE-D5): the CDASH IG of
+     * {@code aStd} / {@code aVer} with its two CT lists kept apart, as {@link #adam} keeps them —
+     * the {@code cdashct} packages precede the {@code sdtmct} packages in the codelist merge, and
+     * the {@code sdtmct} head alone picks the codetable edition (one merged list would let a
+     * {@code cdashct} package's date pick it).
+     *
+     * @param aStd
+     *            the standard ({@code cdashig})
+     * @param aVer
+     *            its version ({@code 2-3})
+     * @param aCdashCt
+     *            the {@code cdashct} package ids, precedence order
+     * @param aSdtmCt
+     *            the {@code sdtmct} package ids, precedence order
+     * @return the request
+     */
+    public static StandardsRequest cdash(String aStd, String aVer, List<String> aCdashCt,
+            List<String> aSdtmCt)
+    {
+        return new StandardsRequest(Family.CDASH, aStd, aVer, aCdashCt, List.of(), List.of(),
+                aSdtmCt);
     }
 
 

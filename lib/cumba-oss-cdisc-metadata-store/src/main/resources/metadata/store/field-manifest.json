@@ -148,8 +148,8 @@
         { "field": "classVariables", "type": "nested", "element": "variable", "reached-by": "both" },
         { "field": "datasets", "type": "nested", "element": "dataset", "reached-by": "both" },
         { "field": "description", "type": "scalar", "reached-by": "none", "note": "T1-9" },
-        { "field": "domains", "type": "nested", "element": "domain", "reached-by": "none", "note": "T1-9 / S18: CDASH IG classes only; empty elsewhere" },
-        { "field": "scenarios", "type": "nested", "element": "scenario", "reached-by": "none", "note": "T1-9 / S18: CDASH IG classes only; empty elsewhere" },
+        { "field": "domains", "type": "nested", "element": "domain", "reached-by": "coreJ", "note": "T1-9 / S18: CDASH IG classes only; empty elsewhere. Read by the CDASH mode of StoreStandardsView (PLAN-corej-engine-cdash-metadata P2)" },
+        { "field": "scenarios", "type": "nested", "element": "scenario", "reached-by": "coreJ", "note": "T1-9 / S18: CDASH IG classes only; empty elsewhere. Read by the CDASH mode of StoreStandardsView (PLAN-corej-engine-cdash-metadata P2)" },
         { "field": "cdashModelFields", "type": "nested", "element": "field", "reached-by": "none", "note": "T1-9 / S18: CDASH model classes only; empty elsewhere" }
       ],
       "excluded": [
@@ -193,11 +193,11 @@
       "record": "net.cumba.cdisc.metadata.store.StoredDomain",
       "audit": "PLAN-define-ct-evaluation section 4.5.1 (S18)",
       "fields": [
-        { "field": "name", "type": "scalar", "reached-by": "none" },
-        { "field": "label", "type": "scalar", "reached-by": "none" },
+        { "field": "name", "type": "scalar", "reached-by": "coreJ" },
+        { "field": "label", "type": "scalar", "reached-by": "coreJ" },
         { "field": "ordinal", "type": "scalar", "reached-by": "none" },
         { "field": "description", "type": "scalar", "reached-by": "none", "note": "published on 96 / 169 CDASH IG domains and 11 / 23 CDASH model domains" },
-        { "field": "fields", "type": "nested", "element": "field", "reached-by": "none" }
+        { "field": "fields", "type": "nested", "element": "field", "reached-by": "coreJ" }
       ],
       "excluded": [
         { "source": "_links", "reason": "owner 2026-09-25: the _links can stay dropped" }
@@ -208,11 +208,11 @@
       "record": "net.cumba.cdisc.metadata.store.StoredScenario",
       "audit": "PLAN-define-ct-evaluation section 4.5.1 (S18)",
       "fields": [
-        { "field": "scenario", "type": "scalar", "reached-by": "none" },
+        { "field": "scenario", "type": "scalar", "reached-by": "coreJ" },
         { "field": "domain", "type": "scalar", "reached-by": "none" },
-        { "field": "domainName", "type": "scalar", "reached-by": "none" },
+        { "field": "domainName", "type": "scalar", "reached-by": "coreJ" },
         { "field": "ordinal", "type": "scalar", "reached-by": "none" },
-        { "field": "fields", "type": "nested", "element": "field", "reached-by": "none" }
+        { "field": "fields", "type": "nested", "element": "field", "reached-by": "coreJ" }
       ],
       "excluded": [
         { "source": "_links", "reason": "owner 2026-09-25: the _links can stay dropped" }
@@ -223,20 +223,20 @@
       "record": "net.cumba.cdisc.metadata.store.StoredField",
       "audit": "PLAN-define-ct-evaluation section 4.5.1 (S18) - the scalar union of domain, scenario and CDASH model-class fields",
       "fields": [
-        { "field": "name", "type": "scalar", "reached-by": "none" },
-        { "field": "label", "type": "scalar", "reached-by": "none" },
-        { "field": "ordinal", "type": "scalar", "reached-by": "none" },
-        { "field": "core", "type": "scalar", "reached-by": "none", "note": "IG fields only" },
+        { "field": "name", "type": "scalar", "reached-by": "coreJ" },
+        { "field": "label", "type": "scalar", "reached-by": "coreJ" },
+        { "field": "ordinal", "type": "scalar", "reached-by": "coreJ" },
+        { "field": "core", "type": "scalar", "reached-by": "coreJ", "note": "IG fields only" },
         { "field": "definition", "type": "scalar", "reached-by": "none" },
-        { "field": "simpleDatatype", "type": "scalar", "reached-by": "none" },
-        { "field": "codelistSubmissionValues", "type": "list", "reached-by": "none" },
+        { "field": "simpleDatatype", "type": "scalar", "reached-by": "coreJ" },
+        { "field": "codelistSubmissionValues", "type": "list", "reached-by": "coreJ" },
         { "field": "completionInstructions", "type": "scalar", "reached-by": "none", "note": "IG fields only" },
         { "field": "implementationNotes", "type": "scalar", "reached-by": "none" },
         { "field": "mappingInstructions", "type": "scalar", "reached-by": "none" },
         { "field": "prompt", "type": "scalar", "reached-by": "none" },
         { "field": "questionText", "type": "scalar", "reached-by": "none" },
         { "field": "domainSpecific", "type": "scalar", "reached-by": "none", "note": "CDASH model domain fields only" },
-        { "field": "codelistIds", "type": "list", "source": "_links.codelist[].href", "transformed": true, "reached-by": "none", "note": "owner 2026-09-28 (PLAN-store-cdash-codelist-ids): T1-9's one _links-derived projection extended from variables to CDASH fields, on all four field paths; each ref reduced to its trailing id segment, exactly as the variable level's row" }
+        { "field": "codelistIds", "type": "list", "source": "_links.codelist[].href", "transformed": true, "reached-by": "coreJ", "note": "owner 2026-09-28 (PLAN-store-cdash-codelist-ids): T1-9's one _links-derived projection extended from variables to CDASH fields, on all four field paths; each ref reduced to its trailing id segment, exactly as the variable level's row" }
       ],
       "excluded": [
         { "source": "_links", "reason": "owner 2026-09-25: the _links can stay dropped - only the codelistIds projection of _links.codelist survives (owner 2026-09-28, format 4)" }

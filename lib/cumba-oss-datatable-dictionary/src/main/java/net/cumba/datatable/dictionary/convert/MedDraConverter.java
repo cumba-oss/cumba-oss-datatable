@@ -143,9 +143,10 @@ import org.jspecify.annotations.Nullable;
  * The engine reads MedDRA's code&harr;term pairs <b>level-scoped</b> from these maps instead
  * ({@code PLAN-meddra-code-term-pairs}, owner rulings MP-Q1 (a′) / MP-Q2 (b) / MP-Q3 (a),
  * 2026-10-24): {@code ValueMapDictionary.codeDecodePairAt} reads {@code decodes.<codeLevel>} only,
- * the level bound from the code column's name, and the engine's load holds {@code decodes.PTCD}
- * alone ({@code ValueMapDictionary.enginePairLevels}) — PT is the one level a pair rule reads. A
- * file without {@code decodes} (house format 1) answers no MedDRA pair until it is re-installed.
+ * the level bound from the code column's name, and the engine's load holds the {@code decodes} of
+ * the five code levels ({@code ValueMapDictionary.enginePairLevels};
+ * {@code PLAN-corej-engine-cdash-metadata} E-11 — {@code PTCD} alone before it). A file without
+ * {@code decodes} (house format 1) answers no MedDRA pair until it is re-installed.
  * </p>
  *
  * <h2>Version</h2>

@@ -44,7 +44,10 @@ class EngineDictionaryWarningsTest
     private static final String MEDDRA_WITH_HBL = "{\"type\":\"meddra\",\"house_format\":2,"
             + "\"levels\":{\"PT\":{\"HEADACHE\":\"Headache\"},\"PTCD\":{\"10019211\":\"10019211\"}},"
             + "\"hierarchy_by_level\":{\"PT\":{\"Headache\":{\"SOC\":"
-            + "[\"Nervous system disorders\"]}}},\"decodes\":{\"PTCD\":{\"10019211\":\"Headache\"}}}";
+            + "[\"Nervous system disorders\"]}}},\"decodes\":{\"PTCD\":{\"10019211\":\"Headache\"},"
+            + "\"LLTCD\":{\"10019211\":\"Headache\"},\"HLTCD\":{\"10019231\":\"Headaches NEC\"},"
+            + "\"HLGTCD\":{\"10019233\":\"Headaches\"},"
+            + "\"SOCCD\":{\"10029205\":\"Nervous system disorders\"}}}";
 
     private static final String MEDDRA_WITHOUT_HBL = "{\"type\":\"meddra\",\"levels\":{\"PT\":"
             + "{\"HEADACHE\":\"Headache\"}}}";
@@ -250,9 +253,15 @@ class EngineDictionaryWarningsTest
                 w.toString());
         assertTrue(w.stream().anyMatch(m -> m.contains("meddra has no level-scoped hierarchy")),
                 w.toString());
-        // PLAN-meddra-code-term-pairs (MED-7): a house-format-1 MedDRA file cannot answer a pair
-        assertTrue(w.stream().anyMatch(m -> m.contains("meddra has no decodes.PTCD")
-                && m.contains("pair rules will SKIP")), w.toString());
+        // PLAN-meddra-code-term-pairs (MED-7): a house-format-1 MedDRA file cannot answer a pair;
+        // since E-11 (PLAN-corej-engine-cdash-metadata P6) one warning names every missing level
+        assertTrue(
+                w.stream()
+                        .anyMatch(m -> m
+                                .contains("meddra has no decodes.LLTCD, decodes.PTCD,"
+                                        + " decodes.HLTCD, decodes.HLGTCD, decodes.SOCCD \u2014")
+                                && m.contains("pair rules at those levels will SKIP")),
+                w.toString());
         assertTrue(p.isAvailable("meddra"), "a stale file is reported, never dropped");
         assertTrue(p.isAvailable("loinc"));
         assertNotNull(p.unavailabilityOf("bad"));

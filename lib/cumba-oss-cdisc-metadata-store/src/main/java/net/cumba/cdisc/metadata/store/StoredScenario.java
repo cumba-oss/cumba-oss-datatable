@@ -9,8 +9,10 @@ import org.jspecify.annotations.Nullable;
  * name, the domain it specialises and that domain's name) with its fields in source order.
  *
  * <p>
- * A format-3 level (PLAN-define-ct-evaluation T1-9); nothing reads it yet ({@code reached-by:
- * none} in the field manifest). Empty, never {@code null}, on every non-CDASH product.
+ * A format-3 level (PLAN-define-ct-evaluation T1-9). Read by the CDASH mode of the standards view
+ * ({@code PLAN-corej-engine-cdash-metadata} P2, {@code CdashDomain}): a scenario belongs to the
+ * domain its {@code domainName} names (its {@code domain} key is descriptive and inconsistent
+ * within a version). Empty, never {@code null}, on every non-CDASH product.
  * </p>
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)

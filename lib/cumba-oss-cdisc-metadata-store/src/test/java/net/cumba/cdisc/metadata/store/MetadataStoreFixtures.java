@@ -227,6 +227,118 @@ public final class MetadataStoreFixtures
         return new StoredCtPackage(PKG_QSFT, List.of(codelistQs()));
     }
 
+    // -- CDASH (PLAN-corej-engine-cdash-metadata P2) ---------------------------------------------
+
+    /** The synthetic CDASHIG 2.3 product's key. */
+    public static final String CDASH_KEY = "standards/cdashig/2-3";
+
+    /**
+     * The synthetic CDASHIG 2.1 product's key: codelists by C-code only, as 1.1.1 to 2.2 publish.
+     */
+    public static final String CDASH_21_KEY = "standards/cdashig/2-1";
+
+    /**
+     * A {@code cdashct} package dated LATER than both SDTM packages — what proves the codetable
+     * edition follows the {@code sdtmct} head, never the {@code cdashct} one (CE-D5).
+     */
+    public static final String PKG_CDASH = "cdashct-2026-12-19";
+
+    /**
+     * A writer with {@link #populatedWriter()}'s content plus the two CDASH IG products and the
+     * {@code cdashct} package — a separate writer, so the format tests' expectations over the
+     * populated store stay as they are.
+     */
+    public static MetadataStoreWriter populatedWriterWithCdash()
+    {
+        return populatedWriter().addProduct(cdashigProduct()).addProduct(cdashig21Product())
+                .addCtPackage(cdashctPackage());
+    }
+
+
+    /**
+     * A CDASHIG 2.3 product in the stored shape of the real {@code standards/cdashig/2-3} (classes
+     * carrying {@code domains} and {@code scenarios}, no {@code datasets}): AE with six fields
+     * listed OUT of ordinal order, cores verbatim ({@code HR} / {@code R/C} / {@code O}), codelists
+     * by short name (and C-code, as 2.3 publishes both); DM with NO domain-level field and its two
+     * birth-date scenarios (one carrying a template field), as in 2.3. The model link names the
+     * CDASH model, which a CDASH-mode view must never serve as the SDTM model.
+     */
+    public static StoredProduct cdashigProduct()
+    {
+        StoredField aeterm = cdashField("AETERM", "Reported Term for the Adverse Event", "5", "HR");
+        StoredField aeyn = StoredField.builder().name("AEYN").label("Any Adverse Event")
+                .ordinal("4").core("O").simpleDatatype("Char")
+                .codelistSubmissionValues(List.of("NY")).codelistIds(List.of("C66742")).build();
+        StoredField aesev = StoredField.builder().name("AESEV").label("Severity/Intensity")
+                .ordinal("6").core("R/C").simpleDatatype("Char")
+                .codelistSubmissionValues(List.of("AESEV")).codelistIds(List.of("C66769")).build();
+        StoredDomain ae = new StoredDomain("AE", "Adverse Events", "1", null,
+                List.of(aeterm, aesev,
+                        cdashField("SUBJID", "Subject Identifier for the Study", "3", "HR"), aeyn,
+                        cdashField("STUDYID", "Study Identifier", "1", "HR"),
+                        cdashField("SITEID", "Study Site Identifier", "2", "HR")));
+        StoredDomain dm = new StoredDomain("DM", "Demographics", "2", null, List.of());
+        StoredScenario threeFields = new StoredScenario(
+                "Birth date collection using three date fields", "Demographics", "DM", "1",
+                List.of(cdashField("STUDYID", "Study Identifier", "1", "HR"),
+                        cdashField("BRTHYY", "Birth Year", "2", "R/C"),
+                        cdashField("BRTHMO", "Birth Month", "3", "R/C"),
+                        cdashField("BRTHDD", "Birth Day", "4", "R/C")));
+        StoredScenario singleField = new StoredScenario(
+                "Birth date collection using a single date field", "Demographic", "DM", "2",
+                List.of(cdashField("STUDYID", "Study Identifier", "1", "HR"),
+                        cdashField("BRTHDAT", "Birth Date", "2", "R/C"),
+                        cdashField("[DMTESTCD]_DMORRES", "Template", "3", "O")));
+        return StoredProduct.builder().key(CDASH_KEY).name("CDASHIG v2.3")
+                .label("Clinical Data Acquisition Standards Harmonization Implementation Guide")
+                .version("2-3").modelHref("/mdr/cdash/1-3")
+                .classes(List.of(
+                        new StoredClass("Events", "Events", "2", List.of(), List.of(), null,
+                                List.of(ae), List.of(), List.of()),
+                        new StoredClass("Special-Purpose", "Special-Purpose", "5", List.of(),
+                                List.of(), null, List.of(dm), List.of(threeFields, singleField),
+                                List.of())))
+                .build();
+    }
+
+
+    /**
+     * A CDASHIG 2.1 product: AE whose {@code AEYN} names its codelist by C-code ONLY
+     * ({@code codelistIds}), as 1.1.1 to 2.2 publish (no {@code codelistSubmissionValues}).
+     */
+    public static StoredProduct cdashig21Product()
+    {
+        StoredField aeyn = StoredField.builder().name("AEYN").label("Any Adverse Event")
+                .ordinal("2").core("O").simpleDatatype("Char").codelistIds(List.of("C66742"))
+                .build();
+        StoredDomain ae = new StoredDomain("AE", "Adverse Events", "1", null,
+                List.of(cdashField("STUDYID", "Study Identifier", "1", "HR"), aeyn));
+        return StoredProduct.builder().key(CDASH_21_KEY).name("CDASHIG v2.1")
+                .label("Clinical Data Acquisition Standards Harmonization Implementation Guide")
+                .version("2-1").modelHref("/mdr/cdash/1-1")
+                .classes(List.of(new StoredClass("Events", "Events", "2", List.of(), List.of(),
+                        null, List.of(ae), List.of(), List.of())))
+                .build();
+    }
+
+
+    /** The {@code cdashct} package: one CDASH-only codelist. */
+    public static StoredCtPackage cdashctPackage()
+    {
+        return new StoredCtPackage(PKG_CDASH,
+                List.of(new StoredCodelist("CDASHONLY", "C900100", "CDASH Only", "CDASH Only", null,
+                        null, Boolean.FALSE,
+                        List.of(new StoredTerm("ALPHA", "C900101", "Alpha", null, null)))));
+    }
+
+
+    private static StoredField cdashField(String aName, String aLabel, String aOrdinal,
+            String aCore)
+    {
+        return StoredField.builder().name(aName).label(aLabel).ordinal(aOrdinal).core(aCore)
+                .simpleDatatype("Char").build();
+    }
+
     // -- Canonical comparison helper -------------------------------------------------------------
 
 
