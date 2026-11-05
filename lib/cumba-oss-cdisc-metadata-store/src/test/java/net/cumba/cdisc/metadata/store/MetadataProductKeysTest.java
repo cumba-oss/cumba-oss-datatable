@@ -6,6 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import java.util.Optional;
+import net.cumba.cdisc.metadata.store.MetadataProductKeys.KeySegments;
+import net.cumba.cdisc.metadata.store.MetadataProductKeys.ProductKind;
 import net.cumba.cdisc.metadata.store.MetadataProductKeys.SdtmLoader;
 import org.junit.jupiter.api.Test;
 
@@ -121,5 +124,45 @@ class MetadataProductKeysTest
         {
             assertFalse(MetadataProductKeys.isAdamProductId(id), id);
         }
+    }
+
+
+    /**
+     * PLAN-feature-store-library-provider SP-D19: a held key's segments — kind, family, the
+     * unparsed version and the TIG leg — for every real shape (keys of a pickle-seeded store,
+     * measured 2026-11-05: IGs, ADaM products, models, TIG legs).
+     */
+    @Test
+    void segmentsOfSplitsEveryHeldShapeAtTheSlashOnly()
+    {
+        assertEquals(Optional.of(new KeySegments(ProductKind.IG, "sdtmig", "3-4", null)),
+                MetadataProductKeys.segmentsOf("standards/sdtmig/3-4"));
+        assertEquals(Optional.of(new KeySegments(ProductKind.IG, "sendig", "dart-1-2", null)),
+                MetadataProductKeys.segmentsOf("standards/sendig/dart-1-2"));
+        assertEquals(Optional.of(new KeySegments(ProductKind.IG, "adam", "adam-occds-1-1", null)),
+                MetadataProductKeys.segmentsOf("standards/adam/adam-occds-1-1"),
+                "the version segment stays unparsed");
+        assertEquals(Optional.of(new KeySegments(ProductKind.IG, "cdashig", "1-1-1", null)),
+                MetadataProductKeys.segmentsOf("standards/cdashig/1-1-1"));
+        assertEquals(Optional.of(new KeySegments(ProductKind.MODEL, "sdtm", "2-0", null)),
+                MetadataProductKeys.segmentsOf("models/sdtm/2-0"));
+        assertEquals(Optional.of(new KeySegments(ProductKind.MODEL, "adam", "2-1", null)),
+                MetadataProductKeys.segmentsOf("models/adam/2-1"));
+        assertEquals(Optional.of(new KeySegments(ProductKind.TIG_LEG, "tig", "1-0", "send")),
+                MetadataProductKeys.segmentsOf("standards/tig/1-0/send"));
+    }
+
+
+    @Test
+    void segmentsOfRefusesEveryOtherShape()
+    {
+        for (String key : List.of("", "standards", "standards/sdtmig", "standards/sdtmig/",
+                "standards//3-4", "standards/sdtmig/3-4/x", "models/sdtm", "models/sdtm/2-0/x",
+                "standards/tig/1-0", "standards/tig/1-0/", "standards/tig//sdtm",
+                "standards/tig/1-0/sdtm/x", "other/sdtm/2-0", "sdtmct-2024-09-27"))
+        {
+            assertEquals(Optional.empty(), MetadataProductKeys.segmentsOf(key), key);
+        }
+        assertEquals(Optional.empty(), MetadataProductKeys.segmentsOf(null));
     }
 }

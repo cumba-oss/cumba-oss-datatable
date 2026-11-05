@@ -1,0 +1,203 @@
+package net.cumba.cdisc.metadata.store.standards;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Stream;
+import net.cumba.cdisc.metadata.store.MetadataStore;
+import net.cumba.cdisc.metadata.store.Presence;
+import net.cumba.cdisc.metadata.store.StoredField;
+import net.cumba.cdisc.metadata.store.StoredProduct;
+import net.cumba.cdisc.metadata.store.pickle.LocalPickleSource;
+import net.cumba.cdisc.metadata.store.seed.PickleStoreSeeder;
+import net.cumba.cdisc.metadata.store.seed.SeedFixtures;
+import net.cumba.cdisc.metadata.store.seed.StoreSeedOptions;
+import net.cumba.cdisc.metadata.store.seed.WebApiStoreSeeder;
+import net.cumba.web.api.cache.ApiCache;
+import net.cumba.web.api.cache.GzipFileApiCache;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * PLAN-feature-store-library-provider SP-D18 (review H1): what a store HOLDS, asked of stores the
+ * real seeders wrote — never a hand-set catalogue, which would confirm itself. The declarable
+ * catalogue lacks every foundational model the seeders store and may keep a key whose product could
+ * not be fetched; {@link StoreCatalogue#heldProducts()} answers the product parts instead,
+ * {@link StoreCatalogue#heldCtPackages()} the published packages that are present.
+ */
+class StoreCatalogueHeldTest
+{
+
+    private static final ObjectMapper MAPPER = new ObjectMapper();
+
+    @TempDir
+    Path temp;
+
+    private Path pickleSeeded() throws IOException
+    {
+        Path pickles = Files.createDirectories(temp.resolve("pickles"));
+        SeedFixtures.writePickleDir(pickles);
+        Path target = temp.resolve("pickle-store.zip");
+        new PickleStoreSeeder(new LocalPickleSource(pickles)).seed(StoreSeedOptions.of(target));
+        return target;
+    }
+
+
+    /** A recorded web cache generated from the fixture pickles (the seeder tests' layout). */
+    private Path webCache() throws IOException
+    {
+        Path pickles = Files.createDirectories(temp.resolve("web-pickles"));
+        Path cache = Files.createDirectories(temp.resolve("web-cache"));
+        SeedFixtures.writePickleDir(pickles);
+        SeedFixtures.writeWebCache(pickles, cache);
+        return cache;
+    }
+
+
+    @Test
+    void thePickleSeedersModelsAreHeldThoughTheCatalogueLacksThem() throws IOException
+    {
+        try (MetadataStore store = MetadataStore.open(pickleSeeded()))
+        {
+            StoreCatalogue catalogue = new StoreCatalogue(store);
+
+            assertFalse(catalogue.productCatalogue().contains(SeedFixtures.SDTM_MODEL_KEY),
+                    "premise: the seeder catalogues IG keys only");
+            assertFalse(catalogue.productCatalogue().contains(SeedFixtures.ADAM_MODEL_KEY),
+                    "premise: the seeder catalogues IG keys only");
+            assertEquals(
+                    List.of(SeedFixtures.ADAM_KEY, SeedFixtures.IG_KEY, SeedFixtures.DART_12_KEY,
+                            SeedFixtures.TIG_KEY, SeedFixtures.ADAM_MODEL_KEY,
+                            SeedFixtures.SDTM_MODEL_KEY),
+                    catalogue.heldProducts(),
+                    "the catalogue's held keys in catalogue order, then the uncatalogued models"
+                            + " sorted");
+            for (String key : catalogue.heldProducts())
+            {
+                assertTrue(store.product(key).isPresent(), key + " is held, so it binds");
+            }
+        }
+    }
+
+
+    /**
+     * A product whose fetch fails is skipped with a warning while its key stays in the catalogue
+     * ({@code WebApiStoreSeeder}); the held set must not list it.
+     */
+    @Test
+    void aCataloguedKeyWhoseFetchFailedIsNotHeld() throws IOException
+    {
+        Path cache = webCache();
+        String prefix = ApiCache.encodeKeyForFileName("/api/mdr/adam/adamig-1-3");
+        List<Path> adamIg;
+        try (Stream<Path> entries = Files.list(cache))
+        {
+            adamIg = entries.filter(p -> p.getFileName().toString().startsWith(prefix)).toList();
+        }
+        assertFalse(adamIg.isEmpty(), "the recorded ADaM IG responses are the ones deleted");
+        for (Path entry : adamIg)
+        {
+            Files.delete(entry);
+        }
+        Path target = temp.resolve("web-store.zip");
+
+        new WebApiStoreSeeder(SeedFixtures.offlineAccess(cache)).seed(StoreSeedOptions.of(target));
+
+        try (MetadataStore store = MetadataStore.open(target))
+        {
+            StoreCatalogue catalogue = new StoreCatalogue(store);
+            assertTrue(catalogue.productCatalogue().contains(SeedFixtures.ADAM_KEY),
+                    "premise: the failed product stays declarable");
+            assertEquals(
+                    List.of(SeedFixtures.IG_KEY, SeedFixtures.DART_12_KEY, SeedFixtures.TIG_KEY,
+                            SeedFixtures.SDTM_MODEL_KEY),
+                    catalogue.heldProducts(), "no ADaM IG and no model it alone links");
+        }
+    }
+
+
+    @Test
+    void theHeldCtPackagesArePublishedAndPresentInPublishedOrder() throws IOException
+    {
+        Path cache = webCache();
+        String unacquired = "sendct-2024-03-29";
+        List<Map<String, Object>> links = Stream
+                .of(SeedFixtures.PKG_2, unacquired, SeedFixtures.PKG_QS, SeedFixtures.PKG_1)
+                .map(id -> Map.<String, Object> of("href", "/mdr/ct/packages/" + id, "title", id,
+                        "type", "Terminology"))
+                .toList();
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("_links", Map.of("packages", links));
+        new GzipFileApiCache(cache.toAbsolutePath(), ".json").write("/api/mdr/ct/packages",
+                MAPPER.writeValueAsString(body).getBytes(StandardCharsets.UTF_8));
+        Path target = temp.resolve("ct-store.zip");
+
+        new WebApiStoreSeeder(SeedFixtures.offlineAccess(cache)).seed(StoreSeedOptions.of(target));
+
+        try (MetadataStore store = MetadataStore.open(target))
+        {
+            StoreCatalogue catalogue = new StoreCatalogue(store);
+            assertEquals(Presence.ABSENT, catalogue.presence(unacquired),
+                    "premise: published, but the seed could not acquire it");
+            List<String> published = catalogue.publishedCtPackages();
+            List<String> held = catalogue.heldCtPackages();
+            assertEquals(published.stream().filter(id -> !id.equals(unacquired)).toList(), held,
+                    "published order, the unacquired package left out");
+            assertEquals(3, held.size(), held.toString());
+        }
+    }
+
+
+    @Test
+    void thePickleSeedersCtPackagesAreAllHeld() throws IOException
+    {
+        try (MetadataStore store = MetadataStore.open(pickleSeeded()))
+        {
+            StoreCatalogue catalogue = new StoreCatalogue(store);
+            assertEquals(catalogue.publishedCtPackages(), catalogue.heldCtPackages());
+            assertEquals(3, catalogue.heldCtPackages().size());
+        }
+    }
+
+
+    /**
+     * The opt-in CDASH model fixture survives the pickle projection with both of its levels (the
+     * class {@code cdashModelFields} and the top-level domain fields, review M1) and is held, not
+     * catalogued.
+     */
+    @Test
+    void theOptInCdashModelIsHeldWithBothFieldLevels() throws IOException
+    {
+        Path pickles = Files.createDirectories(temp.resolve("cdash-pickles"));
+        SeedFixtures.writePickleDirWithCdashModel(pickles);
+        Path target = temp.resolve("cdash-store.zip");
+        new PickleStoreSeeder(new LocalPickleSource(pickles)).seed(StoreSeedOptions.of(target));
+
+        try (MetadataStore store = MetadataStore.open(target))
+        {
+            StoreCatalogue catalogue = new StoreCatalogue(store);
+            assertEquals(
+                    List.of(SeedFixtures.ADAM_KEY, SeedFixtures.IG_KEY, SeedFixtures.DART_12_KEY,
+                            SeedFixtures.TIG_KEY, SeedFixtures.ADAM_MODEL_KEY,
+                            SeedFixtures.CDASH_MODEL_KEY, SeedFixtures.SDTM_MODEL_KEY),
+                    catalogue.heldProducts());
+            StoredProduct model = store.product(SeedFixtures.CDASH_MODEL_KEY).orElseThrow();
+            assertEquals(List.of("--TERM", "--OCCUR"), model.classes().get(0).cdashModelFields()
+                    .stream().map(StoredField::name).toList());
+            assertEquals(List.of("C66742"),
+                    model.classes().get(0).cdashModelFields().get(0).codelistIds());
+            assertEquals("true", model.classes().get(0).cdashModelFields().get(1).domainSpecific());
+            assertEquals(List.of("AEYN"),
+                    model.domains().get(0).fields().stream().map(StoredField::name).toList());
+        }
+    }
+}

@@ -62,6 +62,12 @@ public final class SeedFixtures
 
     public static final String ADAM_MODEL_KEY = "models/adam/2-1";
 
+    /**
+     * The opt-in CDASH model of {@link #writePickleDirWithCdashModel} (never in
+     * {@link #writePickleDir}).
+     */
+    public static final String CDASH_MODEL_KEY = "models/cdash/1-3";
+
     public static final String PKG_1 = "sdtmct-2023-06-30";
 
     public static final String PKG_2 = "sdtmct-2024-09-27";
@@ -93,6 +99,61 @@ public final class SeedFixtures
         writePickle(aDir.resolve(PKG_1 + ".pkl"), ctPackage(PKG_1, false));
         writePickle(aDir.resolve(PKG_2 + ".pkl"), ctPackage(PKG_2, true));
         writePickle(aDir.resolve(PKG_QS + ".pkl"), qsPackage());
+    }
+
+
+    /**
+     * {@link #writePickleDir} plus the CDASH model {@link #cdashModelDoc()} under
+     * {@link #CDASH_MODEL_KEY} in {@code standards_models.pkl} — opt-in, so no consumer of
+     * {@link #writePickleDir} and none of its pinned product counts move
+     * (PLAN-feature-store-library-provider C-M1).
+     */
+    public static void writePickleDirWithCdashModel(Path aDir) throws IOException
+    {
+        writePickleDir(aDir);
+        Map<String, Object> models = new LinkedHashMap<>();
+        models.put(SDTM_MODEL_KEY, sdtmModelDoc());
+        models.put(ADAM_MODEL_KEY, adamModelDoc());
+        models.put(CDASH_MODEL_KEY, cdashModelDoc());
+        writePickle(aDir.resolve("standards_models.pkl"), models);
+    }
+
+
+    /**
+     * A CDASH model product in the shape of {@code models/cdash/1-x} in
+     * {@code standards_models.pkl}: classes carrying the class-level {@code cdashModelFields} (two
+     * in {@code Events}) and top-level {@code domains} with their {@code fields} (one {@code AE}
+     * field) — the two levels the store keeps for a CDASH model (review M1). Field keys are the
+     * ones a real CDASH field carries ({@link #cdashigDoc()}).
+     */
+    public static Map<String, Object> cdashModelDoc()
+    {
+        Map<String, Object> term = cdashField("--TERM", "Reported Term", "1", "HR",
+                "The reported term.");
+        term.put("_links", Map.of("codelist", List.of(Map.of("href",
+                "/mdr/root/ct/sdtmct/codelists/C66742", "type", "Root Value Domain"))));
+        Map<String, Object> occur = cdashField("--OCCUR", "Occurrence", "2", "O",
+                "Whether the event occurred.");
+        occur.put("domainSpecific", "true");
+        Map<String, Object> events = new LinkedHashMap<>();
+        events.put("name", "Events");
+        events.put("label", "Events");
+        events.put("ordinal", "2");
+        events.put("description", "Occurrences independent of planned study evaluations.");
+        events.put("cdashModelFields", List.of(term, occur));
+        Map<String, Object> aeyn = cdashField("AEYN", "Any Adverse Event", "1", "O",
+                "An indication of whether any AEs were experienced.");
+        Map<String, Object> ae = new LinkedHashMap<>();
+        ae.put("name", "AE");
+        ae.put("label", "Adverse Events");
+        ae.put("ordinal", "1");
+        ae.put("fields", List.of(aeyn));
+        Map<String, Object> doc = product("CDASH v1.3",
+                "Clinical Data Acquisition Standards" + " Harmonization Model", "1-3",
+                "/mdr/cdash/1-3", null);
+        doc.put("classes", List.of(events));
+        doc.put("domains", List.of(ae));
+        return doc;
     }
 
 

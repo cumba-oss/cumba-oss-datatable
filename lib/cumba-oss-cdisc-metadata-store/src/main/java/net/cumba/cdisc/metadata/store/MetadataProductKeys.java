@@ -1,5 +1,6 @@
 package net.cumba.cdisc.metadata.store;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -55,6 +56,9 @@ public final class MetadataProductKeys
     /** Prefix of a plain ADaM product key. */
     private static final String ADAM_PREFIX = "standards/adam/";
 
+    /** The family segment of a TIG key: {@code standards/tig/<v>/<leg>}. */
+    private static final String TIG_FAMILY = "tig";
+
     /** The TIG leg that is itself an SDTM product. */
     private static final String TIG_SDTM_LEG = "sdtm";
 
@@ -67,6 +71,83 @@ public final class MetadataProductKeys
 
     private MetadataProductKeys()
     {
+    }
+
+    /**
+     * What a held product key names: an implementation guide, a foundational model or a TIG leg.
+     */
+    public enum ProductKind
+    {
+        /** {@code standards/<family>/<version>}, the TIG excepted. */
+        IG,
+        /** {@code models/<family>/<version>}. */
+        MODEL,
+        /** {@code standards/tig/<version>/<leg>}. */
+        TIG_LEG
+    }
+
+
+    /**
+     * The path segments of a product key as the store holds it, split at {@code /} only — the
+     * version segment stays unparsed (class javadoc): {@code standards/sdtmig/3-4} → IG
+     * {@code sdtmig} / {@code 3-4}, {@code standards/adam/adamig-1-3} → IG {@code adam} /
+     * {@code adamig-1-3}, {@code models/sdtm/2-0} → MODEL {@code sdtm} / {@code 2-0},
+     * {@code standards/tig/1-0/sdtm} → TIG_LEG {@code tig} / {@code 1-0}, leg {@code sdtm}
+     * (PLAN-feature-store-library-provider SP-D19).
+     *
+     * @param kind
+     *            the key's kind
+     * @param family
+     *            the family segment
+     * @param version
+     *            the version segment, unparsed
+     * @param leg
+     *            the TIG leg, {@code null} for any other kind
+     */
+    public record KeySegments(ProductKind kind, String family, String version, @Nullable String leg)
+    {
+    }
+
+    /**
+     * The {@link KeySegments} of a product key, or empty for any other shape (an empty segment, a
+     * foreign prefix, a TIG key without its leg, a non-TIG key with a fourth segment).
+     *
+     * @param aKey
+     *            a {@code standards/...} or {@code models/...} key, as the store holds it
+     * @return the segments, or empty
+     */
+    public static Optional<KeySegments> segmentsOf(@Nullable String aKey)
+    {
+        if (aKey == null)
+        {
+            return Optional.empty();
+        }
+        String[] segments = aKey.split("/", -1);
+        if (segments.length < 3 || Arrays.stream(segments).anyMatch(String::isEmpty))
+        {
+            return Optional.empty();
+        }
+        String family = segments[1];
+        if ("models".equals(segments[0]))
+        {
+            return segments.length == 3
+                    ? Optional.of(new KeySegments(ProductKind.MODEL, family, segments[2], null))
+                    : Optional.empty();
+        }
+        if (!"standards".equals(segments[0]))
+        {
+            return Optional.empty();
+        }
+        if (TIG_FAMILY.equals(family))
+        {
+            return segments.length == 4
+                    ? Optional.of(
+                            new KeySegments(ProductKind.TIG_LEG, family, segments[2], segments[3]))
+                    : Optional.empty();
+        }
+        return segments.length == 3
+                ? Optional.of(new KeySegments(ProductKind.IG, family, segments[2], null))
+                : Optional.empty();
     }
 
 

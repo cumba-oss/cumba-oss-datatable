@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -24,6 +25,7 @@ import net.cumba.cdisc.metadata.store.StoredCtPackage;
 import net.cumba.cdisc.metadata.store.StoredProduct;
 import net.cumba.cdisc.metadata.store.seed.codetable.CodetableFolderReader;
 import net.cumba.cdisc.metadata.store.seed.codetable.CodetablesFromNewerReaderException;
+import net.cumba.cdisc.metadata.store.standards.StoreCatalogue;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -863,14 +865,12 @@ final class SeedRun
     /** The product keys the baseline holds, recovered from its manifest's per-part hashes. */
     private static List<String> storedProductKeys(MetadataStore aStore)
     {
-        List<String> keys = new ArrayList<>();
-        for (String entry : aStore.manifest().partHashes().keySet())
-        {
-            if (entry.startsWith("products/") && entry.endsWith(".json"))
-            {
-                keys.add(entry.substring("products/".length(), entry.length() - ".json".length()));
-            }
-        }
+        // The held set is the store's answer (PLAN-feature-store-library-provider SP-D18); the
+        // warnings and log lines here keep the manifest's order, which sorts the ENTRY names
+        // products/<key>.json. One shared prefix, so the key plus the suffix sorts the same — a
+        // plain key sort would not ('-' < '.': sendig 3-1-1.json sorts before 3-1.json).
+        List<String> keys = new ArrayList<>(new StoreCatalogue(aStore).heldProducts());
+        keys.sort(Comparator.comparing(key -> key + ".json"));
         return keys;
     }
 }

@@ -1,8 +1,10 @@
 package net.cumba.cdisc.metadata.store.standards;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Consumer;
 import net.cumba.cdisc.metadata.store.MetadataProductKeys;
 import net.cumba.cdisc.metadata.store.MetadataStore;
@@ -20,6 +22,11 @@ public final class StoreCatalogue
 {
 
     private static final String STANDARDS = "standards/";
+
+    /** A product part's entry name: {@code products/<key>.json} (the store format's own). */
+    private static final String PRODUCT_PART = "products/";
+
+    private static final String PART_SUFFIX = ".json";
 
     private final MetadataStore store;
 
@@ -54,7 +61,11 @@ public final class StoreCatalogue
     }
 
 
-    /** Every product key the store holds, in the store's catalogue order. */
+    /**
+     * The declarable product catalogue, in the store's catalogue order: the IG keys, as the seeders
+     * write it — not every held product (the foundational models are held but never catalogued, and
+     * a key whose product could not be acquired may stay listed); see {@link #heldProducts()}.
+     */
     public List<String> productCatalogue()
     {
         return store.productCatalogue();
@@ -62,11 +73,54 @@ public final class StoreCatalogue
 
 
     /**
-     * The IG product keys the store holds for one SDTM / SEND-family standard, in catalogue order:
-     * {@code SDTMIG} → {@code standards/sdtmig/3-2}, {@code standards/sdtmig/3-4}, … (a variant's
-     * own products excluded); {@code SENDIG-AR} → {@code standards/sendig/ar-1-0}. The name folds
-     * as {@link MetadataProductKeys.IgFamily#of} folds it; empty for a standard outside the two
-     * families (D-10). As of the seed (D-13).
+     * Every product key the store holds — the manifest's product parts, which the open verified one
+     * to one against the zip: the catalogue's held keys in catalogue order, then the held keys the
+     * catalogue does not declare (the foundational models, …) sorted. A catalogue key without a
+     * product is not listed (PLAN-feature-store-library-provider SP-D18).
+     */
+    public List<String> heldProducts()
+    {
+        Set<String> held = new LinkedHashSet<>();
+        for (String entry : store.manifest().partHashes().keySet())
+        {
+            if (entry.length() > PRODUCT_PART.length() + PART_SUFFIX.length()
+                    && entry.startsWith(PRODUCT_PART) && entry.endsWith(PART_SUFFIX))
+            {
+                held.add(entry.substring(PRODUCT_PART.length(),
+                        entry.length() - PART_SUFFIX.length()));
+            }
+        }
+        List<String> keys = new ArrayList<>(held.size());
+        for (String key : store.productCatalogue())
+        {
+            if (held.remove(key))
+            {
+                keys.add(key);
+            }
+        }
+        held.stream().sorted().forEach(keys::add);
+        return List.copyOf(keys);
+    }
+
+
+    /**
+     * The CT package ids the store holds, in published order: {@link #publishedCtPackages()}
+     * filtered to {@link Presence#PRESENT}. A package held but not published is not listed; no
+     * seeder writes one (they acquire from the published list).
+     */
+    public List<String> heldCtPackages()
+    {
+        return store.publishedCtPackages().stream()
+                .filter(id -> store.presence(id) == Presence.PRESENT).toList();
+    }
+
+
+    /**
+     * The IG product keys the store's catalogue declares for one SDTM / SEND-family standard, in
+     * catalogue order: {@code SDTMIG} → {@code standards/sdtmig/3-2}, {@code standards/sdtmig/3-4},
+     * … (a variant's own products excluded); {@code SENDIG-AR} → {@code standards/sendig/ar-1-0}.
+     * The name folds as {@link MetadataProductKeys.IgFamily#of} folds it; empty for a standard
+     * outside the two families (D-10). As of the seed (D-13).
      */
     public List<String> products(String aStandardName)
     {
