@@ -22,5 +22,13 @@ public enum ReportPart
     RULES,
 
     /** The data sets of the run, one row per {@link ValidationDatasetEntry}. */
-    DATASETS;
+    DATASETS,
+
+    /**
+     * The finding review's reviewer's-guide summary (PLAN-feature-finding-review-status RV-4): one
+     * row per finding group × review status. Served only by a manager that reports
+     * {@code Feature.FINDING_REVIEW}, while the review is active for the library; a peer that does
+     * not know the part refuses it, so a client asks for it only under that feature.
+     */
+    REVIEW_SUMMARY;
 }

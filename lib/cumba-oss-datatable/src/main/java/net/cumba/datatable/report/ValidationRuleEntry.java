@@ -100,6 +100,21 @@ public class ValidationRuleEntry
     private final long runtimeMillis = -1L;
 
     /**
+     * The data sets the rule <b>executed</b> on (its execution status per data set was EXECUTED),
+     * sorted; {@code null} = <b>unknown</b> (a CORE / Pinnacle 21 / v1 / older coreJ report), never
+     * "not executed" (PLAN-feature-finding-review-status RD-6 / RV-15). A finding review reads it
+     * to tell a finding the newer run did not re-check from one it fixed.
+     */
+    private final @Nullable List<String> executedDatasets;
+
+    /**
+     * The subset of {@link #getExecutedDatasets() executedDatasets} on which the per-rule findings
+     * cap cut the rule's findings; {@code null} = unknown. A consumer that sees a data set here
+     * cannot prove a fix on it (RD-6).
+     */
+    private final @Nullable List<String> cappedDatasets;
+
+    /**
      * Returns the normalised outcome.
      *
      * @return the status, {@link RuleRunStatus#UNKNOWN} when none; never {@code null}.
