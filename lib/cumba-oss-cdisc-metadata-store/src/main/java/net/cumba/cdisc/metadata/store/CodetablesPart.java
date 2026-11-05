@@ -24,9 +24,11 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>
  * A part written by a NEWER reader revision than this build's is hash-verified but not bound: this
- * build cannot know what that reader projects, so it answers {@link StoredCodetables#notSeeded()}
- * (the rules then SKIP visibly). A seed without a codetables folder refuses to drop such a part
- * unless refresh is asked for (review REV-A M1, the newer-format precedent).
+ * build cannot know what that reader projects, so it answers
+ * {@link StoredCodetables#fromNewerReader} — not seeded, naming the newer revision
+ * ({@code PLAN-engine-corpus-unowned-gaps} UG-4; the rules then SKIP visibly, saying why). A seed
+ * without a codetables folder refuses to drop such a part unless refresh is asked for (review REV-A
+ * M1, the newer-format precedent).
  * </p>
  */
 final class CodetablesPart
@@ -171,7 +173,8 @@ final class CodetablesPart
         if (revision.intValue() > CodetableFolderReader.REVISION)
         {
             // Written by a newer reader: verified (by the caller), never bound; see the class note.
-            return StoredCodetables.notSeeded();
+            // UG-4: the not-seeded value names that reader's revision, so a surface says so
+            return StoredCodetables.fromNewerReader(revision.intValue());
         }
         members(root, TOP, "the part");
         List<CodetableEdition> editions = new ArrayList<>();

@@ -149,8 +149,35 @@ class MetadataStoreCodetablesCompatibilityTest
                 "{\"readerRevision\":999,\"aNewMember\":true}".getBytes(StandardCharsets.UTF_8));
         try (MetadataStore store = MetadataStore.open(file))
         {
-            assertEquals(StoredCodetables.notSeeded(), store.codetables());
+            // UG-4 (UG-D2): still NOT_SEEDED (never bound), but naming the newer reader's revision
+            assertEquals(CodetableState.NOT_SEEDED, store.codetables().state());
+            assertEquals(java.util.OptionalInt.of(999), store.codetables().newerReaderRevision());
+            assertEquals(StoredCodetables.fromNewerReader(999), store.codetables());
         }
+    }
+
+
+    @Test
+    void aNotSeededValueNamesOnlyANewerReaderRevision()
+    {
+        assertEquals(java.util.OptionalInt.empty(),
+                StoredCodetables.notSeeded().newerReaderRevision());
+        assertEquals(StoredCodetables.notSeeded(), new StoredCodetables.NotSeeded(0));
+        for (int known : new int[]
+        {
+                -1, 1, net.cumba.cdisc.metadata.store.seed.codetable.CodetableFolderReader.REVISION
+        })
+        {
+            assertThrows(IllegalArgumentException.class,
+                    () -> new StoredCodetables.NotSeeded(known), "revision " + known);
+        }
+        assertThrows(IllegalArgumentException.class, () -> StoredCodetables.fromNewerReader(0));
+        int newer = net.cumba.cdisc.metadata.store.seed.codetable.CodetableFolderReader.REVISION
+                + 1;
+        assertEquals(java.util.OptionalInt.of(newer),
+                StoredCodetables.fromNewerReader(newer).newerReaderRevision());
+        assertEquals(java.util.OptionalInt.empty(),
+                CodetableFixtures.seeded().newerReaderRevision());
     }
 
 
