@@ -610,8 +610,12 @@ final class SeedRun
 
     /**
      * The product catalogue for the manifest: the sorted union of the source's catalogue, the keys
-     * of the supplements this run applied, and the baseline's, mirroring
-     * {@link #mergeProducts(Map)}.
+     * of the supplements this run applied, and the baseline's whole catalogue. The baseline's
+     * catalogue is kept even where {@link #mergeProducts(Map)} does not carry the baseline's
+     * products (an errata-register change, F3; a corrupt copy, D-27), and the source's catalogue
+     * lists a key whose product it failed to deliver. The catalogue is therefore declarable, not
+     * held; {@code StoreCatalogue.heldProducts()} is the held set
+     * (PLAN-bugfix-store-open-held-products HO-D4).
      *
      * @param aSourceCatalogue
      *            the declarable product keys the source derives

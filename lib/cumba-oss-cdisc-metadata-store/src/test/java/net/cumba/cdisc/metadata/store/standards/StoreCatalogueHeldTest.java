@@ -127,6 +127,48 @@ class StoreCatalogueHeldTest
     }
 
 
+    /**
+     * PLAN-bugfix-store-open-held-products (SP-F3 (a)): an SDTM IG whose fetch failed stays in the
+     * declarable catalogue but is no product of its standard — {@link StoreCatalogue#products}
+     * answers what the store holds. Its version stays published: the engine checks a Define-XML
+     * document's standard version against the catalogue (D-13, HO-D3).
+     */
+    @Test
+    void aCataloguedIgWhoseFetchFailedIsNoProductOfItsStandard() throws IOException
+    {
+        Path cache = webCache();
+        String prefix = ApiCache.encodeKeyForFileName("/api/mdr/sdtmig/3-4");
+        List<Path> sdtmIg;
+        try (Stream<Path> entries = Files.list(cache))
+        {
+            sdtmIg = entries.filter(p -> p.getFileName().toString().startsWith(prefix)).toList();
+        }
+        assertFalse(sdtmIg.isEmpty(), "the recorded SDTM IG responses are the ones deleted");
+        for (Path entry : sdtmIg)
+        {
+            Files.delete(entry);
+        }
+        Path target = temp.resolve("web-store-no-sdtmig.zip");
+
+        new WebApiStoreSeeder(SeedFixtures.offlineAccess(cache)).seed(StoreSeedOptions.of(target));
+
+        try (MetadataStore store = MetadataStore.open(target))
+        {
+            StoreCatalogue catalogue = new StoreCatalogue(store);
+            assertTrue(catalogue.productCatalogue().contains(SeedFixtures.IG_KEY),
+                    "premise: the failed product stays declarable");
+            assertEquals(
+                    List.of(SeedFixtures.ADAM_KEY, SeedFixtures.DART_12_KEY, SeedFixtures.TIG_KEY,
+                            SeedFixtures.ADAM_MODEL_KEY, SeedFixtures.SDTM_MODEL_KEY),
+                    catalogue.heldProducts(), "premise: the failed product is not held");
+            assertEquals(List.of(), catalogue.products("SDTMIG"),
+                    "only what the store holds: SDTMIG 3.4 is catalogued, not held");
+            assertEquals(List.of("3.4"), catalogue.publishedStandardVersions("SDTMIG"),
+                    "the published versions stay the catalogue's (D-13, HO-D3)");
+        }
+    }
+
+
     @Test
     void theHeldCtPackagesArePublishedAndPresentInPublishedOrder() throws IOException
     {

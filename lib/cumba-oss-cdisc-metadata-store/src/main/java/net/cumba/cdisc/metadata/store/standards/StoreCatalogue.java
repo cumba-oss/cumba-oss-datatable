@@ -128,11 +128,14 @@ public final class StoreCatalogue
 
 
     /**
-     * The IG product keys the store's catalogue declares for one SDTM / SEND-family standard, in
-     * catalogue order: {@code SDTMIG} → {@code standards/sdtmig/3-2}, {@code standards/sdtmig/3-4},
-     * … (a variant's own products excluded); {@code SENDIG-AR} → {@code standards/sendig/ar-1-0}.
-     * The name folds as {@link MetadataProductKeys.IgFamily#of} folds it; empty for a standard
-     * outside the two families (D-10). As of the seed (D-13).
+     * The IG product keys the store <b>holds</b> for one SDTM / SEND-family standard, in
+     * {@link #heldProducts()} order (catalogue order, then the held keys the catalogue lacks,
+     * sorted): {@code SDTMIG} → {@code standards/sdtmig/3-2}, {@code standards/sdtmig/3-4}, … (a
+     * variant's own products excluded); {@code SENDIG-AR} → {@code standards/sendig/ar-1-0}. A key
+     * the catalogue declares but the store does not hold (a product the seed could not acquire) is
+     * not listed (PLAN-bugfix-store-open-held-products, SP-F3 (a)). The name folds as
+     * {@link MetadataProductKeys.IgFamily#of} folds it; empty for a standard outside the two
+     * families (D-10). As of the seed (D-13).
      */
     public List<String> products(String aStandardName)
     {
@@ -143,7 +146,7 @@ public final class StoreCatalogue
         }
         String prefix = STANDARDS + family.family() + "/";
         List<String> keys = new ArrayList<>();
-        for (String key : store.productCatalogue())
+        for (String key : heldProducts())
         {
             if (versionOf(key, prefix, family) != null)
             {
@@ -155,8 +158,12 @@ public final class StoreCatalogue
 
 
     /**
-     * The versions of {@link #products}, dotted ({@code 3.4}, {@code 1.0}), in the same order — the
-     * published versions a Define-XML document's standard can be checked against (D-13).
+     * The versions the store's <b>declarable catalogue</b> lists for one SDTM / SEND-family
+     * standard, dotted ({@code 3.4}, {@code 1.0}), in catalogue order — the published versions a
+     * Define-XML document's standard can be checked against (D-13). Read from the catalogue, not
+     * the held set: a version whose product the seed could not acquire is still published, so this
+     * may list a version {@link #products} does not (PLAN-bugfix-store-open-held-products HO-D3).
+     * The name folds as {@link #products} folds it; empty outside the two families (D-10).
      */
     public List<String> publishedStandardVersions(String aStandardName)
     {

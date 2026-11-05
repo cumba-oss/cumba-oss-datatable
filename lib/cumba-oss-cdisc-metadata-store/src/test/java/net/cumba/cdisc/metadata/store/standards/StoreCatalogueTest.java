@@ -159,7 +159,13 @@ class StoreCatalogueTest
             assertEquals(List.of("1.1"), catalogue.publishedStandardVersions("SDTMIG-MD"));
             assertEquals(List.of(AR), catalogue.products("SENDIG-AR"));
             assertEquals(List.of("3.1"), catalogue.publishedStandardVersions("SENDIG"));
-            assertEquals(List.of("1.1"), catalogue.publishedStandardVersions("SENDIG-DART"));
+            assertEquals(List.of(SEND), catalogue.products("SENDIG"));
+            // PLAN-bugfix-store-open-held-products (SP-F3 (a)): the products are the held ones —
+            // DART 1.2 is held but not catalogued, DART 1.1 catalogued but not held
+            assertEquals(List.of(DART), catalogue.products("SENDIG-DART"),
+                    "only what the store holds: dart-1-2 held, dart-1-1 only catalogued");
+            assertEquals(List.of("1.1"), catalogue.publishedStandardVersions("SENDIG-DART"),
+                    "the published versions stay the catalogue's (D-13, HO-D3)");
             // D-10: outside the two families nothing is served
             assertEquals(List.of(), catalogue.products("ADaMIG"));
             assertEquals(List.of(), catalogue.publishedStandardVersions("ADaMIG"));
