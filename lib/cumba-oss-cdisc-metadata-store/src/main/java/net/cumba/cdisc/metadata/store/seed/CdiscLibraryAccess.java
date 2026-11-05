@@ -41,6 +41,9 @@ public interface CdiscLibraryAccess
      * {@code --seed-cache-from-api} and the REST service's {@code corej.cache-seed.from-api}.
      *
      * @return the access, or empty without a key.
+     * @throws IllegalArgumentException
+     *             for a configured key holding a character outside visible ASCII (as
+     *             {@link #open(String, String)}); the message never holds the key.
      */
     static Optional<CdiscLibraryAccess> openIfConfigured()
     {
@@ -55,7 +58,9 @@ public interface CdiscLibraryAccess
      * environment.
      *
      * @param aApiKey
-     *            the key; a blank key is refused (it was once sent as {@code "dummy"}).
+     *            the key; a blank key is refused (it was once sent as {@code "dummy"}), and so is
+     *            one holding any character outside visible ASCII ({@code 0x21}–{@code 0x7E}, e.g. a
+     *            pasted U+200B), before any request.
      * @param aBaseUrl
      *            the Library's base URL, or {@code null} for
      *            {@link net.cumba.cdisc.library.api.client.CdiscLibraryClient#DEFAULT_BASE_URL} —
@@ -63,7 +68,7 @@ public interface CdiscLibraryAccess
      *            by the seed, before its first request.
      * @return the access.
      * @throws IllegalArgumentException
-     *             for a null or blank key; the message never holds the key.
+     *             for a null, blank or not visible-ASCII key; the message never holds the key.
      */
     static CdiscLibraryAccess open(String aApiKey, @Nullable String aBaseUrl)
     {

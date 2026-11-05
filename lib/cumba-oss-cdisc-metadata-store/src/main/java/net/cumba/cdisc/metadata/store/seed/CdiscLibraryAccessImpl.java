@@ -1,5 +1,6 @@
 package net.cumba.cdisc.metadata.store.seed;
 
+import java.util.Locale;
 import java.util.Optional;
 import net.cumba.cdisc.library.api.client.CdiscLibraryClient;
 import net.cumba.web.api.cache.NoOpApiCache;
@@ -79,15 +80,13 @@ public final class CdiscLibraryAccessImpl implements CdiscLibraryAccess
 
 
     /**
-     * The key-and-URL access of {@link CdiscLibraryAccess#open(String, String)}: a blank key is
-     * refused, a null URL is {@link CdiscLibraryClient#DEFAULT_BASE_URL}, no cache.
+     * The key-and-URL access of {@link CdiscLibraryAccess#open(String, String)}: a blank key or one
+     * holding anything outside visible ASCII is refused ({@link #requireUsableKey}), a null URL is
+     * {@link CdiscLibraryClient#DEFAULT_BASE_URL}, no cache.
      */
     static CdiscLibraryAccess open(String aApiKey, @Nullable String aBaseUrl)
     {
-        if (aApiKey == null || aApiKey.isBlank())
-        {
-            throw new IllegalArgumentException("no CDISC Library API key");
-        }
+        requireUsableKey(aApiKey);
         String baseUrl = aBaseUrl != null ? aBaseUrl : CdiscLibraryClient.DEFAULT_BASE_URL;
         CdiscLibraryClient builtClient = CdiscLibraryClient.builder()//
                 .apiKey(aApiKey)//
@@ -95,6 +94,50 @@ public final class CdiscLibraryAccessImpl implements CdiscLibraryAccess
                 .baseUrl(baseUrl)//
                 .build();
         return new CdiscLibraryAccessImpl(builtClient);
+    }
+
+
+    /**
+     * Refuses a key no request may carry, before any request is built (T2 review H1 of
+     * PLAN-feature-seed-from-cdisc-api): a blank one, and one holding any character outside visible
+     * ASCII ({@code 0x21}–{@code 0x7E}) — whitespace, a pasted zero-width space (U+200B), a
+     * byte-order mark (U+FEFF), a line separator, any non-ASCII letter.
+     *
+     * <p>
+     * ⛔ Not cosmetic: the JDK's HTTP client refuses such a header value with an
+     * {@link IllegalArgumentException} whose message holds the <em>whole value</em>, and no seed
+     * catches it before the log and the user's screen. The message here names the character and its
+     * position, never the key (SD-2). Every key-taking entry point comes through here: the coreJ
+     * CLI and the REST service ({@link #openIfConfigured()}), the rule editor
+     * ({@link CdiscLibraryAccess#open(String, String)}), the data browser's local manager.
+     * </p>
+     *
+     * @param aApiKey
+     *            the key.
+     * @throws IllegalArgumentException
+     *             for an unusable key; the message never holds it.
+     */
+    static void requireUsableKey(@Nullable String aApiKey)
+    {
+        if (aApiKey == null || aApiKey.isBlank())
+        {
+            throw new IllegalArgumentException("no CDISC Library API key");
+        }
+        int i = 0;
+        while (i < aApiKey.length())
+        {
+            int cp = aApiKey.codePointAt(i);
+            if (cp < 0x21 || cp > 0x7E)
+            {
+                throw new IllegalArgumentException(
+                        Character.isWhitespace(cp) ? "the CDISC Library API key contains whitespace"
+                                : String.format(Locale.ROOT,
+                                        "the CDISC Library API key contains U+%04X at position %d;"
+                                                + " a key holds only visible ASCII characters",
+                                        cp, aApiKey.codePointCount(0, i) + 1));
+            }
+            i += Character.charCount(cp);
+        }
     }
 
 }

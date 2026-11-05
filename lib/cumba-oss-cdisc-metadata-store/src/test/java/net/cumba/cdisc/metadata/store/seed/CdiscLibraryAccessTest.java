@@ -1,11 +1,14 @@
 package net.cumba.cdisc.metadata.store.seed;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Optional;
@@ -193,6 +196,71 @@ class CdiscLibraryAccessTest
                     () -> CdiscLibraryAccess.open(blank, "https://example.test/api"));
             assertEquals("no CDISC Library API key", ex.getMessage());
         }
+    }
+
+
+    /**
+     * T2 review H1 of PLAN-feature-seed-from-cdisc-api: a key holding an invisible character
+     * (U+200B, U+FEFF), whitespace or anything else outside visible ASCII is refused when the
+     * access is opened, so no request ever carries it; the refusal and its printed stack trace name
+     * no part of the key. Before, the JDK's HTTP client refused the header with the whole key in
+     * its message. Fake keys only.
+     */
+    @Test
+    void open_refusesAKeyOutsideVisibleAsciiWithoutNamingIt()
+    {
+        for (String bad : new String[]
+        {
+                "SENTINEL-HEAD\u200BSENTINEL-TAIL", "\uFEFFSENTINEL-HEAD-SENTINEL-TAIL",
+                "SENTINEL-HEAD-SENTINEL-TAIL\uFEFF", "SENTINEL-HEAD\u2028SENTINEL-TAIL",
+                "SENTINEL-HEAD\u00E9SENTINEL-TAIL", "SENTINEL-HEAD SENTINEL-TAIL",
+                "SENTINEL-HEAD-SENTINEL-TAIL\n", "SENTINEL-HEAD\uD83D\uDE00SENTINEL-TAIL"
+        })
+        {
+            IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                    () -> CdiscLibraryAccess.open(bad, "https://example.test/api"), bad);
+            StringWriter trace = new StringWriter();
+            ex.printStackTrace(new PrintWriter(trace));
+            assertFalse(trace.toString().contains("SENTINEL"), trace.toString());
+        }
+        assertEquals(
+                "the CDISC Library API key contains U+200B at position 9; a key holds only"
+                        + " visible ASCII characters",
+                assertThrows(IllegalArgumentException.class,
+                        () -> CdiscLibraryAccess.open("SENTINEL\u200Bx", null)).getMessage());
+        assertEquals(
+                "the CDISC Library API key contains U+1F600 at position 2; a key holds only"
+                        + " visible ASCII characters",
+                assertThrows(IllegalArgumentException.class,
+                        () -> CdiscLibraryAccess.open("S\uD83D\uDE00x", null)).getMessage(),
+                "a code point, not a surrogate half");
+        assertEquals("the CDISC Library API key contains whitespace",
+                assertThrows(IllegalArgumentException.class,
+                        () -> CdiscLibraryAccess.open("SENTINEL\tx", null)).getMessage());
+        CdiscLibraryAccess bounds = CdiscLibraryAccess.open("!azAZ09-_.~",
+                "https://example.test/api");
+        assertSame(NoOpApiCache.INSTANCE, ((CdiscLibraryAccessImpl) bounds).client().cache(),
+                "the visible-ASCII bounds themselves open");
+    }
+
+
+    /**
+     * The same refusal for the configured key of the coreJ CLI and the REST service: a pasted
+     * U+200B in {@code cdisc.library.api.key} fails at {@code openIfConfigured}, before the seeder
+     * exists, and names no part of the key.
+     */
+    @Test
+    void openIfConfigured_refusesAConfiguredKeyOutsideVisibleAscii()
+    {
+        Assumptions.assumeTrue(
+                System.getenv(CdiscLibraryClient.ENV_CDISC_API_KEY) == null
+                        || System.getenv(CdiscLibraryClient.ENV_CDISC_API_KEY).isBlank(),
+                "CDISC_API_KEY env var is set; it would override the test's property");
+        System.setProperty(SP_KEY, "SENTINEL-HEAD\u200BSENTINEL-TAIL");
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                CdiscLibraryAccess::openIfConfigured);
+        assertFalse(ex.getMessage().contains("SENTINEL"), ex.getMessage());
+        assertTrue(ex.getMessage().contains("U+200B"), ex.getMessage());
     }
 
 
