@@ -125,6 +125,14 @@ public final class ValueMapDictionary
     public static final int HOUSE_FORMAT_2 = 2;
 
     /**
+     * The house-format version whose MedDRA file carries the {@code LLT} and {@code LLTCD} levels
+     * of {@value #HIERARCHY_BY_LEVEL} (PLAN-engine-corpus-unowned-gaps UG-5, UG-D3): each LLT names
+     * its one PT. A MedDRA file below it answers no LLT-level hierarchy read; the reason names the
+     * remedy, a re-install.
+     */
+    public static final int HOUSE_FORMAT_3 = 3;
+
+    /**
      * House format 1: the level whose codes decode through a {@code pairs} registry, keyed as
      * {@code <type>/<level>} — the registry the converter of that type writes for exactly that
      * level, and nothing else (never the fall-through scan, never {@code medrt-base}).
@@ -1142,8 +1150,9 @@ public final class ValueMapDictionary
     /**
      * Whether a hierarchy lookup whose CHILD column reads {@code childLevel} can be answered
      * (runbook W4 DI2): the level-scoped section carries that level. A file without the section
-     * answers no level; a converted file answers PT, HLT, HLGT and their codes, never LLT / LLTCD
-     * (PB-M1). The rule runner SKIPs a hierarchy rule this answers {@code false} for, with the
+     * answers no level; a converted file answers PT, HLT, HLGT and their codes, and LLT / LLTCD
+     * from house format 3 on ({@link #HOUSE_FORMAT_3}; a MedDRA file installed before it carries no
+     * LLT level). The rule runner SKIPs a hierarchy rule this answers {@code false} for, with the
      * reason, before any row is read.
      *
      * @param childLevel

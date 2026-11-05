@@ -330,11 +330,26 @@ class EngineDictionaryWarningsTest
                         + " converted before this release; re-install meddra to re-convert it",
                 RuntimeDictionaryProvider.loadDirectory(dir.resolve("stale"))
                         .hierarchyGapDetail("meddra", "PT"));
+        // UG-D3: a MedDRA file below house format 3 predates the LLT level — the reason names
+        // the remedy, at the name and the code level alike
+        RuntimeDictionaryProvider formatTwo = RuntimeDictionaryProvider
+                .loadDirectory(dir.resolve("current"));
+        assertEquals("its house file was installed before house format 3 \u2014 re-install the"
+                + " MedDRA dictionary", formatTwo.hierarchyGapDetail("meddra", "LLT"));
+        assertEquals("its house file was installed before house format 3 \u2014 re-install the"
+                + " MedDRA dictionary", formatTwo.hierarchyGapDetail("MEDDRA", "LLTCD"));
+        assertEquals(
+                "its house file carries no HLT level in hierarchy_by_level \u2014 the"
+                        + " converter writes LLT, PT, HLT and HLGT and their codes",
+                formatTwo.hierarchyGapDetail("meddra", "HLT"), "not an LLT read: no remedy");
+        write("three/meddra.json",
+                MEDDRA_WITH_HBL.replace("\"house_format\":2", "\"house_format\":3"));
         assertEquals(
                 "its house file carries no LLT level in hierarchy_by_level \u2014 the"
-                        + " converter writes PT, HLT and HLGT and their codes",
-                RuntimeDictionaryProvider.loadDirectory(dir.resolve("current"))
-                        .hierarchyGapDetail("meddra", "LLT"));
+                        + " converter writes LLT, PT, HLT and HLGT and their codes",
+                RuntimeDictionaryProvider.loadDirectory(dir.resolve("three"))
+                        .hierarchyGapDetail("meddra", "LLT"),
+                "a format-3 file without the level is no re-install case");
     }
 
 

@@ -172,27 +172,68 @@ class MedDraConverterTest
 
 
     /**
-     * Runbook W2 fold (R5 PB-M1, coordinator — O11 "build only what is needed now" and the owner's
-     * memory-first priority): the LLT and LLT-code levels are NOT written — they were about three
-     * quarters of the section's entries and no shipped rule reads {@code --LLT}. The PT
-     * {@code Gamma} (also an LLT name, owner fact) keeps its own primary path; a {@code --LLT} read
-     * takes the bare-name map, as before DI1. The {@code levels} section keeps the LLT terms (the
-     * term-validity rules read them).
+     * House format 3 (PLAN-engine-corpus-unowned-gaps UG-5, UG-D4): the LLT and LLT-code levels
+     * name each LLT's ONE PT ({@code llt.asc} field 2) and nothing further — the rest of the path
+     * is read by the chain through the PT's own entry. {@code Gamma} is an LLT of the PT
+     * {@code Alpha} and also a PT of its own (primary under Soc Two, owner fact 2026-10-08): each
+     * level keeps its own entry, so the LLT {@code Gamma} is not under {@code Gamma}. The
+     * {@code levels} section keeps the LLT terms (the term-validity rules read them).
      */
     @Test
-    void theLltLevelsAreNotWrittenToTheLevelScopedSection() throws IOException
+    void theLltLevelsNameEachLltsOnePt() throws IOException
     {
         writeCollidingDistribution();
 
         ObjectNode doc = converter.convert(raw);
         JsonNode byLevel = doc.path("hierarchy_by_level");
 
-        assertFalse(byLevel.has("LLT"), byLevel.toString());
-        assertFalse(byLevel.has("LLTCD"), byLevel.toString());
-        assertEquals(List.of("PT", "PTCD", "HLT", "HLTCD", "HLGT", "HLGTCD"),
+        assertEquals(List.of("LLT", "LLTCD", "PT", "PTCD", "HLT", "HLTCD", "HLGT", "HLGTCD"),
                 iterable(byLevel.fieldNames()));
-        assertEquals(List.of("Soc Two"), scoped(byLevel, "PT", "Gamma", "SOC"));
+        assertEquals(List.of("Alpha"), scoped(byLevel, "LLT", "Gamma", "PT"),
+                "the non-self LLT names its PT, never itself");
+        assertEquals(List.of("10000001"), scoped(byLevel, "LLTCD", "50000003", "PTCD"));
+        assertEquals(List.of("Alpha"), scoped(byLevel, "LLT", "Alpha", "PT"), "a self-LLT");
+        assertEquals(List.of("PT"), iterable(byLevel.path("LLT").path("Gamma").fieldNames()),
+                "one parent per LLT, never the full path (UG-D4)");
+        assertEquals(List.of("PTCD"),
+                iterable(byLevel.path("LLTCD").path("50000003").fieldNames()));
+        assertEquals(4, byLevel.path("LLT").size(), "every llt.asc row");
+        assertEquals(4, byLevel.path("LLTCD").size());
+        assertEquals(List.of("Soc Two"), scoped(byLevel, "PT", "Gamma", "SOC"),
+                "the PT Gamma keeps its own primary path");
         assertEquals("Gamma", doc.path("levels").path("LLT").path("GAMMA").asText());
+    }
+
+
+    /**
+     * The engine's reading of the LLT level: an LLT chains through its PT's entry to the SOC (and
+     * by code), a cross-level name answers per level — the LLT {@code Gamma} sits under Soc One
+     * (via {@code Alpha}), the PT {@code Gamma} under Soc Two — and the validator accepts the file.
+     */
+    @Test
+    void anLltChainsThroughItsPtAndAnswersPerLevel() throws IOException
+    {
+        writeCollidingDistribution();
+        ObjectNode doc = stamped(converter.convert(raw));
+        doc.put(ValueMapDictionary.HOUSE_FORMAT, ValueMapDictionary.HOUSE_FORMAT_3);
+        assertEquals(List.of(), HouseFormatValidator.validate("meddra", doc));
+        assertEquals(List.of(), HouseFormatValidator.levelScopedHierarchyGaps("meddra", doc),
+                "a format-3 file carries every level the converter writes, LLT and LLTCD too");
+
+        ValueMapDictionary d = ValueMapDictionary.parse(doc);
+
+        assertTrue(d.answersHierarchyAt("LLT") && d.answersHierarchyAt("LLTCD"));
+        assertTrue(d.onHierarchyPath("LLT", "Gamma", "PT", "Alpha", true));
+        assertFalse(d.onHierarchyPath("LLT", "Gamma", "PT", "Gamma", true),
+                "the LLT Gamma is not its own PT");
+        assertTrue(d.onHierarchyPath("LLT", "Gamma", "SOC", "Soc One", true), "LLT -> PT -> SOC");
+        assertFalse(d.onHierarchyPath("LLT", "Gamma", "SOC", "Soc Two", true),
+                "Soc Two is the PT Gamma's, not the LLT's");
+        assertTrue(d.onHierarchyPath("PT", "Gamma", "SOC", "Soc Two", true));
+        assertTrue(d.onHierarchyPath("LLTCD", "50000003", "PTCD", "10000001", true));
+        assertTrue(d.onHierarchyPath("LLTCD", "50000003", "SOCCD", "40000001", true));
+        assertFalse(d.onHierarchyPath("LLTCD", "50000003", "SOCCD", "40000002", true));
+        assertTrue(d.onHierarchyPath("LLT", "gamma", "PT", "ALPHA", false), "folded");
     }
 
 

@@ -223,6 +223,31 @@ class HouseFormatValidatorTest
     }
 
 
+    /**
+     * House format 3 (PLAN-engine-corpus-unowned-gaps UG-5, UG-D3): a MedDRA file declaring format
+     * 3 or later is expected to carry the LLT and LLTCD levels too — a gap names them (advisory, as
+     * the other levels); a file below format 3 predates them, and its LLT reads SKIP with the
+     * re-install reason instead, so no gap is reported for them.
+     */
+    @Test
+    void aFormat3MeddraFileIsExpectedToCarryTheLltLevels() throws IOException
+    {
+        String sections = "\"levels\":{\"PT\":{\"A\":\"A\"}},\"hierarchy_by_level\":{"
+                + "\"PT\":{\"A\":{\"SOC\":[\"S\"]}},\"PTCD\":{\"1\":{\"SOCCD\":[\"9\"]}},"
+                + "\"HLT\":{\"H\":{\"SOC\":[\"S\"]}},\"HLTCD\":{\"2\":{\"SOCCD\":[\"9\"]}},"
+                + "\"HLGT\":{\"G\":{\"SOC\":[\"S\"]}},\"HLGTCD\":{\"3\":{\"SOCCD\":[\"9\"]}}}}";
+        List<String> three = HouseFormatValidator.levelScopedHierarchyGaps("meddra",
+                json("{\"type\":\"meddra\",\"house_format\":3," + sections));
+        assertEquals(2, three.size(), three.toString());
+        assertTrue(three.stream().anyMatch(s -> s.contains("hierarchy_by_level[LLT]")),
+                three.toString());
+        assertTrue(three.stream().anyMatch(s -> s.contains("hierarchy_by_level[LLTCD]")),
+                three.toString());
+        assertEquals(List.of(), HouseFormatValidator.levelScopedHierarchyGaps("meddra",
+                json("{\"type\":\"meddra\",\"house_format\":2," + sections)));
+    }
+
+
     /** neoplasm requires no levels at all — only its attribute map. */
     @Test
     void neoplasmNeedsOnlyItsAttributeMap() throws IOException

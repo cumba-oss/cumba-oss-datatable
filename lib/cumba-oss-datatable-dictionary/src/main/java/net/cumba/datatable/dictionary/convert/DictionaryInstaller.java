@@ -25,6 +25,7 @@ import java.util.Map;
 import java.util.zip.GZIPOutputStream;
 import net.cumba.datatable.dictionary.house.DictionaryStore;
 import net.cumba.datatable.dictionary.house.DictionaryStoreReader;
+import net.cumba.datatable.dictionary.house.HouseDictionaryReader;
 import net.cumba.datatable.dictionary.house.HouseFormatValidator;
 import net.cumba.datatable.dictionary.house.ValueMapDictionary;
 import org.jspecify.annotations.Nullable;
@@ -322,8 +323,8 @@ public final class DictionaryInstaller
             }
             if (skipInstalled && alreadyInstalled(type, version))
             {
-                report.skipped(type + " " + version
-                        + ": already installed — left as-is (--skip-installed)");
+                report.skipped(type + " " + version + ": already installed"
+                        + predatesLltNote(type, version) + " — left as-is (--skip-installed)");
                 return null;
             }
             ObjectNode doc = aConverter.convert(raw);
@@ -423,11 +424,13 @@ public final class DictionaryInstaller
     /**
      * The converted document with the header fields in front of the sections: {@code type},
      * {@code version}, {@code source}, {@code retrieved} (UTC, not the machine's zone: a provenance
-     * record must mean the same thing wherever it is read back) and {@code house_format} 2
+     * record must mean the same thing wherever it is read back) and {@code house_format} 3
      * (PLAN-dictionary-backed-formats B2: every file this installer writes may carry the decodes
-     * section; a reader of format 1 ignores the field and the section). Header first since the B-T
-     * fold (review lane 2 MED-2): a header read then stops after the five fields instead of walking
-     * a multi-MB file to its end.
+     * section; a reader of format 1 ignores the field and the section.
+     * PLAN-engine-corpus-unowned-gaps UG-D3: format 3 adds MedDRA's LLT levels; one format is
+     * stamped for every type, F5-10, so an older reader notes a newer installer on a file whose
+     * sections it all knows — harmless). Header first since the B-T fold (review lane 2 MED-2): a
+     * header read then stops after the five fields instead of walking a multi-MB file to its end.
      */
     private static ObjectNode withHeaderFirst(ObjectNode aDoc, String aType, String aVersion,
             String aSource)
@@ -437,7 +440,7 @@ public final class DictionaryInstaller
         out.put("version", aVersion);
         out.put("source", aSource);
         out.put("retrieved", LocalDate.now(ZoneOffset.UTC).toString());
-        out.put(ValueMapDictionary.HOUSE_FORMAT, ValueMapDictionary.HOUSE_FORMAT_2);
+        out.put(ValueMapDictionary.HOUSE_FORMAT, ValueMapDictionary.HOUSE_FORMAT_3);
         for (Map.Entry<String, JsonNode> e : aDoc.properties())
         {
             if (!out.has(e.getKey()))
@@ -459,6 +462,37 @@ public final class DictionaryInstaller
         Path dir = storeDir.resolve(aType).resolve(aVersion);
         return Files.isRegularFile(dir.resolve(aType + ".json"))
                 || Files.isRegularFile(dir.resolve(aType + ".json.gz"));
+    }
+
+
+    /**
+     * UG-D3: the note a {@code --skip-installed} skip of an installed MedDRA file below house
+     * format 3 carries — that file runs no LLT check, and the remedy is a re-install without the
+     * flag (the skip itself stands: the flag keeps its meaning). Empty for any other file, and for
+     * a file whose header cannot be read (the skip line then reads as it always did).
+     */
+    private String predatesLltNote(String aType, String aVersion)
+    {
+        if (!"meddra".equals(aType))
+        {
+            return "";
+        }
+        Path dir = storeDir.resolve(aType).resolve(aVersion);
+        Path file = Files.isRegularFile(dir.resolve(aType + ".json")) ? dir.resolve(aType + ".json")
+                : dir.resolve(aType + ".json.gz");
+        int houseFormat;
+        try
+        {
+            houseFormat = HouseDictionaryReader.readHeader(file).houseFormat();
+        }
+        catch (IOException e)
+        {
+            return "";
+        }
+        return houseFormat < ValueMapDictionary.HOUSE_FORMAT_3
+                ? " (house format " + houseFormat
+                        + ": no LLT checks; re-install without --skip-installed)"
+                : "";
     }
 
 

@@ -40,19 +40,20 @@ import org.jspecify.annotations.Nullable;
  * <b>Chaining.</b> A child level that does not name the requested parent level <em>at all</em> is
  * read through the levels it does name — a file listing a child under its immediate parent only (an
  * LLT under its PT, whose own entry carries the one primary path) chains exactly. The MedDRA
- * converter writes every level's ancestors directly (an HLT / HLGT keeps its SET of primary SOCs)
- * and, since R5 PB-M1, no LLT level at all. A level that names the requested parent level answers
- * from that list alone — a key missing there is off-path, never chained. A chain is bounded
- * ({@link #MAX_CHAIN}) and visits each (level, key) once per lookup (R5 PB-L4), so a malformed,
- * cyclic or fanning file cannot loop or multiply.
+ * converter writes the PT, HLT and HLGT levels' ancestors directly (an HLT / HLGT keeps its SET of
+ * primary SOCs) and, since house format 3 (PLAN-engine-corpus-unowned-gaps UG-5), each LLT under
+ * its one PT only, so an LLT read reaches HLT, HLGT and SOC by this chain. A level that names the
+ * requested parent level answers from that list alone — a key missing there is off-path, never
+ * chained. A chain is bounded ({@link #MAX_CHAIN}) and visits each (level, key) once per lookup (R5
+ * PB-L4), so a malformed, cyclic or fanning file cannot loop or multiply.
  * </p>
  *
  * <p>
  * <b>A level the section lacks</b> (R5 PB-L1; runbook W4 DI2): {@link #hasLevel} for the CHILD
  * level is the capability the rule runner reads
  * ({@code RuntimeDictionaryProvider.answersHierarchyAt}) — a hierarchy rule whose child level the
- * section lacks (a {@code --LLT} read; any read on a file without the section) SKIPs with the
- * reason. The bare-name map is no fallback any more.
+ * section lacks (a {@code --LLT} read on a MedDRA file installed before house format 3; any read on
+ * a file without the section) SKIPs with the reason. The bare-name map is no fallback any more.
  * </p>
  *
  * <p>

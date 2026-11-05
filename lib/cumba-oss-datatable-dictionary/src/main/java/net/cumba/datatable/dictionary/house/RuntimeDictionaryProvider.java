@@ -424,7 +424,8 @@ public final class RuntimeDictionaryProvider
      * The predicate, continuing "external dictionary {@code <type>} cannot answer the ...
      * hierarchy: ...", that says why a loaded dictionary cannot answer at {@code childLevel}
      * (runbook W4 DI2) — shared by the runner's SKIP reason and the loud arm, so the two never
-     * disagree.
+     * disagree. An LLT / LLTCD read on a MedDRA file below house format 3 names the remedy, a
+     * re-install (PLAN-engine-corpus-unowned-gaps UG-D3): that file predates the LLT levels.
      *
      * @param type
      *            the dictionary type (loaded)
@@ -439,8 +440,17 @@ public final class RuntimeDictionaryProvider
             return "its house file has no level-scoped hierarchy (hierarchy_by_level) \u2014 it was"
                     + " converted before this release; re-install " + type + " to re-convert it";
         }
+        ValueMapDictionary d = get(type);
+        if (d != null && d.houseFormat() < ValueMapDictionary.HOUSE_FORMAT_3
+                && "meddra".equalsIgnoreCase(type)
+                && ("LLT".equals(childLevel) || "LLTCD".equals(childLevel)))
+        {
+            // UG-D3: the LLT levels came with house format 3; the remedy is a re-install
+            return "its house file was installed before house format 3 \u2014 re-install the"
+                    + " MedDRA dictionary";
+        }
         return "its house file carries no " + childLevel + " level in hierarchy_by_level \u2014 the"
-                + " converter writes PT, HLT and HLGT and their codes";
+                + " converter writes LLT, PT, HLT and HLGT and their codes";
     }
 
 

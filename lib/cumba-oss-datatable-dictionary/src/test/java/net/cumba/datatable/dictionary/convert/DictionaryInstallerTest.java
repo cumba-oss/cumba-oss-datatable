@@ -55,8 +55,9 @@ class DictionaryInstallerTest
         assertEquals("2026.07.06", doc.get("version").asText());
         assertTrue(doc.hasNonNull("source"), "provenance records where it came from");
         assertTrue(doc.hasNonNull("retrieved"), "and when");
-        assertEquals(2, doc.get("house_format").asInt(),
-                "every file the installer writes is house format 2 (PLAN-dictionary-backed-formats B2)");
+        assertEquals(3, doc.get("house_format").asInt(),
+                "every file the installer writes is house format 3 (PLAN-engine-corpus-unowned-gaps"
+                        + " UG-D3; one format for every type, F5-10)");
         assertTrue(Files.isRegularFile(dir.resolve("medrt").resolve("2026.07.06")
                 .resolve("LICENSES").resolve("MEDRT.txt")), "the licence travels with the data");
     }
@@ -442,6 +443,39 @@ class DictionaryInstallerTest
         assertEquals(before, Files.getLastModifiedTime(written), "the file was not rewritten");
         assertTrue(Files.readString(written).contains("\"A\""),
                 "the original content stands (the changed distribution was NOT converted)");
+    }
+
+
+    /**
+     * UG-D3: {@code --skip-installed} over an installed MedDRA file below house format 3 still
+     * skips it ({@code --skip-installed} keeps its meaning), but the report names why that file
+     * runs no LLT check and how to change it — the remedy is never swallowed by the flag. A
+     * format-3 MedDRA file is skipped with the plain line.
+     */
+    @Test
+    void skipInstalledOverAMeddraFileBelowFormat3NamesTheRemedy(@TempDir Path dir)
+        throws IOException
+    {
+        Path old = Files.createDirectories(dir.resolve("meddra").resolve("27.0"))
+                .resolve("meddra.json");
+        Files.writeString(old, "{\"type\":\"meddra\",\"version\":\"27.0\",\"house_format\":2,"
+                + "\"levels\":{\"PT\":{\"A\":\"A\"}}}");
+        Path current = Files.createDirectories(dir.resolve("meddra").resolve("28.0"))
+                .resolve("meddra.json");
+        Files.writeString(current, "{\"type\":\"meddra\",\"version\":\"28.0\","
+                + "\"house_format\":3,\"levels\":{\"PT\":{\"A\":\"A\"}}}");
+        String before = Files.readString(old);
+
+        DictionaryInstaller again = new DictionaryInstaller(dir, false, true);
+        assertNull(again.install(source(dir), converter("meddra", "27.0", "{}"), "licence", false));
+        assertNull(again.install(source(dir), converter("meddra", "28.0", "{}"), "licence", false));
+
+        assertEquals(java.util.List.of(
+                "meddra 27.0: already installed (house format 2: no LLT checks; re-install without"
+                        + " --skip-installed) \u2014 left as-is (--skip-installed)",
+                "meddra 28.0: already installed \u2014 left as-is (--skip-installed)"),
+                again.getReport().getSkipped());
+        assertEquals(before, Files.readString(old), "the install itself stays skipped");
     }
 
 

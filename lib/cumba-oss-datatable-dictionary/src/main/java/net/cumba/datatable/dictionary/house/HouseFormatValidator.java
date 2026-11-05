@@ -98,13 +98,20 @@ public final class HouseFormatValidator
     public static final Map<String, Requirement> CORPUS_REQUIREMENTS = corpusRequirements();
 
     /**
-     * The child levels the MedDRA converter writes into {@code hierarchy_by_level} (runbook W2 DI1,
-     * PB-M1: no LLT / LLTCD) — expected of an installed file whose type needs a hierarchy, a
-     * missing one a warning (runbook W4 DI2, advisory since the W4 fold:
-     * {@link #levelScopedHierarchyGaps}).
+     * The child levels the MedDRA converter writes into {@code hierarchy_by_level} (runbook W2 DI1)
+     * — expected of an installed file whose type needs a hierarchy, a missing one a warning
+     * (runbook W4 DI2, advisory since the W4 fold: {@link #levelScopedHierarchyGaps}). The LLT
+     * levels ({@link #LLT_HIERARCHY_LEVELS}) are expected from house format 3 on.
      */
     private static final List<String> LEVEL_SCOPED_HIERARCHY_LEVELS = List.of("PT", "PTCD", "HLT",
             "HLTCD", "HLGT", "HLGTCD");
+
+    /**
+     * The LLT levels (PLAN-engine-corpus-unowned-gaps UG-5, UG-D3): written since house format 3
+     * (each LLT under its one PT), so expected only of a file declaring format 3 or later — an
+     * older file predates them, and its LLT reads SKIP with the re-install reason instead.
+     */
+    private static final List<String> LLT_HIERARCHY_LEVELS = List.of("LLT", "LLTCD");
 
     /**
      * House format 2 (PLAN-dictionary-backed-formats §3.7): per type, each {@code decodes} code
@@ -258,7 +265,14 @@ public final class HouseFormatValidator
         }
         List<String> out = new ArrayList<>();
         JsonNode scoped = aRoot.path(ValueMapDictionary.HIERARCHY_BY_LEVEL);
-        for (String level : LEVEL_SCOPED_HIERARCHY_LEVELS)
+        List<String> expected = new ArrayList<>();
+        if (ValueMapDictionary.readHouseFormat(
+                aRoot.get(ValueMapDictionary.HOUSE_FORMAT)) >= ValueMapDictionary.HOUSE_FORMAT_3)
+        {
+            expected.addAll(LLT_HIERARCHY_LEVELS);
+        }
+        expected.addAll(LEVEL_SCOPED_HIERARCHY_LEVELS);
+        for (String level : expected)
         {
             if (!hasEntries(scoped.path(level)))
             {

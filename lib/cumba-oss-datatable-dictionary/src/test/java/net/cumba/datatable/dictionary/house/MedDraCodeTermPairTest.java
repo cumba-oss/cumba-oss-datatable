@@ -131,7 +131,7 @@ class MedDraCodeTermPairTest
         ValueMapDictionary dict = provider.dictionaryOf(MEDDRA);
         assertNotNull(dict);
         assertEquals(ValueMapDictionary.Profile.ENGINE, dict.getProfile());
-        assertEquals(ValueMapDictionary.HOUSE_FORMAT_2, dict.houseFormat());
+        assertEquals(ValueMapDictionary.HOUSE_FORMAT_3, dict.houseFormat());
 
         assertTrue(provider.answersPairAt(MEDDRA, PTCD));
         assertTrue(provider.codeDecodePairAt(MEDDRA, PTCD, HEADACHE_CODE, "Headache", true));

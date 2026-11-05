@@ -101,14 +101,20 @@ import org.jspecify.annotations.Nullable;
  * </p>
  *
  * <p>
- * ⚑ <b>No LLT level</b> (runbook W2 fold, R5 PB-M1 — O11 "build only what is needed now", the
- * owner's memory-first priority): an LLT &rarr; PT level was about three quarters of the section's
- * entries (tens of MB on a release) and no shipped rule reads {@code --LLT}, so it is not written;
- * a hierarchy rule reading {@code --LLT} reports SKIPPED with the reason (there is no bare-name
- * fallback for MedDRA, {@code ValueMapDictionary.onHierarchyPath}). ⚠ When a rule comes to read
- * {@code --LLT} the level must be added back, keyed by LLT name and LLT code ({@code llt.asc} field
- * 2 names the PT), because a PT name can also be an LLT name (owner fact) — the bare-name map
- * cannot tell them apart.
+ * <b>The LLT levels — house format 3</b> (PLAN-engine-corpus-unowned-gaps UG-5, UG-D3 / UG-D4; the
+ * owner reversed the R5 PB-M1 non-build on 2026-11-03): {@code LLT[name] = {PT: [pt name]}} and
+ * {@code LLTCD[code] = {PTCD: [pt code]}}, from {@code llt.asc} field 2 — each LLT under its ONE
+ * PT, never the full path; an LLT read reaches HLT, HLGT and SOC through the PT's own entry
+ * ({@code LevelScopedHierarchy}'s chain). Keyed per level because a PT name can also be an LLT name
+ * (owner fact): the LLT {@code Gamma} under the PT {@code Alpha} is not the PT {@code Gamma}. Cost,
+ * measured by {@code MeddraLltLevelHeapProbeTest} on a synthetic release at MedDRA 28.1's published
+ * counts (27 163 PTs, 90 471 LLTs; no licensed release on the build machine, OM-2): the engine's
+ * load retains about 11 MB more (40 &rarr; 51 MB), and about 26 MB more once the case-folded twin a
+ * {@code case_sensitive=false} read builds exists (53 &rarr; 79 MB); the file grows from 22 to 32
+ * MB. A file installed before house format 3 has no LLT level: a hierarchy rule reading
+ * {@code --LLT} / {@code --LLTCD} reports SKIPPED with the re-install reason
+ * ({@code RuntimeDictionaryProvider.hierarchyGapDetail}; there is no bare-name fallback for MedDRA,
+ * {@code ValueMapDictionary.onHierarchyPath}).
  * </p>
  *
  * <p>
@@ -200,11 +206,12 @@ public final class MedDraConverter implements DictionaryConverter
     public ObjectNode convert(Path aRawDir) throws IOException
     {
         // pt.asc first: llt.asc's PT codes are checked against it while llt.asc is read (P9)
-        Map<String, String> ptByCode = readTerms(aRawDir, PT, null);
-        Map<String, String> lltByCode = readTerms(aRawDir, LLT, ptByCode);
-        Map<String, String> hltByCode = readTerms(aRawDir, HLT, null);
-        Map<String, String> hlgtByCode = readTerms(aRawDir, HLGT, null);
-        Map<String, String> socByCode = readTerms(aRawDir, SOC, null);
+        Map<String, String> ptByCode = readTerms(aRawDir, PT, null, null);
+        Map<String, String> ptCodeByLltCode = new LinkedHashMap<>();
+        Map<String, String> lltByCode = readTerms(aRawDir, LLT, ptByCode, ptCodeByLltCode);
+        Map<String, String> hltByCode = readTerms(aRawDir, HLT, null, null);
+        Map<String, String> hlgtByCode = readTerms(aRawDir, HLGT, null, null);
+        Map<String, String> socByCode = readTerms(aRawDir, SOC, null, null);
 
         ObjectNode root = JsonNodeFactory.instance.objectNode();
         ObjectNode levels = root.putObject("levels");
@@ -228,6 +235,7 @@ public final class MedDraConverter implements DictionaryConverter
             e.getValue().forEach(ancestors::add);
         }
         Map<String, Map<String, Map<String, Set<String>>>> byLevel = paths.byLevel();
+        addLltLinks(byLevel, lltByCode, ptCodeByLltCode, ptByCode);
         ObjectNode scoped = root.putObject(ValueMapDictionary.HIERARCHY_BY_LEVEL);
         for (Map.Entry<String, Map<String, Map<String, Set<String>>>> level : byLevel.entrySet())
         {
@@ -280,7 +288,8 @@ public final class MedDraConverter implements DictionaryConverter
      *            levels merged under one key
      * @param byLevel
      *            the level-scoped map: level &rarr; key &rarr; ancestor level &rarr; ancestor terms
-     *            (PT, HLT, HLGT and their codes — no LLT level, R5 PB-M1)
+     *            (PT, HLT, HLGT and their codes; the LLT and LLTCD levels, first in the map, are
+     *            filled by {@link #addLltLinks} from {@code llt.asc}, house format 3)
      */
     private record PrimaryPaths(Map<String, Set<String>> socsByName,
             Map<String, Map<String, Map<String, Set<String>>>> byLevel)
@@ -299,7 +308,8 @@ public final class MedDraConverter implements DictionaryConverter
     {
         Map<String, Set<String>> out = new LinkedHashMap<>();
         Map<String, Map<String, Map<String, Set<String>>>> byLevel = new LinkedHashMap<>();
-        for (String level : List.of(PT, PT + CODE, HLT, HLT + CODE, HLGT, HLGT + CODE))
+        for (String level : List.of(LLT, LLT + CODE, PT, PT + CODE, HLT, HLT + CODE, HLGT,
+                HLGT + CODE))
         {
             byLevel.put(level, new LinkedHashMap<>());
         }
@@ -397,6 +407,27 @@ public final class MedDraConverter implements DictionaryConverter
     }
 
 
+    /**
+     * House format 3 (PLAN-engine-corpus-unowned-gaps UG-5, UG-D4): files each LLT under its ONE PT
+     * — {@code LLT[name] = {PT: [pt name]}}, {@code LLTCD[code] = {PTCD: [pt code]}} — and nothing
+     * further: the rest of the path is read by {@code LevelScopedHierarchy}'s chain through the
+     * PT's own entry, so the cost is one entry per LLT and level, never a full path. The PT comes
+     * from {@code llt.asc} field 2, already checked against {@code pt.asc} while the file was read;
+     * a repeated LLT name keeps every PT it names (a set per key).
+     */
+    private static void addLltLinks(Map<String, Map<String, Map<String, Set<String>>>> aByLevel,
+            Map<String, String> aLltByCode, Map<String, String> aPtCodeByLltCode,
+            Map<String, String> aPtByCode)
+    {
+        for (Map.Entry<String, String> llt : aLltByCode.entrySet())
+        {
+            String ptCode = Objects.requireNonNull(aPtCodeByLltCode.get(llt.getKey()));
+            add(aByLevel, LLT, llt.getValue(), PT, Objects.requireNonNull(aPtByCode.get(ptCode)));
+            add(aByLevel, LLT + CODE, llt.getKey(), PT + CODE, ptCode);
+        }
+    }
+
+
     private static void add(Map<String, Map<String, Map<String, Set<String>>>> aByLevel,
             String aLevel, String aKey, String aParentLevel, String aTerm)
     {
@@ -413,12 +444,15 @@ public final class MedDraConverter implements DictionaryConverter
      * @param aPtByCode
      *            {@code pt.asc}'s code map when reading {@code llt.asc}: each line's PT code (field
      *            2) must be one of its codes (P9); {@code null} for the other level files
+     * @param aPtCodeByLltCode
+     *            receives, when reading {@code llt.asc}, each LLT code's checked PT code (the first
+     *            line of a code wins, as for its name); {@code null} for the other level files
      * @throws IOException
      *             when a line fails a check, or two names in this file fold to the same term but
      *             disagree on case
      */
     private static Map<String, String> readTerms(Path aRawDir, String aLevel,
-            @Nullable Map<String, String> aPtByCode)
+            @Nullable Map<String, String> aPtByCode, @Nullable Map<String, String> aPtCodeByLltCode)
         throws IOException
     {
         String fileName = levelFile(aLevel);
@@ -457,7 +491,10 @@ public final class MedDraConverter implements DictionaryConverter
                     checkPtLink(fields, aPtByCode, n, line);
                 }
                 register(preferred, name, fileName);
-                byCode.putIfAbsent(code, name);
+                if (byCode.putIfAbsent(code, name) == null && aPtCodeByLltCode != null)
+                {
+                    aPtCodeByLltCode.put(code, fields[LLT_PT_CODE_AT].trim());
+                }
             }
         }
         return byCode;
