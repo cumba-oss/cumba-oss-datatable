@@ -1,6 +1,7 @@
 package net.cumba.datatable.values;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -49,6 +50,48 @@ class MissingValueTest
         assertEquals(".", MissingValue.MIS.toString());
         assertEquals(".Z", MissingValue.MIS_Z.toString());
         assertEquals("NA", MissingValue.NA.toString());
+    }
+
+
+    /**
+     * {@link MissingValue#R_NAN}: R's {@code NaN}, a missing kind of its own beside {@code NA}
+     * (owner VM-Q1, 2026-11-04: a live R {@code NaN} becomes {@code R_NAN}). Id 11, so its NaN
+     * payload is the byte 11 in bits [50:43] of the quiet NaN.
+     */
+    @Test
+    void testRNan()
+    {
+        MissingValue rNan = MissingValue.R_NAN;
+        assertEquals(11, rNan.getValue());
+        assertEquals("NaN", rNan.getDisplayString());
+        assertEquals("NaN", rNan.toString());
+        assertEquals("R NaN (Not a Number)", rNan.getDescription());
+
+        assertEquals(0x7FF8_5800_0000_0000L, Double.doubleToRawLongBits(rNan.asDouble()));
+        assertSame(rNan, MissingValue.forValue(11));
+        assertSame(rNan, MissingValue.forValue("NaN"));
+        assertNull(MissingValue.forValue("nan", null), "the display string is case-sensitive");
+        assertSame(rNan, MissingValue.forNaN(rNan.asDouble()));
+        assertSame(rNan, MissingValue.forNaN((float) rNan.asDouble()));
+    }
+
+
+    /**
+     * {@link MissingValue#R_NAN} is a coded missing, never a bare NaN: a store keeps it as it is,
+     * and it stays apart from {@code NA} and from {@code MIS}. The other side of the same rule: a
+     * raw {@code NaN} reads as {@code MIS}, not {@code R_NAN}, which is why missing kinds travel as
+     * kind codes and never as a raw NaN.
+     */
+    @Test
+    void testRNanIsCodedNotBare()
+    {
+        double rNan = MissingValue.R_NAN.asDouble();
+        assertFalse(MissingValue.isBareNaN(rNan), "R_NAN must not read as a bare NaN");
+        assertEquals(Double.doubleToRawLongBits(rNan),
+                Double.doubleToRawLongBits(MissingValue.normalizeBareNaN(rNan)));
+        assertNotEquals(MissingValue.NA.hashCodeStable(), MissingValue.R_NAN.hashCodeStable());
+        assertNotEquals(MissingValue.MIS.hashCodeStable(), MissingValue.R_NAN.hashCodeStable());
+        assertSame(MissingValue.MIS, MissingValue.forNaN(Double.NaN));
     }
 
 

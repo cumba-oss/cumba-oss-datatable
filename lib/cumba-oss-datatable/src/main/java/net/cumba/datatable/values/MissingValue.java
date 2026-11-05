@@ -20,6 +20,15 @@ public enum MissingValue
      */
     NA(10, "NA", "R NA (Not Available)"),
 
+    /**
+     * The R NaN value (Not a Number) &mdash; a missing kind of its own, apart from {@link #NA}: R
+     * itself tells the two apart ({@code is.nan}), and a live R session's {@code NaN} keeps that
+     * kind (owner ruling VM-Q1, 2026-11-04). Stored like every other constant, as its payload in a
+     * quiet NaN ({@link #asDouble()}), so it is never a bare NaN: a bare NaN reads as {@link #MIS}
+     * ({@link #forNaN(double)}), which is why a source sends the kind, never a raw NaN.
+     */
+    R_NAN(11, "NaN", "R NaN (Not a Number)"),
+
     // Python missing values
 
     /**
