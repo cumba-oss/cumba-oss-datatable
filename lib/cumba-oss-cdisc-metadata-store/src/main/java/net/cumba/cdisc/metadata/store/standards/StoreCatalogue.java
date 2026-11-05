@@ -1,6 +1,7 @@
 package net.cumba.cdisc.metadata.store.standards;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
@@ -104,14 +105,25 @@ public final class StoreCatalogue
 
 
     /**
-     * The CT package ids the store holds, in published order: {@link #publishedCtPackages()}
-     * filtered to {@link Presence#PRESENT}. A package held but not published is not listed; no
-     * seeder writes one (they acquire from the published list).
+     * The CT package ids the store holds: {@link #publishedCtPackages()} filtered to
+     * {@link Presence#PRESENT}, in published order, then the held packages the store does not
+     * publish, sorted ({@link MetadataStore#heldCtPackageIds()}) — the shape of
+     * {@link #heldProducts()}. No seeder writes a held package it does not publish (they acquire
+     * from the published list); the format allows one (T2 review L3).
      */
     public List<String> heldCtPackages()
     {
-        return store.publishedCtPackages().stream()
-                .filter(id -> store.presence(id) == Presence.PRESENT).toList();
+        List<String> ids = new ArrayList<>();
+        Set<String> listed = new HashSet<>();
+        for (String id : store.publishedCtPackages())
+        {
+            if (store.presence(id) == Presence.PRESENT && listed.add(id))
+            {
+                ids.add(id);
+            }
+        }
+        store.heldCtPackageIds().stream().filter(listed::add).forEach(ids::add);
+        return List.copyOf(ids);
     }
 
 

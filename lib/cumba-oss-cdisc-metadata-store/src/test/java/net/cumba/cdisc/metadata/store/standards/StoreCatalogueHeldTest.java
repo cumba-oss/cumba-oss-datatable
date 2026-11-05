@@ -14,7 +14,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 import net.cumba.cdisc.metadata.store.MetadataStore;
+import net.cumba.cdisc.metadata.store.MetadataStoreWriter;
 import net.cumba.cdisc.metadata.store.Presence;
+import net.cumba.cdisc.metadata.store.StoredCtPackage;
 import net.cumba.cdisc.metadata.store.StoredField;
 import net.cumba.cdisc.metadata.store.StoredProduct;
 import net.cumba.cdisc.metadata.store.pickle.LocalPickleSource;
@@ -153,6 +155,32 @@ class StoreCatalogueHeldTest
             assertEquals(published.stream().filter(id -> !id.equals(unacquired)).toList(), held,
                     "published order, the unacquired package left out");
             assertEquals(3, held.size(), held.toString());
+        }
+    }
+
+
+    /**
+     * T2 review L3: a package the store holds but does not publish. No seeder writes one (they
+     * acquire from the published list), but the format allows it and the store's own writer writes
+     * it, so it is held and listed: the published packages present first, in published order, then
+     * the held rest sorted — the shape of {@link StoreCatalogue#heldProducts()}.
+     */
+    @Test
+    void aHeldButUnpublishedCtPackageIsHeldAfterThePublishedOnes() throws IOException
+    {
+        Path target = temp.resolve("written.zip");
+        new MetadataStoreWriter().addCtPackage(new StoredCtPackage("sdtmct-2024-03-29", List.of()))
+                .addCtPackage(new StoredCtPackage("sendct-2023-12-15", List.of()))
+                .addCtPackage(new StoredCtPackage("adamct-2023-06-30", List.of()))
+                .publishedCtPackages(List.of("sdtmct-2024-09-27", "sdtmct-2024-03-29"))
+                .productCatalogue(List.of()).write(target);
+        try (MetadataStore store = MetadataStore.open(target))
+        {
+            StoreCatalogue catalogue = new StoreCatalogue(store);
+            assertEquals(Presence.ABSENT, catalogue.presence("sdtmct-2024-09-27"), "premise");
+            assertFalse(catalogue.publishedCtPackages().contains("adamct-2023-06-30"), "premise");
+            assertEquals(List.of("sdtmct-2024-03-29", "adamct-2023-06-30", "sendct-2023-12-15"),
+                    catalogue.heldCtPackages());
         }
     }
 

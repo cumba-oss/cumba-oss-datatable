@@ -67,6 +67,19 @@ public interface MetadataStore extends AutoCloseable
     Presence presence(String aCtPackageId);
 
 
+    /**
+     * Every CT package id the store holds — {@link Presence#PRESENT}, published or not — sorted. No
+     * seeder writes a held package it does not publish (they acquire from the published list), but
+     * the format allows one (PLAN-feature-store-library-provider T2 review L3). The default serves
+     * an implementation that cannot enumerate what it holds: the published ids it holds.
+     */
+    default List<String> heldCtPackageIds()
+    {
+        return publishedCtPackages().stream().filter(id -> presence(id) == Presence.PRESENT)
+                .distinct().sorted().toList();
+    }
+
+
     /** The declarable product catalogue, verbatim from the manifest. */
     List<String> productCatalogue();
 

@@ -190,6 +190,40 @@ class SeedRunSupplementTest
     }
 
 
+    /**
+     * PLAN-feature-store-library-provider SP-D18 / C-L1 (T2 review L4): the carry warnings keep the
+     * manifest's order, which sorts the entry names {@code products/<key>.json} — so SENDIG
+     * {@code 3-1-1} comes before {@code 3-1} ('-' sorts before '.'). A plain key sort would swap
+     * the two and stay green everywhere else: no other seeder test holds both.
+     */
+    @Test
+    void theCarryWarningsKeepTheManifestOrderForSendIg31And311() throws IOException
+    {
+        Map<String, Object> standards = new LinkedHashMap<>();
+        for (String version : List.of("3.1", "3.1.1"))
+        {
+            Map<String, Object> sendIg = SeedFixtures.igDoc();
+            sendIg.put("name", "SENDIG v" + version);
+            sendIg.put("version", version);
+            standards.put("standards/sendig/" + version.replace('.', '-'), sendIg);
+        }
+        standards.put(SeedFixtures.IG_KEY, SeedFixtures.igDoc());
+        standards.put(SeedFixtures.TIG_KEY, SeedFixtures.tigDoc());
+        standards.put(SeedFixtures.ADAM_KEY, SeedFixtures.adamDoc());
+        SeedFixtures.writePickle(pickleDir.resolve("standards_details.pkl"), standards);
+        pickleSeed(target);
+        writeStandards(false, false);
+
+        StoreSeedReport report = pickleSeed(target);
+
+        String carried = ": not offered by this source - carried forward unchanged from the"
+                + " existing store";
+        assertEquals(List.of(SEND_IG + carried, "standards/sendig/3-1" + carried),
+                report.warnings().stream().filter(w -> w.endsWith(carried)).toList());
+        assertEquals(2, report.productsCarried());
+    }
+
+
     /** F12: the catalogue reads the merge's outcome, so it refuses to run first. */
     @Test
     void theCatalogueUnionRefusesToRunBeforeTheMerge() throws IOException

@@ -183,6 +183,13 @@ final class ZipMetadataStore implements MetadataStore
 
 
     @Override
+    public List<String> heldCtPackageIds()
+    {
+        return ctPackages.keySet().stream().sorted().toList();
+    }
+
+
+    @Override
     public Presence presence(String aCtPackageId)
     {
         if (aCtPackageId == null || !StoreFormat.CT_PACKAGE_ID.matcher(aCtPackageId).matches())
