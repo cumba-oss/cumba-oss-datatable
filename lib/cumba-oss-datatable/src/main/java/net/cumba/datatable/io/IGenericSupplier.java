@@ -1,16 +1,21 @@
 package net.cumba.datatable.io;
 
+// OSS-IDENTITY datatable-entitlement: byte-identical in cumba-datatable and cumba-oss-datatable.
+// Edit in cumba-datatable, then copy; check_oss_identity.py fails on any divergence.
+
 import java.net.URI;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A generic supplier interface that can be used together with {@link IGenericProvider}.
+ * A generic supplier interface that can be used together with {@link IGenericProvider}. A supplier
+ * names the entitlements it needs ({@link IEntitlementBound}); the factory loads it only when all
+ * are granted.
  *
  * @param <T>
  *            the provider type that can be retrieved by this supplier.
  */
-public interface IGenericSupplier<T extends IGenericProvider<?>>
+public interface IGenericSupplier<T extends IGenericProvider<?>> extends IEntitlementBound
 {
 
     /**

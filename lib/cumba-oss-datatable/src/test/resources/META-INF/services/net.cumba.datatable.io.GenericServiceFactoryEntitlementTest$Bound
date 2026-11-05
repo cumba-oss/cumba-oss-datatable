@@ -1,0 +1,4 @@
+# The suppliers of GenericServiceFactoryEntitlementTest (OSS-IDENTITY datatable-entitlement).
+net.cumba.datatable.io.GenericServiceFactoryEntitlementTest$Free
+net.cumba.datatable.io.GenericServiceFactoryEntitlementTest$NeedsA
+net.cumba.datatable.io.GenericServiceFactoryEntitlementTest$NeedsAandB

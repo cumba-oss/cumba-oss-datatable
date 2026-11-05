@@ -7,6 +7,7 @@ import net.cumba.datatable.impl.library.AbstractLibrarySupplier;
 import net.cumba.datatable.io.FileInfo;
 import net.cumba.datatable.library.ILibraryProvider;
 import net.cumba.datatable.provider.sas.xpt.XptProviderSupplier;
+import net.cumba.entitlement.EntitledFeature;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -50,4 +51,14 @@ public class XptLibrarySupplier extends AbstractLibrarySupplier
         return null;
     }
 
+
+    /**
+     * Loaded only with the {@code xpt} entitlement (PLAN-license-feature-gating LF1): without it
+     * the factory drops this supplier, as if its jar were not installed.
+     */
+    @Override
+    public List<String> requiredEntitlements()
+    {
+        return List.of(EntitledFeature.XPT);
+    }
 }

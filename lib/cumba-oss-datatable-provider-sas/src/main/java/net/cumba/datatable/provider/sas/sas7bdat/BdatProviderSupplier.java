@@ -6,12 +6,15 @@ import net.cumba.datatable.impl.provider.AbstractProviderSupplier;
 import net.cumba.datatable.io.FileInfo;
 import net.cumba.datatable.provider.IDataTableProvider;
 import net.cumba.datatable.provider.IProviderSupplier;
+import net.cumba.entitlement.EntitledFeature;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A {@link IProviderSupplier} for SAS sas7bdat (BDAT) files using the sas-utils library. This
- * supplier is currently disabled (commented out) in the ServiceLoader registration. Creates
- * {@link BdatTableProvider} instances for matching URIs.
+ * A {@link IProviderSupplier} for SAS sas7bdat (BDAT) files using the sas-utils library, registered
+ * with the {@code ServiceLoader} in
+ * {@code META-INF/services/net.cumba.datatable.provider.IProviderSupplier} (the class comment used
+ * to say it was disabled there — DL24). Creates {@link BdatTableProvider} instances for matching
+ * URIs.
  */
 public class BdatProviderSupplier extends AbstractProviderSupplier
 {
@@ -51,5 +54,16 @@ public class BdatProviderSupplier extends AbstractProviderSupplier
         }
 
         return new BdatTableProvider();
+    }
+
+
+    /**
+     * Loaded only with the {@code sas7bdat} entitlement (PLAN-license-feature-gating LF1): without
+     * it the factory drops this supplier, as if its jar were not installed.
+     */
+    @Override
+    public List<String> requiredEntitlements()
+    {
+        return List.of(EntitledFeature.SAS7BDAT);
     }
 }

@@ -1,5 +1,8 @@
 package net.cumba.datatable.io;
 
+// OSS-IDENTITY datatable-entitlement: byte-identical in cumba-datatable and cumba-oss-datatable.
+// Edit in cumba-datatable, then copy; check_oss_identity.py fails on any divergence.
+
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
@@ -17,11 +20,14 @@ import java.util.Optional;
 import java.util.Set;
 
 import lombok.NonNull;
+import net.cumba.entitlement.Entitlements;
 import org.jspecify.annotations.Nullable;
 
 /**
  * A generic implementation of a service factory that handles {@link IGenericSupplier}'s registered
- * as service.
+ * as service. A created supplier that is {@link IEntitlementBound} is dropped unless every
+ * entitlement it names is granted ({@link Entitlements}), so it is absent as if its jar were not
+ * installed.
  *
  * @param <S>
  *            the class of the {@link IGenericSupplier}.
@@ -114,7 +120,7 @@ public class GenericServiceFactory<S, P>
                 if (oc.isPresent())
                 {
                     Optional<? extends S> os = createSupplier(oc.get());
-                    if (os.isPresent())
+                    if (os.isPresent() && isEntitled(os.get()))
                     {
                         LOGGER.log(Level.DEBUG, "Supplier created from class {0}.", clsName);
                         res.add(os.get());
@@ -128,6 +134,39 @@ public class GenericServiceFactory<S, P>
         }
 
         return res;
+    }
+
+
+    /**
+     * Whether a created supplier may be offered: one that is not {@link IEntitlementBound}, or one
+     * whose every required entitlement is granted. A dropped supplier is logged at INFO with each
+     * missing name and the provider's reason.
+     *
+     * @param aSupplier
+     *            the created supplier.
+     * @return true if it is kept.
+     */
+    static boolean isEntitled(Object aSupplier)
+    {
+        if (!(aSupplier instanceof IEntitlementBound bound))
+        {
+            return true;
+        }
+        List<String> missing = new ArrayList<>();
+        for (String name : bound.requiredEntitlements())
+        {
+            if (!Entitlements.isEntitled(name))
+            {
+                missing.add(name + " (" + Entitlements.reason(name) + ")");
+            }
+        }
+        if (missing.isEmpty())
+        {
+            return true;
+        }
+        LOGGER.log(Level.INFO, "Supplier {0} is not loaded: {1}.", aSupplier.getClass().getName(),
+                String.join(", ", missing));
+        return false;
     }
 
 

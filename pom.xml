@@ -1283,6 +1283,8 @@
 
             <!-- Upstream cumba-oss-commons modules (released separately). -->
             <dependency><groupId>net.cumba</groupId><artifactId>cumba-oss-help</artifactId><version>${dependency.cumba-oss-commons.version}</version></dependency>
+            <dependency><groupId>net.cumba</groupId><artifactId>cumba-oss-entitlement</artifactId><version>${dependency.cumba-oss-commons.version}</version></dependency>
+            <dependency><groupId>net.cumba</groupId><artifactId>cumba-oss-entitlement</artifactId><version>${dependency.cumba-oss-commons.version}</version><type>test-jar</type><scope>test</scope></dependency>
             <dependency><groupId>net.cumba</groupId><artifactId>cumba-oss-web-api</artifactId><version>${dependency.cumba-oss-commons.version}</version></dependency>
             <dependency><groupId>net.cumba</groupId><artifactId>cumba-oss-cdisc-library</artifactId><version>${dependency.cumba-oss-commons.version}</version></dependency>
 

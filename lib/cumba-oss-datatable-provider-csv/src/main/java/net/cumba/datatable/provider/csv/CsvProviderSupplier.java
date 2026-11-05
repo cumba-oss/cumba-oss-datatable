@@ -5,6 +5,7 @@ import java.util.List;
 import net.cumba.datatable.impl.provider.AbstractProviderSupplier;
 import net.cumba.datatable.io.FileInfo;
 import net.cumba.datatable.provider.IDataTableProvider;
+import net.cumba.entitlement.EntitledFeature;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -41,4 +42,14 @@ public class CsvProviderSupplier extends AbstractProviderSupplier
         return null;
     }
 
+
+    /**
+     * Loaded only with the {@code csv} entitlement (PLAN-license-feature-gating LF1): without it
+     * the factory drops this supplier, as if its jar were not installed.
+     */
+    @Override
+    public List<String> requiredEntitlements()
+    {
+        return List.of(EntitledFeature.CSV);
+    }
 }

@@ -2,11 +2,10 @@ package net.cumba.datatable.provider.cdt;
 
 import java.net.URI;
 import java.util.List;
-
 import net.cumba.datatable.impl.provider.AbstractProviderSupplier;
 import net.cumba.datatable.io.FileInfo;
 import net.cumba.datatable.provider.IDataTableProvider;
-
+import net.cumba.entitlement.EntitledFeature;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -47,5 +46,16 @@ public class CdtProviderSupplier extends AbstractProviderSupplier
             return new CdtTableProvider();
         }
         return null;
+    }
+
+
+    /**
+     * Loaded only with the {@code cdt} entitlement (PLAN-license-feature-gating LF1): without it
+     * the factory drops this supplier, as if its jar were not installed.
+     */
+    @Override
+    public List<String> requiredEntitlements()
+    {
+        return List.of(EntitledFeature.CDT);
     }
 }

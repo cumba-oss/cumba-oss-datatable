@@ -68,6 +68,19 @@
             <artifactId>cumba-oss-help</artifactId>
         </dependency>
 
+        <!-- The neutral entitlement question the service factories ask; with no provider
+             registered (the OSS default) everything is entitled. -->
+        <dependency>
+            <groupId>net.cumba</groupId>
+            <artifactId>cumba-oss-entitlement</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>net.cumba</groupId>
+            <artifactId>cumba-oss-entitlement</artifactId>
+            <type>test-jar</type>
+            <scope>test</scope>
+        </dependency>
+
         <dependency>
             <groupId>org.projectlombok</groupId>
             <artifactId>lombok</artifactId>

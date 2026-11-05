@@ -6,6 +6,7 @@ import net.cumba.datatable.impl.provider.AbstractProviderSupplier;
 import net.cumba.datatable.io.FileInfo;
 import net.cumba.datatable.provider.IDataTableProvider;
 import net.cumba.datatable.provider.IProviderSupplier;
+import net.cumba.entitlement.EntitledFeature;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -49,5 +50,16 @@ public class XptProviderSupplier extends AbstractProviderSupplier
             return new XptTableProvider();
         }
         return null;
+    }
+
+
+    /**
+     * Loaded only with the {@code xpt} entitlement (PLAN-license-feature-gating LF1): without it
+     * the factory drops this supplier, as if its jar were not installed.
+     */
+    @Override
+    public List<String> requiredEntitlements()
+    {
+        return List.of(EntitledFeature.XPT);
     }
 }
