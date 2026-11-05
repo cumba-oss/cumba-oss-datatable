@@ -16,11 +16,11 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>
  * SENDIG-AR 1.0 and SENDIG-DART 1.1 / 1.2 print only the domains they introduce or change; each
- * document says the SENDIG domains it does not print are used unchanged, "according to the rules of
- * those domains" (SENDIG-AR §1.4, SENDIG-DART §1.3). Without the view the engine judged those
- * datasets against the SDTM model of their class (name, type and role only). With it, an AR / DART
- * run reads them from the base SENDIG the document names ({@code B-BASE}, owner 2026-10-15): label,
- * controlled terminology, core, variable order and dataset label.
+ * document says the SENDIG domains it does not print are used unchanged, under their own rules
+ * (SENDIG-AR §1.4, SENDIG-DART §1.3). Without the view the engine judged those datasets against the
+ * SDTM model of their class (name, type and role only). With it, an AR / DART run reads them from
+ * the base SENDIG the document names ({@code B-BASE}, owner 2026-10-15): label, controlled
+ * terminology, core, variable order and dataset label.
  * </p>
  *
  * <ul>
@@ -35,7 +35,7 @@ import org.jspecify.annotations.Nullable;
  * lacks (AR has no Relationship class) is added after the IG's own classes.</li>
  * <li><b>Identity.</b> The composed product keeps the IG's key, name, version and
  * {@code modelHref}: the run is still an AR / DART run, and the carried datasets are walked against
- * the run's own model (SENDIG-AR §1.4: "based on the versions of the standards noted above").</li>
+ * the run's own model (SENDIG-AR §1.4 ties the document to the standard versions it names).</li>
  * <li><b>Scope</b> ({@code B-SCOPE}): exactly the three products of {@link #BASE_IG}. The store is
  * not changed ({@code B-WHERE}): the view is composed at run time, once per provider.</li>
  * <li><b>One seam, three readers</b> ({@code PLAN-bugfix-engine-define} SV, T1). Every reader of a

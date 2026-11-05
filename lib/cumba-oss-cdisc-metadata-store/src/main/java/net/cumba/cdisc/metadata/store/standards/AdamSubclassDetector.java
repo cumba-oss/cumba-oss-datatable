@@ -422,15 +422,13 @@ public final class AdamSubclassDetector
     /**
      * ⚠ G-301 (catalog {@code findings/corej-engine.md}, 2026-10-25): an OCCDS dataset stacked from
      * several SDTM domains is NOT of SubClass ADVERSE EVENT though it carries AE's topic variables
-     * — ADaMIG-OCCDS 1.1 §3.1.2 (p. 12): <i>"The SDTM input dataset for the ADVERSE EVENT SubClass
-     * is always AE, with some additional information from SUPPAE, FA, and ADSL"</i>, <i>"Data in
-     * other event domains, such as Medical History (MH) or Clinical Events (CE), are not included
-     * in the ADVERSE EVENT SubClass"</i>, and the AE + CE dataset of Example 7 <i>"is not of
-     * SubClass ADVERSE EVENT"</i>; such a dataset keeps each input domain's {@code --SEQ} (§3.2.2,
-     * p. 14: <i>"Either the --SEQ variable from each domain can be added, or …"</i>). The column
-     * signal: a {@code --SEQ} of a domain other than {@code AE} and {@code FA} (FA is an allowed
-     * input, its {@code FASEQ} required for traceability, p. 12), or a {@code --TERM} of a domain
-     * other than {@code AE} — unless the columns carry {@code AESEQ}: a copied non-AE
+     * — ADaMIG-OCCDS 1.1 §3.1.2 (p. 12) builds the ADVERSE EVENT SubClass from AE alone (with
+     * supporting data from SUPPAE, FA and ADSL) and keeps other event domains such as MH or CE out
+     * of it, so its Example 7, an AE + CE dataset, is not of that SubClass; such a dataset keeps
+     * each input domain's {@code --SEQ} (§3.2.2, p. 14, the first of its two traceability options).
+     * The column signal: a {@code --SEQ} of a domain other than {@code AE} and {@code FA} (FA is an
+     * allowed input, its {@code FASEQ} required for traceability, p. 12), or a {@code --TERM} of a
+     * domain other than {@code AE} — unless the columns carry {@code AESEQ}: a copied non-AE
      * {@code --TERM} beside {@code AESEQ} is no veto (owner ruling SR3 (a),
      * {@code PLAN-occds-source-domain-reader-agreement}, 2026-10-31: one {@code --SEQ} names the
      * domain, BD2 (a); with {@code SRCDOM} and every other domain's {@code --SEQ} vetoing first,
@@ -440,18 +438,17 @@ public final class AdamSubclassDetector
      * <p>
      * ⚠ G-302 ({@code PLAN-corej-landing-engine-gaps}, owner ruling LG2 (a), 2026-10-27): the third
      * signal is an {@link #SRCDOM} column. ADaMIG-OCCDS 1.1 §3.2.2 (p. 14) offers {@code SRCDOM} /
-     * {@code SRCSEQ} as the other way a multi-domain dataset keeps its traceability (<i>"… or the
-     * variables SRCDOM and SRCSEQ can be used"</i>), and Table 3.2.2.2 marks both "Not used" for
-     * SubClass ADVERSE EVENT (<i>"For SubClass ADVERSE EVENT, AESEQ is used rather than SRCDOM and
-     * SRCSEQ"</i>, <i>"Used when rows in the OCCDS dataset are from multiple SDTM domains or from
-     * one or more ADaM datasets"</i>). Owner ruling BD2 (a) ({@code PLAN-bugfix-engine-define},
-     * 2026-10-15) already reads an {@code SRCDOM} column as multi-domain evidence in
-     * {@code AdamSourceDomain.domainsOf}; with this clause the two column readers agree on every
-     * table carrying {@code SRCDOM}. {@code SRCSEQ} alone is NO veto — a stack carrying it without
-     * {@code SRCDOM} has no domain to name (the G-301 test arm pins it), and
-     * {@code AdamSourceDomain} reads {@code SRCDOM} only. The price, ruled: an AE-scoped rule is
-     * inert on an UNDECLARED dataset carrying {@code SRCDOM} — its firing case needs the
-     * {@code def:SubClass} declaration, as the IG's subclass is a declared property.
+     * {@code SRCSEQ} as the other way a multi-domain dataset keeps its traceability, and Table
+     * 3.2.2.2 marks both "Not used" for SubClass ADVERSE EVENT (which traces through {@code AESEQ}
+     * instead) and reserves them for rows drawn from several SDTM domains or from ADaM datasets.
+     * Owner ruling BD2 (a) ({@code PLAN-bugfix-engine-define}, 2026-10-15) already reads an
+     * {@code SRCDOM} column as multi-domain evidence in {@code AdamSourceDomain.domainsOf}; with
+     * this clause the two column readers agree on every table carrying {@code SRCDOM}.
+     * {@code SRCSEQ} alone is NO veto — a stack carrying it without {@code SRCDOM} has no domain to
+     * name (the G-301 test arm pins it), and {@code AdamSourceDomain} reads {@code SRCDOM} only.
+     * The price, ruled: an AE-scoped rule is inert on an UNDECLARED dataset carrying {@code SRCDOM}
+     * — its firing case needs the {@code def:SubClass} declaration, as the IG's subclass is a
+     * declared property.
      * </p>
      */
     private static boolean stackedFromAnotherDomain(Set<String> upper)

@@ -246,7 +246,7 @@ class AdamSubclassDetectorTest
      * G-302 ({@code PLAN-corej-landing-engine-gaps}, owner ruling LG2 (a), 2026-10-27): an
      * UNDECLARED OCCDS dataset carrying an {@code SRCDOM} column is a multi-domain stack
      * (ADaMIG-OCCDS 1.1 Table 3.2.2.2: {@code SRCDOM} / {@code SRCSEQ} are "Not used" in SubClass
-     * ADVERSE EVENT — "AESEQ is used rather than SRCDOM and SRCSEQ"; owner ruling BD2 (a): an
+     * ADVERSE EVENT, which traces through {@code AESEQ} instead; owner ruling BD2 (a): an
      * {@code SRCDOM} column is multi-domain evidence), so it is not SubClass ADVERSE EVENT.
      * {@code SRCSEQ} alone is no veto (G-301's arm above), and a declared {@code def:SubClass}
      * still wins. Red-first: at {@code c9cabda0} the three {@code SRCDOM} shapes detected ADVERSE
