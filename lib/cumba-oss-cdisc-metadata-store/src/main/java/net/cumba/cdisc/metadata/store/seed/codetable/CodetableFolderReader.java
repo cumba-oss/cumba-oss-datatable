@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
@@ -42,10 +43,14 @@ import org.apache.poi.ss.usermodel.WorkbookFactory;
  *
  * <ul>
  * <li><b>File:</b> {@code <ID>_Codetable_Mapping_<yyyy-MM-dd>.xlsx} or {@code .xls}; the id is
- * upper-cased ({@code Oncology} → {@code ONCOLOGY}) and the date is the edition. Any other file is
- * reported and never opened; a file of an id outside {@link CodetableIds#KNOWN} is reported and not
- * read; two files of one (id, edition) are a seed error (the reader cannot tell which to
- * keep).</li>
+ * upper-cased ({@code Oncology} → {@code ONCOLOGY}) and the date is the edition. Any other workbook
+ * ({@code .xlsx} / {@code .xls}, in any case) is reported and never opened; a file of an id outside
+ * {@link CodetableIds#KNOWN} is reported and not read; two files of one (id, edition) are a seed
+ * error (the reader cannot tell which to keep).</li>
+ * <li><b>Not a workbook:</b> a file of any other type (a note, a document, an archive, download
+ * residue) is not considered at all — it changes neither the projection, nor the sources the store
+ * records, nor the report (owner CD-1 (a), 2026-11-05: a document beside the files changes
+ * nothing).</li>
  * <li><b>Sheet:</b> see {@link CodetableSheetParser}.</li>
  * <li><b>Cells</b> are read as their canonical text: strings stripped; a number by its display
  * format — {@code General} as the shortest decimal ({@code 3.2}, {@code 1}), a fixed {@code 0.0…}
@@ -63,7 +68,9 @@ public final class CodetableFolderReader
     /**
      * The reader revision: bumped on ANY change of what this reader projects (a new id in
      * {@link CodetableIds#KNOWN}, a roster change, a parsing change). A store whose part an older
-     * revision wrote reads {@link net.cumba.cdisc.metadata.store.CodetableState#OUTDATED}.
+     * revision wrote reads {@link net.cumba.cdisc.metadata.store.CodetableState#OUTDATED}. What the
+     * reader only reports and never stores (the ignored and unknown-id file lists) is not part of
+     * the projection: changing it is no revision (CD-1).
      */
     public static final int REVISION = 1;
 
@@ -74,6 +81,9 @@ public final class CodetableFolderReader
 
     private static final Pattern FILE_NAME = Pattern.compile(
             "(?<id>[A-Za-z][A-Za-z-]*)_Codetable_Mapping_(?<date>\\d{4}-\\d{2}-\\d{2})\\.(?:xlsx|xls)");
+
+    /** The file types the reader can read: only these are considered at all (CD-1 (a)). */
+    private static final Pattern WORKBOOK = Pattern.compile("(?i).*\\.(?:xlsx|xls)");
 
     private static final Pattern FIXED_FORMAT = Pattern.compile("0(?:\\.(0+))?");
 
@@ -100,7 +110,8 @@ public final class CodetableFolderReader
      * @param codetables
      *            the projected codetables (zero editions when nothing was readable)
      * @param ignoredFiles
-     *            folder entries that are not codetable mapping files
+     *            workbooks in the folder that are not codetable mapping files (a file of any other
+     *            type is not considered, so never listed)
      * @param unknownIdFiles
      *            codetable mapping files of an id this build does not read
      * @param ignoredSheets
@@ -255,9 +266,9 @@ public final class CodetableFolderReader
         List<Path> files;
         try (Stream<Path> listing = Files.list(aFolder))
         {
-            files = listing.filter(Files::isRegularFile).sorted(
-                    (a, b) -> a.getFileName().toString().compareTo(b.getFileName().toString()))
-                    .toList();
+            files = listing.filter(Files::isRegularFile)
+                    .filter(f -> WORKBOOK.matcher(f.getFileName().toString()).matches())
+                    .sorted(Comparator.comparing(f -> f.getFileName().toString())).toList();
         }
         List<String> ignoredFiles = new ArrayList<>();
         List<String> unknownIdFiles = new ArrayList<>();
