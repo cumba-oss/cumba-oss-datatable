@@ -30,5 +30,13 @@ public enum ReportPart
      * {@code Feature.FINDING_REVIEW}, while the review is active for the library; a peer that does
      * not know the part refuses it, so a client asks for it only under that feature.
      */
-    REVIEW_SUMMARY;
+    REVIEW_SUMMARY,
+
+    /**
+     * The finding review's <i>Review detail</i> rows (PLAN-feature-finding-review-status RV-4,
+     * round 1 M4): one row per comment version and per status event, over the summary's findings (a
+     * RESOLVED finding or a status with {@code export: false} has none). Served under the same
+     * condition as {@link #REVIEW_SUMMARY}.
+     */
+    REVIEW_DETAIL;
 }
