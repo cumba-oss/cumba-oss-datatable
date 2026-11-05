@@ -8,15 +8,23 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.stream.Stream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 import net.cumba.cdisc.metadata.store.MetadataStore;
 import net.cumba.cdisc.metadata.store.Presence;
+import net.cumba.web.api.ApiException;
 import net.cumba.web.api.cache.ApiCache;
 import net.cumba.web.api.cache.GzipFileApiCache;
 import org.junit.jupiter.api.BeforeEach;
@@ -24,9 +32,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * {@link WebApiStoreSeeder} over a recorded {@code GzipFileApiCache} — the offline exercise mode
- * the real caches use too (no API key exists here; the base URL cannot leave the host, so a cache
- * miss fails immediately instead of reaching a network).
+ * {@link WebApiStoreSeeder} over recorded responses ({@link RecordedResponsesTransport}: no API key
+ * exists here, no request leaves the process, an unrecorded request is answered 404).
  */
 class WebApiStoreSeederTest
 {
@@ -154,6 +161,97 @@ class WebApiStoreSeederTest
         assertThrows(IOException.class, () -> seeder.seed(StoreSeedOptions.of(target)),
                 "a dead or keyless API must not produce a hollow store");
         assertFalse(Files.exists(target));
+    }
+
+
+    /**
+     * SD-7: the key is only ever sent over https — an http base URL is refused before the first
+     * request, naming the URL.
+     */
+    @Test
+    void anHttpBaseUrlIsRefusedBeforeAnyRequest()
+    {
+        RecordedResponsesTransport transport = new RecordedResponsesTransport(cacheDir);
+        WebApiStoreSeeder seeder = new WebApiStoreSeeder(
+                transport.access("fake-key-not-real", "http://127.0.0.1:1/api/"));
+
+        IOException ex = assertThrows(IOException.class,
+                () -> seeder.seed(StoreSeedOptions.of(target)));
+        assertTrue(ex.getMessage().contains("http://127.0.0.1:1/api")
+                && ex.getMessage().contains("https"), ex.getMessage());
+        assertFalse(ex.getMessage().contains("fake-key-not-real"), ex.getMessage());
+        assertEquals(List.of(), transport.seen(), "refused before the first request");
+        assertFalse(Files.exists(target));
+    }
+
+
+    /**
+     * SD-2 at the store: the key DOES arrive in the {@code api-key} header of every request (the
+     * positive control — without it the absence checks below prove nothing), and it is in neither
+     * the store file, any of its entries, nor the report.
+     */
+    @Test
+    void theKeyTravelsInTheHeaderAndNowhereElse() throws IOException
+    {
+        String sentinel = "SENTINEL-KEY-" + UUID.randomUUID();
+        RecordedResponsesTransport transport = new RecordedResponsesTransport(cacheDir);
+        StoreSeedReport report = new WebApiStoreSeeder(
+                transport.access(sentinel, SeedFixtures.BASE_URL))
+                        .seed(StoreSeedOptions.of(target));
+
+        List<RecordedResponsesTransport.Seen> seen = transport.seen();
+        assertFalse(seen.isEmpty());
+        assertTrue(seen.stream().allMatch(r -> sentinel.equals(r.apiKey())),
+                "every request carries the key: " + seen.size());
+        assertTrue(seen.stream().anyMatch(r -> r.path().equals("/api/mdr/products")),
+                "the enumerations reach the transport (no cache answered them)");
+        byte[] needle = sentinel.getBytes(StandardCharsets.UTF_8);
+        assertFalse(contains(Files.readAllBytes(target), needle), "the store file");
+        try (ZipFile zip = new ZipFile(target.toFile()))
+        {
+            for (ZipEntry e : Collections.list(zip.entries()))
+            {
+                try (InputStream in = zip.getInputStream(e))
+                {
+                    assertFalse(contains(in.readAllBytes(), needle), e.getName());
+                }
+            }
+        }
+        assertFalse((report.summary() + report.warnings() + report.details()).contains(sentinel));
+    }
+
+
+    /** A refused key (401) fails the seed, the status kept in the cause chain, nothing written. */
+    @Test
+    void aRefusedKeyFailsTheSeedAndKeepsTheStatus()
+    {
+        String sentinel = "SENTINEL-KEY-" + UUID.randomUUID();
+        RecordedResponsesTransport transport = new RecordedResponsesTransport(cacheDir)
+                .answerEverything(401);
+        WebApiStoreSeeder seeder = new WebApiStoreSeeder(
+                transport.access(sentinel, SeedFixtures.BASE_URL));
+
+        IOException ex = assertThrows(IOException.class,
+                () -> seeder.seed(StoreSeedOptions.of(target)));
+        Throwable t = ex;
+        while (t != null && !(t instanceof ApiException))
+        {
+            t = t.getCause();
+        }
+        assertTrue(t instanceof ApiException api && api.statusCode() == 401, ex.toString());
+        StringWriter trace = new StringWriter();
+        ex.printStackTrace(new PrintWriter(trace));
+        assertFalse(trace.toString().contains(sentinel), "the printed stack trace");
+        assertFalse(Files.exists(target));
+        assertEquals(sentinel, transport.seen().get(0).apiKey(), "the request was sent with it");
+    }
+
+
+    /** Byte search through ISO-8859-1, which maps every byte to one char. */
+    private static boolean contains(byte[] aHaystack, byte[] aNeedle)
+    {
+        return new String(aHaystack, StandardCharsets.ISO_8859_1)
+                .contains(new String(aNeedle, StandardCharsets.ISO_8859_1));
     }
 
 

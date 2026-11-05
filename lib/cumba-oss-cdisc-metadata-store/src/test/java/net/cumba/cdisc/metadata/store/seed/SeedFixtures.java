@@ -18,8 +18,8 @@ import net.razorvine.pickle.Pickler;
 
 /**
  * Synthetic SOURCE documents for the seeder tests: a miniature pickle cache directory and the
- * equivalent recorded web-api cache, describing the same metadata the way the two real sources do
- * (pickle: boolean {@code extensible}, Python-only keys; API: string {@code extensible}, full
+ * equivalent recorded web-api responses, describing the same metadata the way the two real sources
+ * do (pickle: boolean {@code extensible}, Python-only keys; API: string {@code extensible}, full
  * envelope).
  *
  * <p>
@@ -42,8 +42,15 @@ import net.razorvine.pickle.Pickler;
 public final class SeedFixtures
 {
 
-    /** Offline base URL: cache hits work, cache misses fail fast (nothing can leave the host). */
-    public static final String BASE_URL = "http://127.0.0.1:1/api/";
+    /**
+     * The fixtures' base URL: {@code https} (a seed refuses another scheme), on a port nothing
+     * listens on. Requests never leave the process: {@link #offlineAccess} answers them from the
+     * recorded responses through {@link RecordedResponsesTransport}.
+     */
+    public static final String BASE_URL = "https://127.0.0.1:1/api/";
+
+    /** The key the offline access sends; nothing checks it. */
+    public static final String OFFLINE_KEY = "offline-fixture-key";
 
     public static final String IG_KEY = "standards/sdtmig/3-4";
 
@@ -109,10 +116,18 @@ public final class SeedFixtures
     }
 
 
-    /** Keyless offline access over a recorded cache directory. */
+    /**
+     * Offline access over a recorded response directory (the layout {@link #writeWebCache} writes):
+     * a client with no response cache whose transport answers from the directory, read-only, 404
+     * for an unrecorded request (PLAN-feature-seed-from-cdisc-api SD-8).
+     *
+     * @param aCacheDir
+     *            the recorded response directory.
+     * @return the access.
+     */
     public static CdiscLibraryAccess offlineAccess(Path aCacheDir)
     {
-        return CdiscLibraryAccess.open(null, BASE_URL, aCacheDir);
+        return new RecordedResponsesTransport(aCacheDir).access(OFFLINE_KEY, BASE_URL);
     }
 
 

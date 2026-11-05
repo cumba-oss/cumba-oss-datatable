@@ -2,6 +2,8 @@ package net.cumba.cdisc.metadata.store.seed;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.io.IOException;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -33,10 +35,11 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>
  * Endpoints are requested exactly as the engine requests them ({@code ?expand=true} on products,
- * models and CT packages; bare on the two enumerations and on {@code /mdr/integrated/…}), so a
- * pre-populated {@code GzipFileApiCache} — including one written by {@code PickleCacheSeeder} —
- * answers every request without a network round trip. That is also how the conformance tests
- * exercise this seeder without an API key.
+ * models and CT packages; bare on the two enumerations and on {@code /mdr/integrated/…}). ⛔ A seed
+ * reads <b>no response cache</b> (PLAN-feature-seed-from-cdisc-api SC-Q4 / SC-Q7): every request
+ * goes to the Library, so the enumerations and every product are fetched fresh on every seed. The
+ * tests exercise this seeder without an API key through a recorded-response transport (the
+ * test-jar's {@code RecordedResponsesTransport}), never through a cache.
  * </p>
  *
  * <p>
@@ -45,6 +48,11 @@ import org.jspecify.annotations.Nullable;
  * requests plus one request per genuinely new package, not the ~860 of a full walk; products are
  * always re-fetched, which is what picks up an upstream revision. {@code refresh} re-fetches
  * everything.
+ * </p>
+ *
+ * <p>
+ * ⛔ The key is sent only over {@code https}: {@link #seed} refuses another base URL before its
+ * first request, with a message naming the URL, never the key.
  * </p>
  */
 public final class WebApiStoreSeeder
@@ -82,9 +90,9 @@ public final class WebApiStoreSeeder
      * Creates a seeder over the given library access.
      *
      * @param aAccess
-     *            the access to seed through — from {@link CdiscLibraryAccess#openIfConfigured()}
-     *            for a live seed, or {@code CdiscLibraryAccess.open(…)} (the fixtures' seam)
-     *            pointed at a recorded cache for an offline one
+     *            the access to seed through — from {@link CdiscLibraryAccess#openIfConfigured()} or
+     *            {@link CdiscLibraryAccess#open(String, String)}; tests wrap a client over a
+     *            recorded-response transport
      * @throws IllegalArgumentException
      *             when the access is not the default implementation (a mock of the interface cannot
      *             serve raw JSON)
@@ -120,7 +128,7 @@ public final class WebApiStoreSeeder
 
 
     /**
-     * Seeds the target store from the CDISC Library API (or its recorded cache).
+     * Seeds the target store from the CDISC Library API.
      *
      * @param aOptions
      *            the run configuration
@@ -130,10 +138,12 @@ public final class WebApiStoreSeeder
      *             be fetched — without them the walk has nothing trustworthy to offer, and a seed
      *             against a dead or keyless API must fail loudly rather than write a hollow store.
      *             Individual product or package failures are warnings instead. An existing target
-     *             is left untouched on failure.
+     *             is left untouched on failure. Also thrown, before any request, when the base URL
+     *             is not {@code https} (the key would travel in clear).
      */
     public StoreSeedReport seed(StoreSeedOptions aOptions) throws IOException
     {
+        requireHttps(client.baseUrl());
         SeedRun run = new SeedRun(aOptions, errataSource);
         try
         {
@@ -162,6 +172,34 @@ public final class WebApiStoreSeeder
         finally
         {
             run.close();
+        }
+    }
+
+
+    /**
+     * Refuses a base URL that is not {@code https}: the client sends the key in a header of every
+     * request (PLAN-feature-seed-from-cdisc-api SD-7). The message names the URL, never the key.
+     *
+     * @param aBaseUrl
+     *            the client's base URL
+     * @throws IOException
+     *             when it is not an absolute {@code https} URL
+     */
+    static void requireHttps(String aBaseUrl) throws IOException
+    {
+        String scheme;
+        try
+        {
+            scheme = new URI(aBaseUrl).getScheme();
+        }
+        catch (URISyntaxException e)
+        {
+            throw new IOException("The CDISC Library base URL " + aBaseUrl + " is not a URL.", e);
+        }
+        if (scheme == null || !"https".equalsIgnoreCase(scheme))
+        {
+            throw new IOException("The CDISC Library base URL " + aBaseUrl + " is not https: the"
+                    + " API key is only ever sent over https. Use an https URL.");
         }
     }
 
@@ -290,7 +328,7 @@ public final class WebApiStoreSeeder
 
     /**
      * The query an endpoint is fetched with. {@code /mdr/integrated/…} is fetched BARE — the
-     * client's integrated methods carry no expand flag, and the recorded caches hold those
+     * client's integrated methods carry no expand flag, and the recorded responses hold those
      * documents (fully populated) under the bare key. ⚠ Whether the LIVE API expands a bare
      * integrated request the same way is unverified here; the empty-projection warning in
      * {@link #fetchProduct} is what would surface it.
