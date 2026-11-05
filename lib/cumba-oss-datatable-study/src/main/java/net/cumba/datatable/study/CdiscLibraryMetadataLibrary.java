@@ -18,6 +18,7 @@ import net.cumba.cdisc.metadata.store.StoredDataStructure;
 import net.cumba.cdisc.metadata.store.StoredDataset;
 import net.cumba.cdisc.metadata.store.StoredField;
 import net.cumba.cdisc.metadata.store.StoredProduct;
+import net.cumba.cdisc.metadata.store.StoredScenario;
 import net.cumba.cdisc.metadata.store.StoredTerm;
 import net.cumba.cdisc.metadata.store.StoredVariable;
 import net.cumba.cdisc.metadata.store.StoredVariableSet;
@@ -70,9 +71,25 @@ public final class CdiscLibraryMetadataLibrary implements IMetadataLibrary
 
     private final Map<String, Object> meta;
 
+    /**
+     * {@code PLAN-corej-engine-cdash-scenarios} DS-D14 — a CDASH IG's scenario field tables, keyed
+     * {@link #scenarioKey}; empty for every non-CDASH library. Never among
+     * {@link #getDataTables()}: a scenario is no dataset of the IG.
+     */
+    private final Map<String, IDataTableMetadata> cdashScenarioTables;
+
     private CdiscLibraryMetadataLibrary(String aName, String aVersion,
             List<IDataTableMetadata> aTables, List<ICodeList> aCodelists, Map<String, Object> aMeta)
     {
+        this(aName, aVersion, aTables, aCodelists, aMeta, Map.of());
+    }
+
+
+    private CdiscLibraryMetadataLibrary(String aName, String aVersion,
+            List<IDataTableMetadata> aTables, List<ICodeList> aCodelists, Map<String, Object> aMeta,
+            Map<String, IDataTableMetadata> aCdashScenarioTables)
+    {
+        cdashScenarioTables = Map.copyOf(aCdashScenarioTables);
         name = aName;
         version = aVersion;
         tables = List.copyOf(aTables);
@@ -328,9 +345,23 @@ public final class CdiscLibraryMetadataLibrary implements IMetadataLibrary
         Map<String, String> conceptIdToSubmissionValue = buildConceptIdIndex(codelists);
 
         List<IDataTableMetadata> tables = new ArrayList<>(aDomains.size());
+        Map<String, IDataTableMetadata> scenarioTables = new LinkedHashMap<>();
         for (CdashDomain domain : aDomains)
         {
             tables.add(buildCdashTable(domain, conceptIdToSubmissionValue));
+            // DS-D14: each scenario's field table, built as the domain's is (cores, CE-D13
+            // codelists), the placed scenario's reads answer from (template fields left out: they
+            // name no variable)
+            for (StoredScenario sc : domain.scenarios())
+            {
+                String scenarioName = sc.scenario();
+                if (scenarioName != null && isNamed(scenarioName))
+                {
+                    scenarioTables.put(scenarioKey(domain.code(), scenarioName),
+                            buildCdashFieldTable(domain.code(), domain.label(), domain.className(),
+                                    sc.fields(), conceptIdToSubmissionValue));
+                }
+            }
         }
 
         Map<String, Object> libMeta = new LinkedHashMap<>();
@@ -346,29 +377,66 @@ public final class CdiscLibraryMetadataLibrary implements IMetadataLibrary
             libMeta.put(MetadataKeys.PUBLISHED_CT_PACKAGES, List.copyOf(aPublishedCtPackages));
         }
         return new CdiscLibraryMetadataLibrary(aStandardName, aStandardVersion, tables, codelists,
-                libMeta);
+                libMeta, scenarioTables);
+    }
+
+
+    /**
+     * {@code PLAN-corej-engine-cdash-scenarios} DS-D14 — the field table of a CDASH IG scenario
+     * (its fields in source order with their cores and codelists, as {@link #getDataTable} serves a
+     * domain's), the read a dataset placed in that scenario answers from.
+     *
+     * @param aDomain
+     *            the domain code, any case
+     * @param aScenario
+     *            the exact scenario name
+     * @return the table, or empty when this is no CDASH library or the IG has no such scenario
+     */
+    public Optional<IDataTableMetadata> getCdashScenarioTable(String aDomain, String aScenario)
+    {
+        return Optional.ofNullable(cdashScenarioTables
+                .get(scenarioKey(aDomain.strip().toUpperCase(java.util.Locale.ROOT), aScenario)));
+    }
+
+
+    private static String scenarioKey(String aDomain, String aScenario)
+    {
+        return aDomain + '\u0000' + aScenario;
     }
 
 
     private static IDataTableMetadata buildCdashTable(CdashDomain aDomain,
             Map<String, String> aConceptIdToSubmissionValue)
     {
-        List<IColumnMetadata> columns = new ArrayList<>(aDomain.fields().size());
+        return buildCdashFieldTable(aDomain.code(), aDomain.label(), aDomain.className(),
+                aDomain.fields(), aConceptIdToSubmissionValue);
+    }
+
+
+    private static IDataTableMetadata buildCdashFieldTable(String aCode, @Nullable String aLabel,
+            @Nullable String aClassName, List<StoredField> aFields,
+            Map<String, String> aConceptIdToSubmissionValue)
+    {
+        List<IColumnMetadata> columns = new ArrayList<>(aFields.size());
         int idx = 0;
-        for (StoredField f : aDomain.fields())
+        for (StoredField f : aFields)
         {
+            if (f.name() == null || f.name().isBlank() || f.name().indexOf('[') >= 0)
+            {
+                continue;
+            }
             columns.add(new CdiscColumnMetadata(Objects.requireNonNull(f.name(), "named"),
                     f.label(), idx++, mapSimpleDatatype(f.simpleDatatype()), f.core(), null,
                     cdashCodelistRef(f, aConceptIdToSubmissionValue)));
         }
         Map<String, Object> tableMeta = new LinkedHashMap<>();
         tableMeta.put(MetadataKeys.IS_CUSTOM_DOMAIN, false);
-        if (aDomain.className() != null)
+        if (aClassName != null)
         {
-            tableMeta.put(MetadataKeys.CLASS_NAME, aDomain.className());
+            tableMeta.put(MetadataKeys.CLASS_NAME, aClassName);
         }
-        return new CdiscTableMetadata(aDomain.code(), aDomain.label(), aDomain.className(),
-                /* structure */ null, columns, tableMeta);
+        return new CdiscTableMetadata(aCode, aLabel, aClassName, /* structure */ null, columns,
+                tableMeta);
     }
 
 

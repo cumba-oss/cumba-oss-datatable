@@ -99,6 +99,37 @@ class CdiscLibraryMetadataLibraryCdashTest
     }
 
 
+    /**
+     * {@code PLAN-corej-engine-cdash-scenarios} DS-D14 — each scenario's field table, the read a
+     * dataset placed in it answers from: its fields in source order with their cores, a template
+     * field ({@code [DMTESTCD]_DMORRES}) left out as no variable; never one of the IG's tables; an
+     * unknown scenario (names compare exactly) and a non-CDASH library answer none.
+     */
+    @Test
+    void eachScenarioHasItsOwnFieldTable_neverAmongTheTables() throws IOException
+    {
+        CdiscLibraryMetadataLibrary lib = library("2-3", List.of(), List.of());
+        IDataTableMetadata single = lib
+                .getCdashScenarioTable("dm", "Birth date collection using a single date field")
+                .orElseThrow();
+        assertEquals(List.of("STUDYID", "BRTHDAT"),
+                single.getColumns().stream().map(IColumnMetadata::getName).toList());
+        assertEquals(List.of("HR", "R/C"),
+                single.getColumns().stream().map(IColumnMetadata::getCore).toList());
+        assertEquals(List.of("STUDYID", "BRTHYY", "BRTHMO", "BRTHDD"),
+                lib.getCdashScenarioTable("DM", "Birth date collection using three date fields")
+                        .orElseThrow().getColumns().stream().map(IColumnMetadata::getName)
+                        .toList());
+        assertTrue(
+                lib.getCdashScenarioTable("DM",
+                        "birth date collection using a single date" + " field").isEmpty(),
+                "exact, case-sensitive names");
+        assertEquals(List.of("AE", "DM"),
+                lib.getDataTables().stream().map(IDataTableMetadata::getName).toList(),
+                "a scenario is no table of the IG");
+    }
+
+
     @Test
     void cdashctPrecedesSdtmct_andBothRootsAreStated() throws IOException
     {
