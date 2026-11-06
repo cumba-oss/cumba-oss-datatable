@@ -176,8 +176,18 @@ public final class LibraryVariableAttributes
      * adding it here silently reintroduces the gap for {@code SUPP--}/{@code SQ--}/{@code AP--} —
      * the exact defect this list exists to close.
      * </p>
+     *
+     * <p>
+     * G-514 ({@code PLAN-corej-engine-cdash-codelist-synonyms} CS-D16): the bound codelist's term
+     * synonyms and NCI preferred terms ({@code codelist_term_synonyms},
+     * {@code codelist_term_pref_terms}) belong to the family. Both consumers iterate this list —
+     * the SUPP / SQ / AP back-fill ({@code MetadataLibraryProvider.withCanonicalCodelist}) and the
+     * stem-template hit ({@link LibraryTemplates#resolve}) — so a key missing here reads {@code []}
+     * on those legs while the terms and the flag are carried.
+     * </p>
      */
     public static final List<String> CODELIST_ATTRIBUTES = List.of("codelist", "ccode",
-            "codelist_coded_values", "codelist_coded_codes", "codelist_extensible");
+            "codelist_coded_values", "codelist_coded_codes", "codelist_extensible",
+            "codelist_term_synonyms", "codelist_term_pref_terms");
 
 }

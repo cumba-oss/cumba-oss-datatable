@@ -254,7 +254,9 @@ class LibraryTemplatesTest
     {
         Map<String, String> dtfAttrs = Map.of("label", "{Start Date Imputation Flag}", "codelist",
                 "DATEFL", "ccode", "C81223", "codelist_coded_values", "[\"D\",\"M\",\"Y\"]",
-                "codelist_extensible", "false", "simpleDatatype", "Char", "core", "Perm");
+                "codelist_extensible", "false", "codelist_term_synonyms", "[\"Day\"]",
+                "codelist_term_pref_terms", "[\"Day\",\"Month\",\"Year\"]", "simpleDatatype",
+                "Char", "core", "Perm");
         Candidates c = new Candidates(BDS, ADSL,
                 List.of(e("*DT", "{Date}"), new Entry("*SDTF", dtfAttrs), new Entry("*DTF",
                         Map.of("label", "{Date Imputation Flag}", "codelist", "DATEFL"))));
@@ -264,6 +266,10 @@ class LibraryTemplatesTest
         assertEquals("C81223", r.get("ccode"));
         assertEquals("[\"D\",\"M\",\"Y\"]", r.get("codelist_coded_values"));
         assertEquals("false", r.get("codelist_extensible"));
+        // G-514 (PLAN-corej-engine-cdash-codelist-synonyms CS-D16): the term synonyms and the
+        // preferred terms ride the stem hit with the rest of the codelist family
+        assertEquals("[\"Day\"]", r.get("codelist_term_synonyms"));
+        assertEquals("[\"Day\",\"Month\",\"Year\"]", r.get("codelist_term_pref_terms"));
         assertFalse(r.containsKey("simpleDatatype"), "a stem serves no type");
         assertFalse(r.containsKey("core"), "a stem serves no core");
         assertFalse(LibraryTemplates.resolve("RANDDT", c).containsKey("codelist"),
