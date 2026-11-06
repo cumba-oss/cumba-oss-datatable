@@ -90,7 +90,9 @@ public final class HttpArchivePickleSource implements PickleSource
      * Creates a source with the {@linkplain ExtractionLimits#defaults() default extraction limits}.
      *
      * @param aRepoUri
-     *            the repository URI, e.g. {@code https://github.com/cdisc-org/cdisc-rules-engine}.
+     *            the repository URI, e.g. {@code https://github.com/cdisc-org/cdisc-rules-engine};
+     *            normalised by {@link GitRefs#normaliseRepository} (a clone URL's {@code .git} is
+     *            dropped).
      * @param aRef
      *            the branch, tag or commit to fetch; {@code null} discovers the default branch.
      * @param aRepoPath
@@ -113,7 +115,9 @@ public final class HttpArchivePickleSource implements PickleSource
      * Creates a source with explicit extraction limits.
      *
      * @param aRepoUri
-     *            the repository URI, e.g. {@code https://github.com/cdisc-org/cdisc-rules-engine}.
+     *            the repository URI, e.g. {@code https://github.com/cdisc-org/cdisc-rules-engine};
+     *            normalised by {@link GitRefs#normaliseRepository} (a clone URL's {@code .git} is
+     *            dropped).
      * @param aRef
      *            the branch, tag or commit to fetch; {@code null} discovers the default branch.
      * @param aRepoPath
@@ -130,7 +134,7 @@ public final class HttpArchivePickleSource implements PickleSource
     public HttpArchivePickleSource(String aRepoUri, @Nullable String aRef, String aRepoPath,
             @Nullable String aArchiveUrlTemplate, @Nullable Path aWorkDir, ExtractionLimits aLimits)
     {
-        repoUri = stripTrailingSlash(requireUsable(aRepoUri, "repoUri"));
+        repoUri = GitRefs.normaliseRepository(requireUsable(aRepoUri, "repoUri"));
         ref = aRef;
         repoPath = normaliseRepoPath(aRepoPath);
         archiveUrlTemplate = aArchiveUrlTemplate == null ? DEFAULT_ARCHIVE_URL_TEMPLATE
@@ -612,7 +616,7 @@ public final class HttpArchivePickleSource implements PickleSource
      */
     private static String requireSafeRef(String aRef)
     {
-        if (!aRef.matches("[A-Za-z0-9._/-]+") || aRef.contains(".."))
+        if (!GitRefs.isSafeRef(aRef))
         {
             throw new IllegalStateException(
                     "refusing an unsafe branch name advertised by the server: " + aRef);

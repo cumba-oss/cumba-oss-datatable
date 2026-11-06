@@ -1,12 +1,15 @@
 package net.cumba.cdisc.metadata.store.pickle;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.InterruptedIOException;
 import java.net.URI;
 import java.net.http.HttpClient;
+import java.net.http.HttpHeaders;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -15,8 +18,15 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Flow;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Lists the tags a git repository advertises over <em>smart HTTP</em>.
@@ -36,6 +46,10 @@ import java.util.regex.Pattern;
  * larger than the 64 KiB {@link GitRefDiscovery} needs for {@code HEAD} alone (the cdisc-org
  * repository advertised 68 365 bytes on 2026-11-06), and a larger body is refused rather than
  * truncated, because a truncated list would silently drop the newest tags. Branches are not listed.
+ * The whole listing — connect, headers and body — runs under one deadline, so a server that stalls
+ * in the middle of the body cannot hold the caller longer than the timeout. A 200 answer that is
+ * not a smart-HTTP advertisement (a web page, a dumb-HTTP ref list) is refused, not read as "no
+ * tags".
  * </p>
  */
 public final class GitRefs
@@ -47,6 +61,23 @@ public final class GitRefs
     private static final String TAG_PREFIX = "refs/tags/";
 
     private static final String PEELED_SUFFIX = "^{}";
+
+    /** The media type of a smart-HTTP ref advertisement for {@code git-upload-pack}. */
+    private static final String ADVERTISEMENT_TYPE = "application/x-git-upload-pack-advertisement";
+
+    /** The first pkt-line of a smart-HTTP advertisement. */
+    private static final String SERVICE_LINE = "# service=git-upload-pack";
+
+    private static final String GIT_SUFFIX = ".git";
+
+    /**
+     * A ref name that can be put into an archive URL as it is: letters, digits, {@code . _ / -},
+     * never {@code ..} (checked separately).
+     */
+    private static final Pattern SAFE_REF = Pattern.compile("[A-Za-z0-9._/-]+");
+
+    /** A digit run or a run of anything else, for the suffix comparison. */
+    private static final Pattern CHUNK = Pattern.compile("\\d+|\\D+");
 
     /**
      * {@code v1.2.3}, {@code 1.2}, {@code v0.17.1-rc1}: an optional {@code v}, dotted numbers, a
@@ -66,55 +97,163 @@ public final class GitRefs
      * The tags {@code aRepository} advertises, newest version first.
      *
      * @param aRepository
-     *            the repository URI, {@code https} only, e.g.
-     *            {@code https://github.com/cdisc-org/cdisc-rules-engine}.
+     *            the repository URI, {@code https} only, without query, fragment or user info, e.g.
+     *            {@code https://github.com/cdisc-org/cdisc-rules-engine}; a clone URL ending in
+     *            {@code .git} is read as the repository it names ({@link #normaliseRepository}).
      * @param aTimeout
-     *            the connect and request timeout.
-     * @return the tag names, sorted by {@link #NEWEST_FIRST}; empty when the repository has no
-     *         tags.
+     *            the deadline of the whole listing: connecting, the response headers and the body.
+     * @return the tag names, sorted by {@link #NEWEST_FIRST}; tags that cannot be put into an
+     *         archive URL as they are ({@link #isSafeRef}) are left out; empty when the repository
+     *         has no tags.
      * @throws IllegalArgumentException
-     *             when the repository is not an {@code https} URI.
+     *             when the repository is not an {@code https} URI or carries a query, a fragment or
+     *             user info.
      * @throws IOException
-     *             when the request fails, the server answers other than 200, or the advertisement
-     *             exceeds {@link #MAX_ADVERTISEMENT_BYTES}.
+     *             when the request fails or does not finish within {@code aTimeout}, the server
+     *             answers other than 200, the answer is not a smart-HTTP advertisement, or the
+     *             advertisement exceeds {@link #MAX_ADVERTISEMENT_BYTES}.
      */
     public static List<String> listTags(URI aRepository, Duration aTimeout) throws IOException
     {
         requireHttps(aRepository);
-        String base = aRepository.toString();
-        while (base.endsWith("/"))
-        {
-            base = base.substring(0, base.length() - 1);
-        }
-        URI advertisement = URI.create(base + "/info/refs?service=git-upload-pack");
+        return fetchTags(aRepository, aTimeout);
+    }
+
+
+    /**
+     * The listing without the {@code https} check — the seam a loopback test server needs.
+     */
+    static List<String> fetchTags(URI aRepository, Duration aTimeout) throws IOException
+    {
+        URI advertisement = URI.create(
+                normaliseRepository(aRepository.toString()) + "/info/refs?service=git-upload-pack");
         HttpRequest request = HttpRequest.newBuilder(advertisement).timeout(aTimeout).GET().build();
+        HttpResponse.BodyHandler<byte[]> handler = info -> new CappedBody(
+                info.statusCode() == 200 && isAdvertisement(info.headers())
+                        ? MAX_ADVERTISEMENT_BYTES
+                        : 0);
         try (HttpClient http = HttpClient.newBuilder().connectTimeout(aTimeout)
                 .followRedirects(HttpClient.Redirect.NORMAL).build())
         {
-            HttpResponse<InputStream> response = http.send(request,
-                    HttpResponse.BodyHandlers.ofInputStream());
-            try (InputStream body = response.body())
+            CompletableFuture<HttpResponse<byte[]>> pending = http.sendAsync(request, handler);
+            try
             {
+                HttpResponse<byte[]> response = pending.get(aTimeout.toNanos(),
+                        TimeUnit.NANOSECONDS);
                 if (response.statusCode() != 200)
                 {
                     throw new IOException("tag listing failed for " + advertisement + ": HTTP "
                             + response.statusCode());
                 }
-                return parseTags(readCapped(body, MAX_ADVERTISEMENT_BYTES));
+                if (!isAdvertisement(response.headers()))
+                {
+                    throw notSmartHttp(advertisement, "it answered "
+                            + response.headers().firstValue("Content-Type").orElse("no type"));
+                }
+                byte[] body = response.body();
+                List<String> lines = pktLines(body);
+                if (lines.isEmpty() || !SERVICE_LINE.equals(lines.get(0)))
+                {
+                    throw notSmartHttp(advertisement, "its first line is not " + SERVICE_LINE);
+                }
+                return parseTags(body);
             }
-        }
-        catch (InterruptedException e)
-        {
-            Thread.currentThread().interrupt();
-            InterruptedIOException ie = new InterruptedIOException(
-                    "tag listing interrupted for " + advertisement);
-            ie.initCause(e);
-            throw ie;
+            catch (TimeoutException e)
+            {
+                HttpTimeoutException te = new HttpTimeoutException(
+                        "tag listing for " + advertisement + " did not finish within " + aTimeout);
+                te.initCause(e);
+                throw te;
+            }
+            catch (ExecutionException e)
+            {
+                Throwable cause = e.getCause();
+                throw new IOException("tag listing failed for " + advertisement + ": "
+                        + (cause == null ? e : cause).getMessage(), e);
+            }
+            catch (InterruptedException e)
+            {
+                Thread.currentThread().interrupt();
+                InterruptedIOException ie = new InterruptedIOException(
+                        "tag listing interrupted for " + advertisement);
+                ie.initCause(e);
+                throw ie;
+            }
+            finally
+            {
+                // a stalled exchange is aborted here, so close() does not wait for it
+                pending.cancel(true);
+                http.shutdownNow();
+            }
         }
     }
 
 
-    /** Refuses any repository that is not an absolute {@code https} URI. */
+    private static IOException notSmartHttp(URI aAdvertisement, String aWhy)
+    {
+        return new IOException(
+                "not a git smart-HTTP repository: " + aAdvertisement + " (" + aWhy + ")");
+    }
+
+
+    private static boolean isAdvertisement(HttpHeaders aHeaders)
+    {
+        String type = aHeaders.firstValue("Content-Type").orElse("");
+        int semicolon = type.indexOf(';');
+        String media = (semicolon >= 0 ? type.substring(0, semicolon) : type).strip();
+        return ADVERTISEMENT_TYPE.equalsIgnoreCase(media);
+    }
+
+
+    /**
+     * The repository as every URL of it is built from: trailing slashes removed, then one trailing
+     * {@code .git} (a clone URL lists its tags, but its {@code archive/} path answers 404).
+     *
+     * @param aRepository
+     *            the repository URI text.
+     * @return the normalised text.
+     */
+    public static String normaliseRepository(String aRepository)
+    {
+        String text = stripTrailingSlashes(aRepository);
+        if (text.endsWith(GIT_SUFFIX))
+        {
+            text = stripTrailingSlashes(text.substring(0, text.length() - GIT_SUFFIX.length()));
+        }
+        return text;
+    }
+
+
+    private static String stripTrailingSlashes(String aText)
+    {
+        String text = aText;
+        while (text.endsWith("/"))
+        {
+            text = text.substring(0, text.length() - 1);
+        }
+        return text;
+    }
+
+
+    /**
+     * Whether a ref name can be put into an archive URL as it is: letters, digits, {@code . _ / -},
+     * and no {@code ..} (an advertisement is untrusted input: {@code ../../x} would climb out of
+     * the {@code archive/} path).
+     *
+     * @param aRef
+     *            the ref name.
+     * @return {@code true} when safe.
+     */
+    static boolean isSafeRef(String aRef)
+    {
+        return SAFE_REF.matcher(aRef).matches() && !aRef.contains("..");
+    }
+
+
+    /**
+     * Refuses any repository that is not an absolute {@code https} URI with a host, or that carries
+     * a query, a fragment or user info (each would end up inside every URL built from it).
+     */
     static void requireHttps(URI aRepository)
     {
         if (!"https".equalsIgnoreCase(aRepository.getScheme()) || aRepository.getHost() == null)
@@ -122,30 +261,104 @@ public final class GitRefs
             throw new IllegalArgumentException(
                     "only https repositories can be listed: " + aRepository);
         }
-    }
-
-
-    /**
-     * Reads at most {@code aCap} bytes and refuses a longer stream.
-     *
-     * @throws IOException
-     *             when the stream holds more than {@code aCap} bytes.
-     */
-    static byte[] readCapped(InputStream aIn, int aCap) throws IOException
-    {
-        byte[] bytes = aIn.readNBytes(aCap);
-        if (bytes.length == aCap && aIn.read() >= 0)
+        if (aRepository.getRawQuery() != null || aRepository.getRawFragment() != null
+                || aRepository.getRawUserInfo() != null)
         {
-            throw new IOException("the ref advertisement exceeds " + aCap
-                    + " bytes; refusing a truncated tag list");
+            throw new IllegalArgumentException(
+                    "a repository URI must not carry a query, a fragment or user info: "
+                            + aRepository);
         }
-        return bytes;
     }
 
+    /**
+     * Collects at most {@code cap} body bytes; a longer body fails the response (refused, never
+     * truncated) and cancels the stream. With a cap of 0 the body is not read at all: the stream is
+     * cancelled at once and the body is empty (an answer refused by its status or type).
+     */
+    static final class CappedBody implements HttpResponse.BodySubscriber<byte[]>
+    {
+
+        private final int cap;
+
+        private final CompletableFuture<byte[]> result = new CompletableFuture<>();
+
+        private final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+
+        private Flow.@Nullable Subscription subscription;
+
+        CappedBody(int aCap)
+        {
+            cap = aCap;
+        }
+
+
+        @Override
+        public CompletionStage<byte[]> getBody()
+        {
+            // a view the caller cannot complete
+            return result.minimalCompletionStage();
+        }
+
+
+        @Override
+        public void onSubscribe(Flow.Subscription aSubscription)
+        {
+            subscription = aSubscription;
+            if (cap == 0)
+            {
+                aSubscription.cancel();
+                result.complete(new byte[0]);
+                return;
+            }
+            aSubscription.request(Long.MAX_VALUE);
+        }
+
+
+        @Override
+        public void onNext(List<ByteBuffer> aItems)
+        {
+            if (result.isDone())
+            {
+                return;
+            }
+            for (ByteBuffer item : aItems)
+            {
+                int n = item.remaining();
+                if (n > cap - bytes.size())
+                {
+                    result.completeExceptionally(new IOException("the ref advertisement exceeds "
+                            + cap + " bytes; refusing a truncated tag list"));
+                    Flow.Subscription s = subscription;
+                    if (s != null)
+                    {
+                        s.cancel();
+                    }
+                    return;
+                }
+                byte[] chunk = new byte[n];
+                item.get(chunk);
+                bytes.write(chunk, 0, n);
+            }
+        }
+
+
+        @Override
+        public void onError(Throwable aError)
+        {
+            result.completeExceptionally(aError);
+        }
+
+
+        @Override
+        public void onComplete()
+        {
+            result.complete(bytes.toByteArray());
+        }
+    }
 
     /**
-     * The tag names in a raw {@code info/refs} body, peeled duplicates folded, sorted by
-     * {@link #NEWEST_FIRST}.
+     * The tag names in a raw {@code info/refs} body, peeled duplicates folded, names that fail
+     * {@link #isSafeRef} left out, sorted by {@link #NEWEST_FIRST}.
      */
     static List<String> parseTags(byte[] aAdvertisement)
     {
@@ -169,7 +382,7 @@ public final class GitRefs
             {
                 name = name.substring(0, name.length() - PEELED_SUFFIX.length());
             }
-            if (!name.isEmpty())
+            if (isSafeRef(name))
             {
                 tags.add(name);
             }
@@ -218,7 +431,8 @@ public final class GitRefs
 
     /**
      * Version tags newest first, compared number by number ({@code v0.17.1} after {@code v0.9.0});
-     * a release before its suffixed pre-releases ({@code v1.0.0} before {@code v1.0.0-rc1}); tags
+     * a release before its suffixed pre-releases ({@code v1.0.0} before {@code v1.0.0-rc1}); two
+     * suffixes compared run by run, digit runs as numbers ({@code -rc10} before {@code -rc9}); tags
      * that are not versions last, alphabetically.
      */
     static final Comparator<String> NEWEST_FIRST = (a, b) ->
@@ -246,9 +460,50 @@ public final class GitRefs
         {
             return sa.isEmpty() ? -1 : 1;
         }
-        int bySuffix = sb.compareTo(sa);
+        int bySuffix = compareSuffixes(sb, sa);
         return bySuffix != 0 ? bySuffix : a.compareTo(b);
     };
+
+    /**
+     * Compares two suffixes run by run: two digit runs numerically, otherwise as text; a digit run
+     * sorts before a text run; a suffix that is a prefix of the other sorts first.
+     */
+    private static int compareSuffixes(String aLeft, String aRight)
+    {
+        Matcher l = CHUNK.matcher(aLeft);
+        Matcher r = CHUNK.matcher(aRight);
+        while (true)
+        {
+            boolean hasL = l.find();
+            boolean hasR = r.find();
+            if (!hasL || !hasR)
+            {
+                return Boolean.compare(hasL, hasR);
+            }
+            String cl = l.group();
+            String cr = r.group();
+            boolean dl = Character.isDigit(cl.charAt(0));
+            boolean dr = Character.isDigit(cr.charAt(0));
+            int c;
+            if (dl && dr)
+            {
+                c = compareDigits(cl, cr);
+            }
+            else if (dl != dr)
+            {
+                c = dl ? -1 : 1;
+            }
+            else
+            {
+                c = cl.compareTo(cr);
+            }
+            if (c != 0)
+            {
+                return c;
+            }
+        }
+    }
+
 
     private static int compareNumbers(String aLeft, String aRight)
     {

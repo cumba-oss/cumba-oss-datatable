@@ -337,6 +337,30 @@ class HttpArchivePickleSourceTest
     }
 
 
+    /**
+     * A clone URL ({@code <repo>.git/}) names the same repository: its archive is fetched from
+     * {@code <repo>/archive/}, where a {@code .git} path would answer 404, and the provenance
+     * records the repository without the suffix.
+     */
+    @Test
+    void aCloneUrlFetchesTheArchiveOfTheRepositoryItNames(@TempDir Path work) throws IOException
+    {
+        Map<String, Object> ct = new LinkedHashMap<>();
+        ct.put("package", "sdtmct-2024-09-27");
+        ct.put("codelists", List.of());
+        archive = tarGz(
+                new Entry(TOP + "/resources/cache/sdtmct-2024-09-27.pkl", pickle(ct), false));
+
+        try (HttpArchivePickleSource s = new HttpArchivePickleSource(baseUri + ".git/", "main",
+                "resources/cache", null, work.resolve("out")))
+        {
+            Path dir = s.resolve();
+            assertTrue(Files.exists(dir.resolve("sdtmct-2024-09-27.pkl")));
+            assertEquals(baseUri + "@main", s.provenance().orElseThrow());
+        }
+    }
+
+
     /** A local directory cannot identify itself, and says so rather than guessing. */
     @Test
     void aLocalSourceReportsNoProvenance(@TempDir Path work) throws IOException
