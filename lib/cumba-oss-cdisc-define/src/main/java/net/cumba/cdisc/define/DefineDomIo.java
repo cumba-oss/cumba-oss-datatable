@@ -84,22 +84,35 @@ public final class DefineDomIo
         ByteArrayOutputStream buffer = new ByteArrayOutputStream();
         transformer.transform(new DOMSource(doc), new StreamResult(buffer));
         byte[] bytes = buffer.toByteArray();
-        int length = 0;
-        for (int i = 0; i < bytes.length; i++)
-        {
-            if (bytes[i] != '\r' || i + 1 == bytes.length || bytes[i + 1] != '\n')
-            {
-                bytes[length++] = bytes[i];
-            }
-        }
         try
         {
-            os.write(bytes, 0, length);
+            os.write(bytes, 0, lfLineEnds(bytes));
         }
         catch (IOException e)
         {
             throw new TransformerException("writing the serialised define failed", e);
         }
+    }
+
+
+    /**
+     * Rewrites every {@code \r\n} of {@code aBytes} to {@code \n} in place; a lone {@code \r}
+     * stays. A pass of its own so the in-process tests pin it: on a {@code \n} host the serializer
+     * writes no {@code \r}, so {@link #write} alone cannot.
+     *
+     * @return the new length; the bytes from there on are stale
+     */
+    static int lfLineEnds(byte[] aBytes)
+    {
+        int length = 0;
+        for (int i = 0; i < aBytes.length; i++)
+        {
+            if (aBytes[i] != '\r' || i + 1 == aBytes.length || aBytes[i + 1] != '\n')
+            {
+                aBytes[length++] = aBytes[i];
+            }
+        }
+        return length;
     }
 
 

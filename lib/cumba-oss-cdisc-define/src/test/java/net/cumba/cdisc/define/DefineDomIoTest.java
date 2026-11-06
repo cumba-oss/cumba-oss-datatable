@@ -140,6 +140,29 @@ class DefineDomIoTest
     }
 
 
+    /**
+     * The line-end pass in process ({@code PLAN-engine-lf-output} review L4): every {@code \r\n}
+     * becomes {@code \n}, a lone {@code \r} stays, at the end too. On a {@code \n} host the
+     * serializer writes no {@code \r}, so only this pins the pass outside the forked-JVM test.
+     */
+    @Test
+    void lfLineEndsRewritesEveryCrLfAndKeepsALoneCr()
+    {
+        assertEquals("a\nb", lfLineEnds("a\r\nb"));
+        assertEquals("a\r", lfLineEnds("a\r"));
+        assertEquals("\r\n", lfLineEnds("\r\r\n"));
+        assertEquals("a\rb\n\n", lfLineEnds("a\rb\r\n\r\n"));
+        assertEquals("", lfLineEnds(""));
+    }
+
+
+    private static String lfLineEnds(String aText)
+    {
+        byte[] bytes = aText.getBytes(StandardCharsets.UTF_8);
+        return new String(bytes, 0, DefineDomIo.lfLineEnds(bytes), StandardCharsets.UTF_8);
+    }
+
+
     /** Boundary: a node with exactly one child is still visited by the scan loop. */
     @Test
     void stripEmptyTextNodesHandlesASingleChild() throws Exception
