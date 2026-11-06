@@ -202,7 +202,10 @@ public class DefineCache
                 return;
             }
             long lastModified = getLastModified(ce);
-            DefineStamp stamp = ce.getStamp() != null ? stampOf(aUri) : null;
+            // review L1: a moved or unreadable ms stamp decides alone, without the stamp's reads
+            DefineStamp stamp = millisMatch(ce, lastModified) && ce.getStamp() != null
+                    ? stampOf(aUri)
+                    : null;
             synchronized (cacheMap)
             {
                 if (cacheMap.get(aUri) != ce)
@@ -231,12 +234,23 @@ public class DefineCache
     private static boolean matches(CacheEntry aEntry, long aLastModifiedNow,
             @Nullable DefineStamp aStampNow)
     {
-        if (aLastModifiedNow == UNREADABLE || aEntry.getLastModified() != aLastModifiedNow)
+        if (!millisMatch(aEntry, aLastModifiedNow))
         {
             return false;
         }
         DefineStamp stored = aEntry.getStamp();
         return stored == null || stored.equals(aStampNow);
+    }
+
+
+    /**
+     * Whether the entry's millisecond stamp is readable and equal to {@code aLastModifiedNow} (FU2:
+     * {@link #UNREADABLE} never compares equal). When it is not, the entry is invalid whatever the
+     * define stamp says, so the callers skip {@link #stampOf(URI)} then (review L1).
+     */
+    private static boolean millisMatch(CacheEntry aEntry, long aLastModifiedNow)
+    {
+        return aLastModifiedNow != UNREADABLE && aEntry.getLastModified() == aLastModifiedNow;
     }
 
     /**
@@ -412,6 +426,15 @@ public class DefineCache
      * unchecked (the window saves the check, never a parse); past it, the millisecond stamp and the
      * define stamp are compared, and a valid check restarts the window.
      *
+     * <p>
+     * Called under the map lock ({@link #getCached(URI)}), so its file reads are held under that
+     * lock: a moved or {@link #UNREADABLE} millisecond stamp returns after one read, an unchanged
+     * one costs up to three metadata reads (the millisecond time, size + modification time, the
+     * status-change time). On a UNC define these are network round trips, and lookups of other URIs
+     * wait meanwhile. Only past the window, so at most once per entry and 2 s; the locking contract
+     * of this {@code protected} method is unchanged (review L1).
+     * </p>
+     *
      * @param aEntry
      *            the cache entry.
      * @return the cached define, or {@code null} when it is cleared or stale.
@@ -432,8 +455,14 @@ public class DefineCache
         }
 
         long lastModified = getLastModified(aEntry);
-        // FU2: an unreadable host-route stamp never compares equal, not even to itself (matches);
-        // an entry without a define stamp (a non-file URI) is checked by its ms stamp alone
+        // FU2: an unreadable host-route stamp never compares equal, not even to itself
+        // (millisMatch); review L1: a moved or unreadable ms stamp returns before the define
+        // stamp is read, so its reads happen only on the unchanged path. An entry without a define
+        // stamp (a non-file URI) is checked by its ms stamp alone
+        if (!millisMatch(aEntry, lastModified))
+        {
+            return null;
+        }
         DefineStamp stamp = aEntry.getStamp() != null ? stampOf(aEntry.getUri()) : null;
         if (!matches(aEntry, lastModified, stamp))
         {

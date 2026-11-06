@@ -142,6 +142,36 @@ class DefineCacheStampTest
         }
     }
 
+
+    /**
+     * C-T12 (review L1): counts the define stamp reads; {@code laterMillis}, when set, replaces the
+     * millisecond stamp every check reads (the load's own read is the real one).
+     */
+    static final class CountingStampCache extends ClockCache
+    {
+
+        final AtomicInteger stampReads = new AtomicInteger();
+
+        @Nullable
+        Long laterMillis;
+
+        @Override
+        @Nullable
+        DefineStamp stampOf(URI aUri)
+        {
+            stampReads.incrementAndGet();
+            return super.stampOf(aUri);
+        }
+
+
+        @Override
+        protected long getLastModified(CacheEntry aEntry)
+        {
+            Long millis = laterMillis;
+            return millis != null ? millis : super.getLastModified(aEntry);
+        }
+    }
+
     private static String define(String aDescription)
     {
         return """
@@ -594,5 +624,67 @@ class DefineCacheStampTest
         cache.now += PAST_WINDOW;
         assertSame(first, cache.getOrLoad(uri), "all-null optional parts compare equal");
         assertEquals(1, cache.loads.get());
+    }
+
+    // C-T12 (review L1): a moved or unreadable ms stamp decides without reading the define stamp.
+
+
+    @Test
+    void cT12_aMillisMismatch_pastTheWindow_readsNoDefineStamp() throws Exception
+    {
+        Path file = writeDefine(LABEL_A);
+        URI uri = file.toUri();
+        CountingStampCache cache = new CountingStampCache();
+        DefineSupport first = cache.getOrLoad(uri);
+        assertEquals(1, cache.stampReads.get(), "the load reads the stamp");
+
+        // the counter sees the unchanged path's read
+        cache.now += PAST_WINDOW;
+        assertSame(first, cache.getOrLoad(uri));
+        assertEquals(2, cache.stampReads.get(), "an unchanged ms stamp: the stamp is compared");
+
+        Files.setLastModifiedTime(file,
+                FileTime.fromMillis(Files.getLastModifiedTime(file).toMillis() + 10_000L));
+        cache.now += PAST_WINDOW;
+        assertNotSame(first, cache.getOrLoad(uri), "the ms stamp moved: read again");
+        assertEquals(2, cache.loads.get());
+        assertEquals(3, cache.stampReads.get(), "only the new load read a stamp");
+    }
+
+
+    @Test
+    void cT12_aMillisMismatch_revalidateReadsNoDefineStamp() throws Exception
+    {
+        Path file = writeDefine(LABEL_A);
+        URI uri = file.toUri();
+        CountingStampCache cache = new CountingStampCache();
+        cache.getOrLoad(uri);
+
+        Files.setLastModifiedTime(file,
+                FileTime.fromMillis(Files.getLastModifiedTime(file).toMillis() + 10_000L));
+        cache.revalidate(uri);
+        assertFalse(cache.cacheSnapshot().containsKey(uri), "dropped");
+        assertEquals(1, cache.stampReads.get(), "only the load read a stamp");
+    }
+
+
+    @Test
+    void cT12_anUnreadableMillisStamp_readsNoDefineStamp() throws Exception
+    {
+        URI uri = writeDefine(LABEL_A).toUri();
+        CountingStampCache cache = new CountingStampCache();
+        DefineSupport first = cache.getOrLoad(uri);
+        cache.laterMillis = DefineCache.UNREADABLE;
+
+        cache.revalidate(uri);
+        assertFalse(cache.cacheSnapshot().containsKey(uri), "revalidate dropped it");
+        assertEquals(1, cache.stampReads.get(), "revalidate read no stamp");
+
+        DefineSupport second = cache.getOrLoad(uri);
+        assertNotSame(first, second);
+        cache.now += PAST_WINDOW;
+        assertNotSame(second, cache.getOrLoad(uri), "past the window: unreadable, read again");
+        assertEquals(3, cache.loads.get());
+        assertEquals(3, cache.stampReads.get(), "only the three loads read a stamp");
     }
 }
