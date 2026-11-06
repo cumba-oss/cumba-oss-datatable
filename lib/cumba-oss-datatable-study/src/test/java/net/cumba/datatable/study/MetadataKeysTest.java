@@ -18,7 +18,7 @@ class MetadataKeysTest
                 MetadataKeys.IS_CUSTOM_DOMAIN, MetadataKeys.CLASS_NAME,
                 MetadataKeys.DATASET_STRUCTURE, MetadataKeys.CORE, MetadataKeys.ROLE,
                 MetadataKeys.CODELIST, MetadataKeys.CODELIST_CONCEPT_ID,
-                MetadataKeys.CODELIST_SUBMISSION_VALUE,
+                MetadataKeys.CODELIST_SUBMISSION_VALUE, MetadataKeys.CODELISTS,
         };
         for (String k : keys)
         {
@@ -50,6 +50,7 @@ class MetadataKeysTest
         assertEquals("Codelist", MetadataKeys.CODELIST);
         assertEquals("CodelistConceptId", MetadataKeys.CODELIST_CONCEPT_ID);
         assertEquals("CodelistSubmissionValue", MetadataKeys.CODELIST_SUBMISSION_VALUE);
+        assertEquals("Codelists", MetadataKeys.CODELISTS);
     }
 
 }

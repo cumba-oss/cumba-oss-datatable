@@ -142,6 +142,21 @@ public final class MetadataKeys
      */
     public static final String CODELIST = "Codelist";
 
+    /**
+     * {@code List<String>} — every codelist the field's (CDASH) or variable's (SDTM / SEND / ADaM)
+     * metadata row binds, in the row's order, each named as {@link IColumnMetadata#getCodelist()}
+     * names one (the short name, else the C-code resolved to the bound CT's submission value, else
+     * the raw C-code); a repeated reference is kept as published. Served <b>only</b> when the row
+     * binds two or more, and then its head is {@link IColumnMetadata#getCodelist()}; a one-codelist
+     * column and every other producer serve no such key, so a consumer reads
+     * {@code [getCodelist()]} there (engine gap G-515,
+     * {@code PLAN-corej-engine-cdash-multi-codelist-fields} MC-D5: the producer states what the IG
+     * binds, the engine folds it; {@link IColumnMetadata} itself is unchanged).
+     *
+     * @see IColumnMetadata
+     */
+    public static final String CODELISTS = "Codelists";
+
     // ------------------------------------------------------------------
     // ICodeList level
     // ------------------------------------------------------------------

@@ -1,6 +1,7 @@
 package net.cumba.datatable.study;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -8,14 +9,19 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Set;
 import net.cumba.cdisc.metadata.store.MetadataStore;
 import net.cumba.cdisc.metadata.store.MetadataStoreFixtures;
+import net.cumba.cdisc.metadata.store.StoredCodelist;
 import net.cumba.cdisc.metadata.store.StoredCtPackage;
+import net.cumba.cdisc.metadata.store.StoredField;
+import net.cumba.cdisc.metadata.store.StoredTerm;
 import net.cumba.cdisc.metadata.store.standards.CdashDomain;
 import net.cumba.cdisc.metadata.store.standards.StandardsMetadata;
 import net.cumba.cdisc.metadata.store.standards.StandardsRequest;
 import net.cumba.datatable.metadata.IColumnMetadata;
 import net.cumba.datatable.metadata.IDataTableMetadata;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -149,5 +155,103 @@ class CdiscLibraryMetadataLibraryCdashTest
         assertThrows(IllegalArgumentException.class,
                 () -> CdiscLibraryMetadataLibrary.fromStoredCdash("cdashig", "2-3", List.of(),
                         List.<StoredCtPackage> of(), List.of(), List.of()));
+    }
+
+
+    /**
+     * G-515 ({@code PLAN-corej-engine-cdash-multi-codelist-fields} D3, MC-D5) — a field whose
+     * metadata row binds several codelists serves them all, in the row's order, as
+     * {@link MetadataKeys#CODELISTS}; {@code getCodelist()} stays the head. By short name (2.3),
+     * and by C-code resolved through the bound CT with an unresolved one kept raw (2.1 / 2.2); a
+     * repeated reference is kept as published (the engine folds it). A one-codelist field serves no
+     * meta key.
+     */
+    @Test
+    void aFieldBoundToSeveralCodelistsServesThemAllInRowOrder()
+    {
+        CdiscLibraryMetadataLibrary lib = rsLibrary();
+        IDataTableMetadata rs = lib.getDataTable("RS").orElseThrow();
+
+        IColumnMetadata byName = rs.getColumn("RSCAT").orElseThrow();
+        assertEquals("CCCAT", byName.getCodelist());
+        assertEquals(List.of("CCCAT", "ONCRSCAT"),
+                byName.getMetaValue(MetadataKeys.CODELISTS).orElseThrow());
+        assertEquals(Set.of(MetadataKeys.CODELISTS), byName.getMetaKeys());
+
+        IColumnMetadata byCode = rs.getColumn("RSCODE").orElseThrow();
+        assertEquals("ONCRSCAT", byCode.getCodelist());
+        assertEquals(List.of("ONCRSCAT", "C999999", "CCCAT"),
+                byCode.getMetaValue(MetadataKeys.CODELISTS).orElseThrow(),
+                "each C-code resolved through the bound CT, an unresolved one kept raw");
+
+        IColumnMetadata repeated = rs.getColumn("RSREP").orElseThrow();
+        assertEquals(List.of("NY", "NY"),
+                repeated.getMetaValue(MetadataKeys.CODELISTS).orElseThrow(),
+                "a repeated reference is served as published");
+
+        IColumnMetadata one = rs.getColumn("RSONE").orElseThrow();
+        assertEquals("NY", one.getCodelist());
+        assertTrue(one.getMetaKeys().isEmpty(), "one codelist: no meta key");
+        assertTrue(one.getMetaValue(MetadataKeys.CODELISTS).isEmpty());
+
+        IColumnMetadata none = rs.getColumn("RSNONE").orElseThrow();
+        assertNull(none.getCodelist());
+        assertTrue(none.getMetaValue(MetadataKeys.CODELISTS).isEmpty());
+    }
+
+
+    /**
+     * G-515 D3, review L4 — {@code getCodelist()} keeps today's head rule: a blank first short name
+     * falls back to the first C-code (or to none). The list's head would then differ from
+     * {@code getCodelist()}, so such a field serves no {@link MetadataKeys#CODELISTS} and stays
+     * first-only, as today (measured: 0 blank entries in the store's products). A green pin.
+     */
+    @Test
+    void aBlankFirstEntryKeepsTodaysHeadAndServesNoList()
+    {
+        IDataTableMetadata rs = rsLibrary().getDataTable("RS").orElseThrow();
+
+        IColumnMetadata blankNoIds = rs.getColumn("RSBLANK").orElseThrow();
+        assertNull(blankNoIds.getCodelist(), "today's helper: blank short name, no C-code");
+        assertTrue(blankNoIds.getMetaValue(MetadataKeys.CODELISTS).isEmpty());
+        assertFalse(blankNoIds.getMetaKeys().contains(MetadataKeys.CODELISTS));
+
+        IColumnMetadata blankWithIds = rs.getColumn("RSBLANK2").orElseThrow();
+        assertEquals("ONCRSCAT", blankWithIds.getCodelist(),
+                "today's helper: the first C-code, resolved");
+        assertTrue(blankWithIds.getMetaValue(MetadataKeys.CODELISTS).isEmpty());
+    }
+
+
+    private static CdiscLibraryMetadataLibrary rsLibrary()
+    {
+        StoredCtPackage sdtm = new StoredCtPackage("sdtmct-2025-03-28", List.of(
+                codelist("C101", "CCCAT"), codelist("C102", "ONCRSCAT"), codelist("C66742", "NY")));
+        List<StoredField> fields = List.of(
+                field("RSCAT", List.of("CCCAT", "ONCRSCAT"), List.of("C101", "C102")),
+                field("RSCODE", null, List.of("C102", "C999999", "C101")),
+                field("RSREP", List.of("NY", "NY"), null),
+                field("RSONE", List.of("NY"), List.of("C66742")), field("RSNONE", null, null),
+                field("RSBLANK", List.of("", "CCCAT", "ONCRSCAT"), null),
+                field("RSBLANK2", List.of(" ", "CCCAT", "ONCRSCAT"), List.of("C102", "C101")));
+        CdashDomain rs = new CdashDomain("RS", "Disease Response", "Findings", fields, List.of());
+        return CdiscLibraryMetadataLibrary.fromStoredCdash("cdashig", "2-3", List.of(rs), List.of(),
+                List.of(sdtm), List.of());
+    }
+
+
+    private static StoredField field(String aName, @Nullable List<String> aShortNames,
+            @Nullable List<String> aIds)
+    {
+        return StoredField.builder().name(aName).core("O").simpleDatatype("text")
+                .codelistSubmissionValues(aShortNames).codelistIds(aIds).build();
+    }
+
+
+    private static StoredCodelist codelist(String aConceptId, String aSubmissionValue)
+    {
+        return new StoredCodelist(aSubmissionValue, aConceptId, aSubmissionValue, null, null, null,
+                Boolean.TRUE, List.of(new StoredTerm("T-" + aSubmissionValue, "C1" + aConceptId,
+                        null, null, null)));
     }
 }

@@ -10,15 +10,24 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import net.cumba.cdisc.library.api.model.ct.CtPackage;
 import net.cumba.cdisc.library.api.model.sdtm.SdtmProduct;
 import net.cumba.cdisc.metadata.store.CtPackageRef;
+import net.cumba.cdisc.metadata.store.StoredClass;
+import net.cumba.cdisc.metadata.store.StoredCodelist;
+import net.cumba.cdisc.metadata.store.StoredCtPackage;
+import net.cumba.cdisc.metadata.store.StoredDataset;
+import net.cumba.cdisc.metadata.store.StoredProduct;
+import net.cumba.cdisc.metadata.store.StoredTerm;
+import net.cumba.cdisc.metadata.store.StoredVariable;
 import net.cumba.datatable.metadata.ICodeList;
 import net.cumba.datatable.metadata.ICodelistEntry;
 import net.cumba.datatable.metadata.IColumnMetadata;
 import net.cumba.datatable.metadata.IDataTableMetadata;
 import net.cumba.datatable.values.DataValueType;
 import net.cumba.web.api.dev.MapResource;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 class CdiscLibraryMetadataLibrarySdtmTest
@@ -492,16 +501,13 @@ class CdiscLibraryMetadataLibrarySdtmTest
     /** CJ-2 W7 (lane F): {@code CT_VERSION} of a store-shaped library over empty packages. */
     private static Object ctVersionOf(String... aPackageIds)
     {
-        List<net.cumba.cdisc.metadata.store.StoredCtPackage> packages = new ArrayList<>();
+        List<StoredCtPackage> packages = new ArrayList<>();
         for (String id : aPackageIds)
         {
-            packages.add(new net.cumba.cdisc.metadata.store.StoredCtPackage(id, List.of()));
+            packages.add(new StoredCtPackage(id, List.of()));
         }
-        return CdiscLibraryMetadataLibrary
-                .fromStoredSdtm("sdtmig", "3-4",
-                        net.cumba.cdisc.metadata.store.StoredProduct.builder()
-                                .key("standards/sdtmig/3-4").build(),
-                        packages, List.of())
+        return CdiscLibraryMetadataLibrary.fromStoredSdtm("sdtmig", "3-4",
+                StoredProduct.builder().key("standards/sdtmig/3-4").build(), packages, List.of())
                 .getMetaValue(MetadataKeys.CT_VERSION).orElse(null);
     }
 
@@ -517,5 +523,66 @@ class CdiscLibraryMetadataLibrarySdtmTest
         assertEquals(List.of("sdtmct-2024-03-29", "sdqqct-2023-01-01"),
                 ctVersionOf("sdtmct-2024-03-29", "sdqqct-2023-01-01", "sdtmct-2023-12-15"));
         assertEquals(List.of("ct-2024-01-01"), ctVersionOf("ct-2024-01-01", "ct-2023-01-01"));
+    }
+
+
+    /**
+     * G-515 ({@code PLAN-corej-engine-cdash-multi-codelist-fields} D4, MC-D6) — a variable with
+     * several {@code codelistIds} serves them all, each resolved as {@code getCodelist()} is (an
+     * unresolved one kept raw), in the stored order, as {@link MetadataKeys#CODELISTS}; the head is
+     * {@code getCodelist()}. A one-id variable serves no meta key.
+     */
+    @Test
+    void aVariableWithSeveralCodelistIdsServesThemAll()
+    {
+        StoredDataset ds = new StoredDataset("DS", "Disposition", "1", null,
+                List.of(g515Variable("DSDECOD", "1", List.of("C66769", "C999999", "C66742")),
+                        g515Variable("DSONE", "2", List.of("C66742")),
+                        g515Variable("DSNONE", "3", null)),
+                null, null);
+        StoredClass events = new StoredClass("Events", "Events", "1", List.of(), List.of(ds), null,
+                List.of(), List.of(), List.of());
+        StoredProduct product = StoredProduct.builder().key("sdtmig-3-4").name("SDTMIG")
+                .version("3-4").classes(List.of(events)).datasets(List.of())
+                .dataStructures(List.of()).build();
+        IDataTableMetadata table = CdiscLibraryMetadataLibrary
+                .fromStoredSdtm("sdtmig", "3-4", product, List.of(g515Ct()), List.of())
+                .getDataTable("DS").orElseThrow();
+
+        IColumnMetadata multi = table.getColumn("DSDECOD").orElseThrow();
+        assertEquals("AESEV", multi.getCodelist());
+        assertEquals(List.of("AESEV", "C999999", "NY"),
+                multi.getMetaValue(MetadataKeys.CODELISTS).orElseThrow());
+        assertEquals(Set.of(MetadataKeys.CODELISTS), multi.getMetaKeys());
+
+        IColumnMetadata one = table.getColumn("DSONE").orElseThrow();
+        assertEquals("NY", one.getCodelist());
+        assertTrue(one.getMetaKeys().isEmpty());
+        assertTrue(one.getMetaValue(MetadataKeys.CODELISTS).isEmpty());
+        assertTrue(table.getColumn("DSNONE").orElseThrow().getMetaValue(MetadataKeys.CODELISTS)
+                .isEmpty());
+    }
+
+
+    private static StoredVariable g515Variable(String aName, String aOrdinal,
+            @Nullable List<String> aCodelistIds)
+    {
+        return StoredVariable.builder().name(aName).ordinal(aOrdinal).simpleDatatype("Char")
+                .core("Perm").codelistIds(aCodelistIds).build();
+    }
+
+
+    private static StoredCtPackage g515Ct()
+    {
+        return new StoredCtPackage("sdtmct-2025-03-28",
+                List.of(g515Codelist("C66769", "AESEV"), g515Codelist("C66742", "NY")));
+    }
+
+
+    private static StoredCodelist g515Codelist(String aConceptId, String aSubmissionValue)
+    {
+        return new StoredCodelist(aSubmissionValue, aConceptId, aSubmissionValue, null, null, null,
+                Boolean.FALSE, List.of(new StoredTerm("T-" + aSubmissionValue, "C1" + aConceptId,
+                        null, null, null)));
     }
 }

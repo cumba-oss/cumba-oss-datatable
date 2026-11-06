@@ -303,9 +303,12 @@ public final class CdiscLibraryMetadataLibrary implements IMetadataLibrary
      * The codelist of a field is its published short name when the IG prints one (CDASHIG 2.3,
      * {@code codelistSubmissionValues}), else its first C-code ({@code codelistIds}, CDASHIG 1.1.1
      * to 2.2) resolved to the bound CT's submission value, else the raw C-code — the SDTM path's
-     * resolution. A scenario-only domain is a table with <b>no</b> column: the domain is standard,
-     * but its field table is the matched scenario's, which the caller must refuse to answer from
-     * this table ({@code CdashDomain.hasFieldTable()}).
+     * resolution. A field whose row binds several codelists (a CDASH field and its CDASH subset,
+     * {@code (CCCAT);(ONCRSCAT)}) serves them all, in the row's order and named the same way, as
+     * {@link MetadataKeys#CODELISTS} (G-515); {@code getCodelist()} stays the first. A
+     * scenario-only domain is a table with <b>no</b> column: the domain is standard, but its field
+     * table is the matched scenario's, which the caller must refuse to answer from this table
+     * ({@code CdashDomain.hasFieldTable()}).
      * </p>
      *
      * @param aStandardName
@@ -425,9 +428,10 @@ public final class CdiscLibraryMetadataLibrary implements IMetadataLibrary
             {
                 continue;
             }
-            columns.add(new CdiscColumnMetadata(Objects.requireNonNull(f.name(), "named"),
-                    f.label(), idx++, mapSimpleDatatype(f.simpleDatatype()), f.core(), null,
-                    cdashCodelistRef(f, aConceptIdToSubmissionValue)));
+            columns.add(CdiscColumnMetadata.of(Objects.requireNonNull(f.name(), "named"), f.label(),
+                    idx++, mapSimpleDatatype(f.simpleDatatype()), f.core(), null,
+                    cdashCodelistRef(f, aConceptIdToSubmissionValue),
+                    cdashCodelistRefs(f, aConceptIdToSubmissionValue)));
         }
         Map<String, Object> tableMeta = new LinkedHashMap<>();
         tableMeta.put(MetadataKeys.IS_CUSTOM_DOMAIN, false);
@@ -458,6 +462,57 @@ public final class CdiscLibraryMetadataLibrary implements IMetadataLibrary
             return aConceptIdToSubmissionValue.getOrDefault(ids.get(0), ids.get(0));
         }
         return null;
+    }
+
+
+    /**
+     * G-515 ({@code PLAN-corej-engine-cdash-multi-codelist-fields} D2) — every codelist a CDASH
+     * field's row binds, in the row's order: the published short names when the IG prints them,
+     * else each C-code resolved to the bound CT's submission value, else raw; nameless entries
+     * dropped, a repeated reference kept as published. {@link #cdashCodelistRef} stays the head
+     * rule ({@code getCodelist()}); a list whose head differs from it is not served (review L4).
+     */
+    private static List<String> cdashCodelistRefs(StoredField aField,
+            Map<String, String> aConceptIdToSubmissionValue)
+    {
+        List<String> shortNames = named(aField.codelistSubmissionValues());
+        if (!shortNames.isEmpty())
+        {
+            return shortNames;
+        }
+        return resolved(named(aField.codelistIds()), aConceptIdToSubmissionValue);
+    }
+
+
+    /** The named entries of a stored reference list, in order ({@code null} reads as none). */
+    private static List<String> named(@Nullable List<String> aRefs)
+    {
+        if (aRefs == null || aRefs.isEmpty())
+        {
+            return List.of();
+        }
+        List<String> out = new ArrayList<>(aRefs.size());
+        for (String ref : aRefs)
+        {
+            if (isNamed(ref))
+            {
+                out.add(ref);
+            }
+        }
+        return out;
+    }
+
+
+    /** Each C-code resolved to the bound CT's submission value, an unresolved one kept raw. */
+    private static List<String> resolved(List<String> aConceptIds,
+            Map<String, String> aConceptIdToSubmissionValue)
+    {
+        List<String> out = new ArrayList<>(aConceptIds.size());
+        for (String id : aConceptIds)
+        {
+            out.add(aConceptIdToSubmissionValue.getOrDefault(id, id));
+        }
+        return out;
     }
 
     // ------------------------------------------------------------------
@@ -558,11 +613,8 @@ public final class CdiscLibraryMetadataLibrary implements IMetadataLibrary
             String variableName = v.name();
             if (variableName != null && isNamed(variableName))
             {
-                columns.add(
-                        buildColumn(
-                                new ColumnSpec(variableName, v.label(), v.simpleDatatype(),
-                                        v.core(), v.role(), firstCodelistId(v), idx++),
-                                aConceptIdToSubmissionValue));
+                columns.add(buildColumn(new ColumnSpec(variableName, v.label(), v.simpleDatatype(),
+                        v.core(), v.role(), codelistIdsOf(v), idx++), aConceptIdToSubmissionValue));
             }
         }
 
@@ -639,15 +691,17 @@ public final class CdiscLibraryMetadataLibrary implements IMetadataLibrary
 
 
     /**
-     * The variable's first codelist ref — identical to the api-model path's
+     * The variable's codelist refs, as stored ({@code null} reads as none). The head is
+     * {@code getCodelist()}'s ref — identical to the api-model path's
      * {@code codelistLink().flatMap(Link::id)}, whose {@code getLink} contract returns the first
-     * entry of a link array. ⚠ 31 real variables carry 2–5 refs; consuming beyond the first is a
-     * deliberate non-goal of P3 (behaviour preservation) and a known follow-up.
+     * entry of a link array. Every ref is served as {@link MetadataKeys#CODELISTS} when there are
+     * two or more: 25 base-product variables carry two to five (DS.DSDECOD, RS.RSCAT, MI.MISTRESC,
+     * ADaM {@code --SEV} …; G-515, {@code PLAN-corej-engine-cdash-multi-codelist-fields} MC-D6).
      */
-    private static @Nullable String firstCodelistId(StoredVariable aVariable)
+    private static List<String> codelistIdsOf(StoredVariable aVariable)
     {
         List<String> ids = aVariable.codelistIds();
-        return ids == null || ids.isEmpty() ? null : ids.get(0);
+        return ids == null ? List.of() : ids;
     }
 
     // ------------------------------------------------------------------
@@ -673,7 +727,7 @@ public final class CdiscLibraryMetadataLibrary implements IMetadataLibrary
             {
                 columns.add(buildColumn(
                         new ColumnSpec(variableName, v.label(), v.simpleDatatype(), v.core(),
-                                /* role */ null, firstCodelistId(v), idx++),
+                                /* role */ null, codelistIdsOf(v), idx++),
                         aConceptIdToSubmissionValue));
             }
         }
@@ -722,10 +776,10 @@ public final class CdiscLibraryMetadataLibrary implements IMetadataLibrary
     /**
      * Snapshot of the seven column properties from upstream ({@link StoredVariable}) needed to
      * build a {@link CdiscColumnMetadata}. Bundled to keep the {@link #buildColumn} signature
-     * manageable.
+     * manageable. {@code codelistConceptIds} is the variable's whole stored list (G-515).
      */
     private record ColumnSpec(String name, @Nullable String label, @Nullable String simpleDatatype,
-            @Nullable String core, @Nullable String role, @Nullable String codelistConceptId,
+            @Nullable String core, @Nullable String role, List<String> codelistConceptIds,
             int index)
     {
     }
@@ -733,15 +787,17 @@ public final class CdiscLibraryMetadataLibrary implements IMetadataLibrary
     private static IColumnMetadata buildColumn(ColumnSpec spec,
             Map<String, String> aConceptIdToSubmissionValue)
     {
+        List<String> ids = spec.codelistConceptIds();
         String codelistRef = null;
-        if (spec.codelistConceptId() != null && !spec.codelistConceptId().isEmpty())
+        String head = ids.isEmpty() ? null : ids.get(0);
+        if (head != null && !head.isEmpty())
         {
             // Resolve concept id → submission value when possible, otherwise keep raw id.
-            codelistRef = aConceptIdToSubmissionValue.getOrDefault(spec.codelistConceptId(),
-                    spec.codelistConceptId());
+            codelistRef = aConceptIdToSubmissionValue.getOrDefault(head, head);
         }
-        return new CdiscColumnMetadata(spec.name(), spec.label(), spec.index(),
-                mapSimpleDatatype(spec.simpleDatatype()), spec.core(), spec.role(), codelistRef);
+        return CdiscColumnMetadata.of(spec.name(), spec.label(), spec.index(),
+                mapSimpleDatatype(spec.simpleDatatype()), spec.core(), spec.role(), codelistRef,
+                resolved(named(ids), aConceptIdToSubmissionValue));
     }
 
 
@@ -983,10 +1039,32 @@ public final class CdiscLibraryMetadataLibrary implements IMetadataLibrary
     }
 
 
+    /**
+     * A library column. {@code codelists} is the row's whole codelist list when it binds two or
+     * more and its head is {@code codelist}, else empty (G-515, D2): it is served as
+     * {@link MetadataKeys#CODELISTS} only when non-empty.
+     */
     private record CdiscColumnMetadata(String name, @Nullable String label, int index,
             DataValueType type, @Nullable String core, @Nullable String role,
-            @Nullable String codelist) implements IColumnMetadata
+            @Nullable String codelist, List<String> codelists) implements IColumnMetadata
     {
+
+        /**
+         * Builds the column; the row's codelist list is kept only when it holds two or more and its
+         * head is {@code aCodelist}, which keeps today's head rule (review L4: a blank first entry
+         * shifts the list's head, and such a column stays first-only, as before).
+         */
+        static CdiscColumnMetadata of(String aName, @Nullable String aLabel, int aIndex,
+                DataValueType aType, @Nullable String aCore, @Nullable String aRole,
+                @Nullable String aCodelist, List<String> aCodelists)
+        {
+            List<String> served = aCodelists.size() >= 2 && aCodelists.get(0).equals(aCodelist)
+                    ? List.copyOf(aCodelists)
+                    : List.of();
+            return new CdiscColumnMetadata(aName, aLabel, aIndex, aType, aCore, aRole, aCodelist,
+                    served);
+        }
+
 
         @Override
         public String getName()
@@ -1078,14 +1156,16 @@ public final class CdiscLibraryMetadataLibrary implements IMetadataLibrary
         @Override
         public Set<String> getMetaKeys()
         {
-            return Set.of();
+            return codelists.isEmpty() ? Set.of() : Set.of(MetadataKeys.CODELISTS);
         }
 
 
         @Override
         public Optional<Object> getMetaValue(String aKey)
         {
-            return Optional.empty();
+            return MetadataKeys.CODELISTS.equals(aKey) && !codelists.isEmpty()
+                    ? Optional.of(codelists)
+                    : Optional.empty();
         }
     }
 

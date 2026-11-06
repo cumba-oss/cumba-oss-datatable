@@ -12,10 +12,18 @@ import java.util.Map;
 import net.cumba.cdisc.library.api.model.adam.AdamProduct;
 import net.cumba.cdisc.library.api.model.ct.CtPackage;
 import net.cumba.cdisc.metadata.store.CtPackageRef;
+import net.cumba.cdisc.metadata.store.StoredCodelist;
+import net.cumba.cdisc.metadata.store.StoredCtPackage;
+import net.cumba.cdisc.metadata.store.StoredDataStructure;
+import net.cumba.cdisc.metadata.store.StoredProduct;
+import net.cumba.cdisc.metadata.store.StoredTerm;
+import net.cumba.cdisc.metadata.store.StoredVariable;
+import net.cumba.cdisc.metadata.store.StoredVariableSet;
 import net.cumba.datatable.metadata.ICodeList;
 import net.cumba.datatable.metadata.IColumnMetadata;
 import net.cumba.datatable.metadata.IDataTableMetadata;
 import net.cumba.web.api.dev.MapResource;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 class CdiscLibraryMetadataLibraryAdamTest
@@ -363,5 +371,58 @@ class CdiscLibraryMetadataLibraryAdamTest
                                 "Perm", "ordinal", "5")),
                 lib.getDataTable("ADSL").orElseThrow().getMetaValue(MetadataKeys.MODEL_VARIABLES)
                         .orElseThrow());
+    }
+
+
+    /**
+     * G-515 ({@code PLAN-corej-engine-cdash-multi-codelist-fields} D4, MC-D6) — the ADaM builder
+     * serves every {@code codelistIds} entry too (the OCCDS {@code --SEV} shape: AESEV + SEVRS).
+     */
+    @Test
+    void aVariableWithSeveralCodelistIdsServesThemAll()
+    {
+        StoredVariableSet set = new StoredVariableSet("Main", "Main", "1",
+                List.of(g515Variable("AESEV", "1", List.of("C66769", "C165643")),
+                        g515Variable("AEONE", "2", List.of("C66742"))),
+                null);
+        StoredDataStructure occds = new StoredDataStructure("ADAE", "Adverse Events", "1",
+                "OCCURRENCE DATA STRUCTURE", null, List.of(set), null);
+        StoredProduct product = StoredProduct.builder().key("adam-occds-1-1").name("ADaM OCCDS")
+                .version("1-1").classes(List.of()).datasets(List.of())
+                .dataStructures(List.of(occds)).build();
+        IDataTableMetadata table = CdiscLibraryMetadataLibrary.fromStoredAdam("adam-occds", "1-1",
+                product, List.of(g515Ct()), List.of(), List.of()).getDataTable("ADAE")
+                .orElseThrow();
+
+        IColumnMetadata multi = table.getColumn("AESEV").orElseThrow();
+        assertEquals("AESEV", multi.getCodelist());
+        assertEquals(List.of("AESEV", "C165643"),
+                multi.getMetaValue(MetadataKeys.CODELISTS).orElseThrow());
+        IColumnMetadata one = table.getColumn("AEONE").orElseThrow();
+        assertTrue(one.getMetaKeys().isEmpty());
+        assertTrue(one.getMetaValue(MetadataKeys.CODELISTS).isEmpty());
+    }
+
+
+    private static StoredVariable g515Variable(String aName, String aOrdinal,
+            @Nullable List<String> aCodelistIds)
+    {
+        return StoredVariable.builder().name(aName).ordinal(aOrdinal).simpleDatatype("Char")
+                .core("Perm").codelistIds(aCodelistIds).build();
+    }
+
+
+    private static StoredCtPackage g515Ct()
+    {
+        return new StoredCtPackage("sdtmct-2025-03-28",
+                List.of(g515Codelist("C66769", "AESEV"), g515Codelist("C66742", "NY")));
+    }
+
+
+    private static StoredCodelist g515Codelist(String aConceptId, String aSubmissionValue)
+    {
+        return new StoredCodelist(aSubmissionValue, aConceptId, aSubmissionValue, null, null, null,
+                Boolean.FALSE, List.of(new StoredTerm("T-" + aSubmissionValue, "C1" + aConceptId,
+                        null, null, null)));
     }
 }
