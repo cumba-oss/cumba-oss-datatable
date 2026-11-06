@@ -17,7 +17,7 @@ Depends on Jackson (`jackson-core`, `jackson-databind`) and JSpecify only.
 
 | package | what |
 |---|---|
-| `net.cumba.datatable.dictionary.house` | `ValueMapDictionary` — the immutable model of one house-format dictionary file (house formats 1 and 2) in three load profiles (`ENGINE`, everything the rule functions read — every section but `decodes`; `FORMAT`, the streamed subset a format reader needs; `FULL`, the union); `LevelScopedHierarchy`; `HouseDictionaryReader` (streaming); `DictionaryFileCache` (process-wide, size + mtime revalidated, LRU 16; an entry serves only a profile its own serves, a cross-profile miss parses `FULL`); `RuntimeDictionaryProvider` and `DictionaryStore` (the engine's provider and store binder); `HouseFormatValidator`; `DictionaryStoreReader`, `DictionaryVersions`, `DictionaryTypes`, `DictionaryLevels` |
+| `net.cumba.datatable.dictionary.house` | `ValueMapDictionary` — the immutable model of one house-format dictionary file (house formats 1 to 3) in three load profiles (`ENGINE`, everything the rule functions read — every section but `decodes`; `FORMAT`, the streamed subset a format reader needs; `FULL`, the union); `LevelScopedHierarchy`; `HouseDictionaryReader` (streaming); `DictionaryFileCache` (process-wide, size + mtime revalidated, LRU 16; an entry serves only a profile its own serves, a cross-profile miss parses `FULL`); `RuntimeDictionaryProvider` and `DictionaryStore` (the engine's provider and store binder); `HouseFormatValidator`; `DictionaryStoreReader`, `DictionaryVersions`, `DictionaryTypes`, `DictionaryLevels` |
 | `net.cumba.datatable.dictionary.convert` | the eight converters (the seven above and `HgncConverter`), `DictionaryInstaller`, `InstallReport`, the sources (`LocalDictionarySource`, `HttpDictionarySource`), `RawDictionaryFiles`, `DictionaryLicences` (+ `/dictionary-licences/`), `DictionaryDirectoryResolver` |
 
 Both packages are byte-identical with `cumba-datatable-dictionary`'s (guarded by the internal
@@ -25,13 +25,19 @@ Both packages are byte-identical with `cumba-datatable-dictionary`'s (guarded by
 (dictionary-backed formats for a data table's format catalog), is not carried here: this repository
 has no format catalog.
 
-## House format 2
+## House format 3
 
-The installer writes `"house_format": 2`. Its `decodes` section (level → code → decode) gives the
-code levels of MedDRA (`LLTCD` … `SOCCD`) and WHODrug (`ATCCD`, and the drug codes of the new
-`DRUGCD` level) their names. It lies outside `pairs` and `attributes`, so the pair lookups of the
-rule functions cannot see it and no rule verdict depends on the format version. A reader of house
-format 1 ignores the field and the section.
+The installer writes `"house_format": 3` for every type. Format 2 added the `decodes` section
+(level → code → decode), which gives the code levels of MedDRA (`LLTCD` … `SOCCD`) and WHODrug
+(`ATCCD`, and the drug codes of the new `DRUGCD` level) their names; it lies outside `pairs` and
+`attributes`, so the pair lookups of the rule functions cannot see it. A reader of house format 1
+ignores the field and the section. Format 3 adds MedDRA's `LLT` / `LLTCD` levels to
+`hierarchy_by_level`, each LLT under its one PT — and the hierarchy rules read them, so **a MedDRA
+file below format 3 runs no LLT check**: a rule reading `--LLT` / `--LLTCD` is SKIPPED with *"its
+house file was installed before house format 3 — re-install the MedDRA dictionary"*
+(`RuntimeDictionaryProvider.hierarchyGapDetail`). Re-install it **without** `--skip-installed` — a
+skip of such a file says so (*"house format 2: no LLT checks; re-install without
+--skip-installed"*).
 
 Installer behaviour (`convert.DictionaryInstaller`):
 

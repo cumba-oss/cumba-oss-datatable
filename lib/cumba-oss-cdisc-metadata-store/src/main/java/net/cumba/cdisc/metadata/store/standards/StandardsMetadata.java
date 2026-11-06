@@ -52,6 +52,9 @@ public final class StandardsMetadata
         }
     }
 
+    /** The product family of a CDASH IG key ({@code standards/cdashig/<v>}). */
+    private static final String CDASH_IG_FAMILY = "cdashig";
+
     private StandardsMetadata()
     {
     }
@@ -85,7 +88,8 @@ public final class StandardsMetadata
      * answers {@code null} — a CDASH IG, a TIG CDASH or ADaM leg, a model — binds nothing, so the
      * store never serves such a product as if it were an SDTM IG (probe 9907-ref fired through that
      * route). Which key counts as SDTM-family is the loader's one answer, so the loader and the
-     * bind cannot drift.
+     * bind cannot drift. Its twin: CDASH binds <b>only a {@code standards/cdashig/<v>} key</b>, so
+     * no other family's product is served in the CDASH slot.
      * </p>
      */
     public static Optional<Binding> bind(MetadataStore aStore, StandardsRequest aRequest)
@@ -191,6 +195,15 @@ public final class StandardsMetadata
     private static Optional<Binding> bindCdash(MetadataStore store, StandardsRequest aRequest)
     {
         String igKey = MetadataProductKeys.standardsKey(aRequest.standard(), aRequest.version());
+        if (!isCdashIgKey(igKey))
+        {
+            // the twin of bindSdtm's C-3b (E9 T2 review L5): a CDASH request naming another
+            // family's product (an SDTM IG, a model, a TIG leg) binds nothing, so the store never
+            // serves such a product in the CDASH slot
+            LOGGER.log(System.Logger.Level.DEBUG,
+                    "{0} is not a CDASH IG product key; the CDASH binding refuses it", igKey);
+            return Optional.empty();
+        }
         return store.product(igKey).map(product ->
         {
             List<StoredCtPackage> cdashPackages = new ArrayList<>();
@@ -214,6 +227,19 @@ public final class StandardsMetadata
                     aRequest.version(), product, head.id(), head, id -> loadCtPackage(store, id));
             return new Binding(view, cdashPackages, sdtmPackages, store.publishedCtPackages());
         });
+    }
+
+
+    /**
+     * Whether {@code aKey} is a CDASH IG product key — {@code standards/cdashig/<v>}, the family
+     * read ignoring case as {@link MetadataProductKeys#standardsKey} keeps the request's spelling.
+     */
+    private static boolean isCdashIgKey(String aKey)
+    {
+        return MetadataProductKeys.segmentsOf(aKey)
+                .filter(s -> s.kind() == MetadataProductKeys.ProductKind.IG
+                        && CDASH_IG_FAMILY.equalsIgnoreCase(s.family()))
+                .isPresent();
     }
 
 

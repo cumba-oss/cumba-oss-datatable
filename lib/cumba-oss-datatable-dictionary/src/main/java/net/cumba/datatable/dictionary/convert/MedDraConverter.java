@@ -108,11 +108,13 @@ import org.jspecify.annotations.Nullable;
  * ({@code LevelScopedHierarchy}'s chain). Keyed per level because a PT name can also be an LLT name
  * (owner fact): the LLT {@code Gamma} under the PT {@code Alpha} is not the PT {@code Gamma}. Cost,
  * measured by {@code MeddraLltLevelHeapProbeTest} on a synthetic release at MedDRA 28.1's published
- * counts (27 163 PTs, 90 471 LLTs; no licensed release on the build machine, OM-2): the engine's
- * load retains about 11 MB more (40 &rarr; 51 MB), and about 26 MB more once the case-folded twin a
- * {@code case_sensitive=false} read builds exists (53 &rarr; 79 MB); the file grows from 22 to 32
- * MB. A file installed before house format 3 has no LLT level: a hierarchy rule reading
- * {@code --LLT} / {@code --LLTCD} reports SKIPPED with the re-install reason
+ * counts (27 163 PTs, 90 471 LLTs; no licensed release on the build machine, OM-2): the LLT level
+ * makes the engine's load retain about 11 MB more, and about 26 MB more once the case-folded twin a
+ * {@code case_sensitive=false} read builds exists; the file grows by about 10 MB. (Only the delta
+ * is stated: the absolute heap of a load moves with what else it keeps, e.g. the {@code LLTCD}
+ * decode pairs {@code ValueMapDictionary} holds since PLAN-corej-engine-cdash-metadata, +3.3 MB.) A
+ * file installed before house format 3 has no LLT level: a hierarchy rule reading {@code --LLT} /
+ * {@code --LLTCD} reports SKIPPED with the re-install reason
  * ({@code RuntimeDictionaryProvider.hierarchyGapDetail}; there is no bare-name fallback for MedDRA,
  * {@code ValueMapDictionary.onHierarchyPath}).
  * </p>

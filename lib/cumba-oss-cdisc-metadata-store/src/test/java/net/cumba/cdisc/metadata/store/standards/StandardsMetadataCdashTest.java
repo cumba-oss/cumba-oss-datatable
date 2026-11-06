@@ -169,4 +169,17 @@ class StandardsMetadataCdashTest
                 .bind(store, StandardsRequest.cdash("cdashig", "2-1", List.of(), List.of()))
                 .isPresent(), "any stored cdashig/<v> binds (CE-D13)");
     }
+
+
+    @Test
+    void aNonCdashKeyNeverBindsAsCdash()
+    {
+        // E9 T2 review L5 — the twin of bindSdtm's C-3b refusal: a CDASH request naming a stored
+        // SDTM IG must not serve that IG in the CDASH slot
+        assertTrue(store.product(MetadataStoreFixtures.IG_KEY).isPresent(),
+                "premise: the store holds " + MetadataStoreFixtures.IG_KEY);
+        assertTrue(StandardsMetadata
+                .bind(store, StandardsRequest.cdash("sdtmig", "3-4", List.of(), List.of()))
+                .isEmpty(), "an SDTM IG is never bound as a CDASH IG");
+    }
 }
