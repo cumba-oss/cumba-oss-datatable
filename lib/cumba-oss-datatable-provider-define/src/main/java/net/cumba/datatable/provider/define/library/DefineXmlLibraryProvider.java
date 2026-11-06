@@ -35,10 +35,11 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Library provider that opens a Define-XML document as a library. The define is loaded through the
- * shared {@link DefineCache}; the library's sources are the datasets the define describes that have
- * a data file and are not marked as having no data, its metadata is the define's, and a validation
- * report the define references is recorded as a library attribute. The provider lists no members of
- * its own.
+ * shared {@link DefineCache}, revalidated first, so a fresh instance reads the define as it is now
+ * ({@link DefineCache#revalidate(URI)}); the library's sources are the datasets the define
+ * describes that have a data file and are not marked as having no data, its metadata is the
+ * define's, and a validation report the define references is recorded as a library attribute. The
+ * provider lists no members of its own.
  */
 @CustomLog
 public class DefineXmlLibraryProvider extends AbstractLibraryProvider
@@ -84,7 +85,11 @@ public class DefineXmlLibraryProvider extends AbstractLibraryProvider
             Map<Property, String> aProperties)
         throws IOException
     {
-        DefineSupport define = DefineCache.sharedInstance().getOrLoad(aUri);
+        // a fresh instance reads the define as it is now: the cache's 2 s window would hand back
+        // a define rewritten since its last check (PLAN-bugfix-define-cache-stamp DC-D3)
+        DefineCache cache = DefineCache.sharedInstance();
+        cache.revalidate(aUri);
+        DefineSupport define = cache.getOrLoad(aUri);
         IMetadataLibrary metadata = DefineMetadataLibrary.from(define);
 
         // Build sources from metadata tables, skipping those without a data file URI

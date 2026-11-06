@@ -3,12 +3,17 @@ package net.cumba.datatable.provider.define.library;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.List;
 import java.util.stream.Stream;
 import net.cumba.cdisc.define.DefineCache;
@@ -19,6 +24,7 @@ import net.cumba.datatable.io.Property;
 import net.cumba.datatable.library.IDataTableLibrary;
 import net.cumba.datatable.library.ILibraryMember;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -398,4 +404,92 @@ class DefineXmlLibraryProviderTest
         assertEquals(0, sources.length, "HasNoData=\"Yes\" must exclude the table");
     }
 
+    // ==================== PLAN-bugfix-define-cache-stamp P2: a fresh instance reads the define as
+    // it is now ====================
+
+    @TempDir
+    Path tempDir;
+
+    private static String defineXml(String aDescription)
+    {
+        return """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <ODM xmlns="http://www.cdisc.org/ns/odm/v1.3" xmlns:def="http://www.cdisc.org/ns/def/v2.1"
+                     xmlns:xlink="http://www.w3.org/1999/xlink" FileOID="F" FileType="Snapshot"
+                     ODMVersion="1.3.2" CreationDateTime="2026-11-06T00:00:00">
+                  <Study OID="S"><GlobalVariables><StudyName>S</StudyName>
+                    <StudyDescription>S</StudyDescription><ProtocolName>S</ProtocolName></GlobalVariables>
+                    <MetaDataVersion OID="MDV" Name="MDV" def:DefineVersion="2.1.0">
+                      <ItemGroupDef OID="IG.DM" Name="DM" Repeating="No" SASDatasetName="DM"
+                          def:Structure="One record per subject" def:ArchiveLocationID="LF.DM">
+                        <Description><TranslatedText xml:lang="en">%s</TranslatedText></Description>
+                        <ItemRef ItemOID="IT.DM.USUBJID" Mandatory="Yes" OrderNumber="1"/>
+                        <def:leaf ID="LF.DM" xlink:href="dm.csv"><def:title>dm.csv</def:title></def:leaf>
+                      </ItemGroupDef>
+                      <ItemDef OID="IT.DM.USUBJID" Name="USUBJID" DataType="text" Length="2"/>
+                    </MetaDataVersion>
+                  </Study>
+                </ODM>
+                """
+                .formatted(aDescription);
+    }
+
+
+    private static String dmLabel(IDataTableLibrary aLibrary)
+    {
+        return java.util.Objects.requireNonNull(aLibrary.getMetadata(), "metadata")
+                .getDataTable("DM").orElseThrow().getLabel();
+    }
+
+
+    /**
+     * P-T1: the define rewritten (a new size, the modification time restored) and the library built
+     * again inside the 2 s window — the shape of a Reload after the manager evicted the instance —
+     * reads the new define: {@code provide} revalidates before it reads (DC-D3). The frozen clock
+     * keeps every read inside the window, so only {@code revalidate} can look.
+     */
+    @Test
+    void provide_afterTheDefineWasRewritten_readsTheNewDefine() throws Exception
+    {
+        Path define = Files.writeString(tempDir.resolve("define.xml"), defineXml("Demographics A"),
+                StandardCharsets.UTF_8);
+        DefineXmlLibraryProvider provider = new DefineXmlLibraryProvider();
+        try (FrozenDefineCache cache = FrozenDefineCache.install())
+        {
+            try (IDataTableLibrary first = provider.provide(define.toUri(), null))
+            {
+                assertEquals("Demographics A", dmLabel(first));
+            }
+            FileTime mtime = Files.getLastModifiedTime(define);
+            Files.writeString(define, defineXml("Demographics (revised)"), StandardCharsets.UTF_8);
+            Files.setLastModifiedTime(define, mtime);
+
+            String label;
+            try (IDataTableLibrary second = provider.provide(define.toUri(), null))
+            {
+                label = dmLabel(second);
+            }
+            assertEquals(2, cache.loads(), "the fresh instance read the define again");
+            assertEquals("Demographics (revised)", label);
+        }
+    }
+
+
+    /** P-T2 (guard): an unchanged define is parsed once for two fresh instances. */
+    @Test
+    void provide_anUnchangedDefine_isParsedOnce() throws Exception
+    {
+        Path define = Files.writeString(tempDir.resolve("define.xml"), defineXml("Demographics A"),
+                StandardCharsets.UTF_8);
+        DefineXmlLibraryProvider provider = new DefineXmlLibraryProvider();
+        try (FrozenDefineCache cache = FrozenDefineCache.install();
+                IDataTableLibrary first = provider.provide(define.toUri(), null);
+                IDataTableLibrary second = provider.provide(define.toUri(), null))
+        {
+            assertNotSame(first, second, "two fresh instances");
+            assertSame(cache.getOrLoad(define.toUri()), cache.getOrLoad(define.toUri()));
+            assertEquals("Demographics A", dmLabel(second));
+            assertEquals(1, cache.loads(), "one parse behind both instances");
+        }
+    }
 }

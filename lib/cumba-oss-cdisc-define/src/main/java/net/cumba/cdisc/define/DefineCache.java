@@ -13,6 +13,8 @@ import java.lang.ref.WeakReference;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.FileTime;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
@@ -29,6 +31,15 @@ import org.jspecify.annotations.Nullable;
 /**
  * The define cache is a cache for the define.xml. This cache uses {@link SoftReference} to keep the
  * define.xml longer than with {@link WeakReference}.
+ *
+ * <p>
+ * An entry is valid while the define's millisecond modification time and its {@link DefineStamp}
+ * (size, full-resolution modification time, status-change time) are both unchanged. For 2 s after
+ * an entry was loaded or last checked it is returned without that check: the window saves the check
+ * (a few metadata reads; on a UNC share network round trips), never a parse, because a valid hit is
+ * never parsed again. A reader that builds a fresh instance calls {@link #revalidate(URI)} first,
+ * so it reads the define as it is now (PLAN-bugfix-define-cache-stamp, DC-D3).
+ * </p>
  */
 public class DefineCache
 {
@@ -143,14 +154,169 @@ public class DefineCache
             {
                 return cached;
             }
-            // we use the last modified date before the load to avoid race conditions
+            // we use the last modified date and the stamp before the load to avoid race
+            // conditions: a rewrite during the load shows as a change (DC-D2)
             long lm = getLastModified(aUri);
+            DefineStamp stamp = stampOf(aUri);
             DefineSupport res = loadDefine(aUri);
             synchronized (cacheMap)
             {
-                cacheMap.put(aUri, new CacheEntry(aUri, res, lm, clock()));
+                cacheMap.put(aUri, new CacheEntry(aUri, res, lm, stamp, clock()));
             }
             return res;
+        }
+    }
+
+
+    /**
+     * Checks the cached define of {@code aUri} against the file now, ignoring the 2 s window, and
+     * drops it when the file changed; the next {@link #getOrLoad(URI)} then reads the define again.
+     * A reader that builds a fresh instance calls this first, so the instance reads the define as
+     * it is now (PLAN-bugfix-define-cache-stamp DC-D3; a detected change evicts, RL-Q2 (a)). An
+     * unchanged entry is kept and its window restarts, as after a valid check in
+     * {@link #getFromEntry(CacheEntry)}. No entry: nothing happens, and nothing is ever loaded.
+     *
+     * <p>
+     * It holds the URI's load lock, so it waits for an in-flight load of the same URI and then
+     * judges what that load stored. The file is read outside the map lock (up to three metadata
+     * reads: the millisecond time, size + modification time, the status-change time; on a UNC
+     * define, network round trips); the map lock is taken only to compare. Lock order: load lock,
+     * then map lock, never the reverse.
+     * </p>
+     *
+     * @param aUri
+     *            the define's URI, as passed to {@link #getOrLoad(URI)}.
+     */
+    public void revalidate(URI aUri)
+    {
+        Object loadLock = loadLocks.computeIfAbsent(aUri, k -> new Object());
+        synchronized (loadLock)
+        {
+            CacheEntry ce;
+            synchronized (cacheMap)
+            {
+                ce = cacheMap.get(aUri);
+            }
+            if (ce == null || ce.getDefine() == null)
+            {
+                return;
+            }
+            long lastModified = getLastModified(ce);
+            DefineStamp stamp = ce.getStamp() != null ? stampOf(aUri) : null;
+            synchronized (cacheMap)
+            {
+                if (cacheMap.get(aUri) != ce)
+                {
+                    // reaped meanwhile (a cleared reference): the next getOrLoad loads anyway
+                    return;
+                }
+                if (matches(ce, lastModified, stamp))
+                {
+                    ce.timestamp = clock();
+                }
+                else
+                {
+                    cacheMap.remove(aUri);
+                }
+            }
+        }
+    }
+
+
+    /**
+     * Whether an entry still matches the file: the millisecond stamp is readable and equal (FU2:
+     * {@link #UNREADABLE} never compares equal, not even to itself), and the entry has no define
+     * stamp or the same one as now ({@code null} now: invalid).
+     */
+    private static boolean matches(CacheEntry aEntry, long aLastModifiedNow,
+            @Nullable DefineStamp aStampNow)
+    {
+        if (aLastModifiedNow == UNREADABLE || aEntry.getLastModified() != aLastModifiedNow)
+        {
+            return false;
+        }
+        DefineStamp stored = aEntry.getStamp();
+        return stored == null || stored.equals(aStampNow);
+    }
+
+    /**
+     * The define stamp: the parts of manager-local's {@code FileStamp.sameCacheStamp} (size,
+     * full-resolution modification time, status-change time), read by the cache itself because no
+     * caller has a stamp to hand over (DC-D1). There is no file key: it can be unstable between two
+     * reads on CIFS {@code noserverino} / sshfs without {@code use_ino} (RL-D10). Windows has no
+     * status-change time, so there it is size + modification time (100 ns on NTFS), and a same-size
+     * rewrite with the full-resolution time restored is not seen (DC-D7).
+     *
+     * @param size
+     *            the file's size in bytes.
+     * @param modified
+     *            the full-resolution modification time ({@link FileTime#toString()}).
+     * @param changed
+     *            the status-change time ({@code unix:ctime}), {@code null} where it cannot be read.
+     */
+    record DefineStamp(long size, String modified, @Nullable String changed)
+    {
+    }
+
+    /**
+     * The define stamp of {@code aUri} now: the host route's path when the resolver accepts the
+     * URI's host, else {@link URIHelper#asFile(URI)}, as {@link #getLastModified(URI)}. Size and
+     * modification time come from one attribute read. The status-change time reader is the third
+     * copy of one rule (manager-local {@code FileStamp.changeTimeOf},
+     * {@code RemoteDataTableManagerBackendImpl.changeTimeOf}).
+     *
+     * @param aUri
+     *            the define's URI.
+     * @return the stamp; {@code null} for a non-{@code file:} URI, a missing file, a folder, or a
+     *         read failure.
+     */
+    @Nullable
+    DefineStamp stampOf(URI aUri)
+    {
+        Path path;
+        BasicFileAttributes attrs;
+        try
+        {
+            path = hostPath(aUri);
+            if (path == null)
+            {
+                File f = URIHelper.asFile(aUri);
+                if (f == null)
+                {
+                    return null;
+                }
+                path = f.toPath();
+            }
+            attrs = Files.readAttributes(path, BasicFileAttributes.class);
+        }
+        catch (IOException | UnsupportedOperationException | IllegalArgumentException
+                | SecurityException ex)
+        {
+            LOGGER.log(Level.TRACE, () -> "No define stamp of " + aUri + ": " + ex);
+            return null;
+        }
+        if (!attrs.isRegularFile())
+        {
+            return null;
+        }
+        return new DefineStamp(attrs.size(), attrs.lastModifiedTime().toString(),
+                changeTimeOf(path));
+    }
+
+
+    /** The status-change time ({@code unix:ctime}), {@code null} where it cannot be read. */
+    private static @Nullable String changeTimeOf(Path aPath)
+    {
+        try
+        {
+            return Files.getAttribute(aPath, "unix:ctime") instanceof FileTime t ? t.toString()
+                    : null;
+        }
+        catch (IOException | UnsupportedOperationException | IllegalArgumentException
+                | SecurityException ex)
+        {
+            LOGGER.log(Level.TRACE, () -> "No status-change time of " + aPath + ": " + ex);
+            return null;
         }
     }
 
@@ -241,6 +407,15 @@ public class DefineCache
     }
 
 
+    /**
+     * The entry's define while it is valid, else {@code null}. Inside the 2 s window it is returned
+     * unchecked (the window saves the check, never a parse); past it, the millisecond stamp and the
+     * define stamp are compared, and a valid check restarts the window.
+     *
+     * @param aEntry
+     *            the cache entry.
+     * @return the cached define, or {@code null} when it is cleared or stale.
+     */
     protected @Nullable DefineSupport getFromEntry(CacheEntry aEntry)
     {
         DefineSupport res = aEntry.getDefine();
@@ -257,9 +432,11 @@ public class DefineCache
         }
 
         long lastModified = getLastModified(aEntry);
-        if (lastModified == UNREADABLE || aEntry.getLastModified() != lastModified)
+        // FU2: an unreadable host-route stamp never compares equal, not even to itself (matches);
+        // an entry without a define stamp (a non-file URI) is checked by its ms stamp alone
+        DefineStamp stamp = aEntry.getStamp() != null ? stampOf(aEntry.getUri()) : null;
+        if (!matches(aEntry, lastModified, stamp))
         {
-            // FU2: an unreadable host-route stamp never compares equal, not even to itself
             return null;
         }
 
@@ -355,11 +532,26 @@ public class DefineCache
         @Setter
         private long lastModified;
 
+        /**
+         * The define stamp read before the load (DC-D2), {@code null} when none could be read (a
+         * non-{@code file:} URI): such an entry is checked by {@link #lastModified} alone.
+         */
+        @Getter
+        private final @Nullable DefineStamp stamp;
+
         CacheEntry(URI aUri, DefineSupport aDefine, long aLastModified, long aNow)
+        {
+            this(aUri, aDefine, aLastModified, null, aNow);
+        }
+
+
+        CacheEntry(URI aUri, DefineSupport aDefine, long aLastModified,
+                @Nullable DefineStamp aStamp, long aNow)
         {
             uri = aUri;
             ref = new SoftReference<>(aDefine);
             lastModified = aLastModified;
+            stamp = aStamp;
             timestamp = aNow;
         }
 

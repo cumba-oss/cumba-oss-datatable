@@ -214,7 +214,10 @@ class LibraryLoadSupport
 
     private IMetadataLibrary loadMetadata(URI aUri) throws IOException
     {
-        DefineSupport define = DefineCache.sharedInstance().getOrLoad(aUri);
+        // a fresh build or an attach reads the define as it is now (DC-D3)
+        DefineCache defines = DefineCache.sharedInstance();
+        defines.revalidate(aUri);
+        DefineSupport define = defines.getOrLoad(aUri);
         return DefineMetadataLibrary.from(define);
     }
 }
