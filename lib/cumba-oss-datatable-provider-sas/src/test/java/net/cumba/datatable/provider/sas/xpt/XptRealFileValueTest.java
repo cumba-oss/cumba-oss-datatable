@@ -35,12 +35,20 @@ import org.junit.jupiter.api.Test;
  *
  * <p>
  * <b>The expected values come from an EXTERNAL oracle, never from this stack.</b> Every cell of
- * every fixture under {@code testdata/xpt/01_plain} was cross-checked against
- * {@code pandas.read_sas(format="xport")} (pandas 3.0.1 — an independent XPORT implementation with
- * its own bit-exact IBM-hex-float decoder in {@code pandas/io/sas/sas_xport.py}), and the column
- * labels, stored lengths and stored format names against ReadStat via
- * {@code pyreadstat.read_xport}. The numbers below are what those report. Asserting against this
- * product's own XPT writer would only prove the two halves agree with each other.
+ * every fixture under {@code testdata/xpt/01_plain}, and the column labels, stored lengths and
+ * stored format names, were cross-checked against ReadStat ({@code pyreadstat.read_xport}; R's
+ * {@code haven::read_xpt} uses the same library). The numbers below are what it reports. Asserting
+ * against this product's own XPT writer would only prove the two halves agree with each other.
+ * </p>
+ *
+ * <p>
+ * pandas ({@code pandas.read_sas(format="xport")}, an independent XPORT implementation) was the
+ * first cell oracle here and agrees with ReadStat on every cell of these fixtures but one kind - it
+ * decodes the zeros of {@code adsl.xpt}, {@code adcibc.xpt} and {@code send_1_bg.xpt} as
+ * {@code 5.4E-79} (pandas 3.1.1). It is no oracle for a row COUNT at all: for observations of up to
+ * 80 bytes its {@code _record_count} subtracts every 8-byte-aligned group of blanks in the file's
+ * last 80 bytes as padding, so it drops the last row of any such file whose last card holds blanks
+ * ({@code suppdm.xpt} of the DatasetJson sdtm-big data: 8999 rows, ReadStat 9000).
  * </p>
  */
 class XptRealFileValueTest
@@ -104,7 +112,8 @@ class XptRealFileValueTest
      * The IBM-hex-float decoder over every stored width. {@code small_dif_num_len.xpt} holds one
      * value written as an 8-, 7-, 6-, 5-, 4- and 3-byte numeric, so it exercises
      * {@link XptVarParser#ibmToIeee}'s short-length arm — {@code mantissa << ((8 - aLength) * 8)} —
-     * at every width SAS can write. pandas returns exactly these doubles for the same file.
+     * at every width SAS can write. ReadStat (and pandas) return exactly these doubles for the same
+     * file.
      */
     @Test
     void truncatedIbmFloatsDecodeAtEveryStoredWidth() throws IOException
@@ -243,7 +252,7 @@ class XptRealFileValueTest
         assertEquals(List.of("TRTSDT", "TRTEDT", "DISONSDT", "VISIT1DT", "RFENDT"), formatted);
 
         // row 0 values. SAS date numerics are handed on unconverted by design; 19725 is the cell
-        // pandas renders as 2014-01-02 for this file.
+        // ReadStat renders as 2014-01-02 for this file.
         assertEquals("CDISCPILOT01", t.getValue(0, 0));
         assertEquals("01-701-1015", t.getValue(0, 1));
         assertEquals(19725.0, num(t, 0, m.getColumn("TRTSDT").getIndex()));
