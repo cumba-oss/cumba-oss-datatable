@@ -1,5 +1,8 @@
 package net.cumba.datatable.provider.define.library;
 
+// OSS-IDENTITY provider-define: byte-identical in cumba-datatable-cdisc and cumba-oss-datatable.
+// Edit in cumba-datatable-cdisc, then copy; check_oss_identity.py fails on any divergence.
+
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.net.URI;

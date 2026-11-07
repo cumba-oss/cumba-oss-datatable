@@ -1,5 +1,8 @@
 package net.cumba.datatable.manager.local.testsupport;
 
+// OSS-IDENTITY manager-local-host-route: byte-identical in cumba-oss-datatable too.
+// Edit in cumba-datatable-manager-local, then copy; check_oss_identity.py fails on any divergence.
+
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.net.URI;
