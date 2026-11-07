@@ -87,7 +87,8 @@ class ObservationIteratorXptTest
     @Test
     void testHasNextWithAllSpaces() throws IOException
     {
-        // A buffer full of spaces (SENTINEL) means no real data
+        // A blank frame inside the final 80-byte record, followed by end of file, is record
+        // padding (TS-140), so no observation is read
         DatasetXpt ds = createMockDataset(4);
         byte[] data =
         {
