@@ -282,48 +282,54 @@ class ObservationIteratorXptTest
     // reachable, including the two the predecessor bound `i < buffer.length - 20` skipped:
     // exactly-fits and split-across-reads. Both produced a garbage row built from the NEXT
     // member's descriptor records, and XPT stores no row count so nothing downstream noticed.
+    // A header record always starts an 80-byte record, so the layouts below put the tag on a
+    // record boundary of the data section, as a TS-140 writer would; the reader takes the tag
+    // text anywhere else for a value.
 
 
     @Test
     void aHeaderRecordFillingTheWholeBufferIsNotAnObservation() throws IOException
     {
         // observationSize == the tag length, so `buffer.length - 20` is 0 and the old bound
-        // `i < 0` could never hold: the tag was always read as data.
+        // `i < 0` could never hold: the tag was always read as data. Four rows fill the first
+        // record, so the tag fills the fifth buffer.
         DatasetXpt ds = createMockDataset(HEADER_TAG.length());
-        byte[] data = concat(row(HEADER_TAG.length(), 'A'), HEADER_TAG.getBytes(ISO_8859_1));
+        byte[] data = concat(row(80, 'A'), HEADER_TAG.getBytes(ISO_8859_1), row(60, ' '));
 
         ObservationIteratorXpt iter = new ObservationIteratorXpt(ds,
                 new ByteArrayInputStream(data));
-        assertEquals(1, drain(iter), "the HEADER RECORD tag is not a row");
+        assertEquals(4, drain(iter), "the HEADER RECORD tag is not a row");
     }
 
 
     @Test
     void aHeaderRecordExactlyFillingTheRestOfTheBufferIsNotAnObservation() throws IOException
     {
-        // 25-byte observations: the tag starts at index 5 of the second buffer and all 20 of its
-        // bytes are present, but the old strict `<` skipped the comparison at i == 5 == checkEnd.
+        // 25-byte observations, 3 rows and 5 bytes of padding: the tag starts at index 5 of the
+        // fourth buffer and all 20 of its bytes are present, but the old strict `<` skipped the
+        // comparison at i == 5 == checkEnd.
         DatasetXpt ds = createMockDataset(25);
-        byte[] data = concat(row(25, 'A'), row(5, ' '), HEADER_TAG.getBytes(ISO_8859_1));
+        byte[] data = concat(row(75, 'A'), row(5, ' '), HEADER_TAG.getBytes(ISO_8859_1),
+                row(60, ' '));
 
         ObservationIteratorXpt iter = new ObservationIteratorXpt(ds,
                 new ByteArrayInputStream(data));
-        assertEquals(1, drain(iter));
+        assertEquals(3, drain(iter));
     }
 
 
     @Test
     void aHeaderRecordSplitAcrossTwoReadsIsNotAnObservation() throws IOException
     {
-        // 30-byte observations: the second buffer holds 20 bytes of padding then only the first
-        // 10 bytes of the tag. The remaining 10 are completed from the stream.
+        // 30-byte observations, 2 rows: the third buffer holds 20 bytes of padding then only the
+        // first 10 bytes of the tag. The remaining 10 are completed from the stream.
         DatasetXpt ds = createMockDataset(30);
-        byte[] data = concat(row(30, 'A'), row(20, ' '), HEADER_TAG.getBytes(ISO_8859_1),
+        byte[] data = concat(row(60, 'A'), row(20, ' '), HEADER_TAG.getBytes(ISO_8859_1),
                 row(60, ' '));
 
         ObservationIteratorXpt iter = new ObservationIteratorXpt(ds,
                 new ByteArrayInputStream(data));
-        assertEquals(1, drain(iter));
+        assertEquals(2, drain(iter));
     }
 
 
@@ -332,15 +338,16 @@ class ObservationIteratorXptTest
     {
         // The discriminator must stay the FULL 20-byte tag. Weakening it to a prefix match would
         // end the dataset early on ordinary character data - here a value that shares the tag's
-        // first 15 bytes - and silently drop every remaining row.
-        DatasetXpt ds = createMockDataset(25);
-        byte[] lookalike = "HEADER RECORD**HELLO12345".getBytes(ISO_8859_1);
-        assertEquals(25, lookalike.length);
-        byte[] data = concat(row(25, 'A'), lookalike);
+        // first 15 bytes - and silently drop every remaining row. The look-alike starts a record,
+        // where a real tag could be.
+        DatasetXpt ds = createMockDataset(20);
+        byte[] lookalike = "HEADER RECORD**HELLO".getBytes(ISO_8859_1);
+        assertEquals(20, lookalike.length);
+        byte[] data = concat(row(80, 'A'), lookalike, row(60, ' '));
 
         ObservationIteratorXpt iter = new ObservationIteratorXpt(ds,
                 new ByteArrayInputStream(data));
-        assertEquals(2, drain(iter), "a tag look-alike is data, not a header");
+        assertEquals(5, drain(iter), "a tag look-alike is data, not a header");
     }
 
 
@@ -349,10 +356,11 @@ class ObservationIteratorXptTest
     {
         // The split-tag completion reads 10 bytes ahead. When they do not complete the tag those
         // bytes are real observation data and must reappear in the following rows - otherwise the
-        // fix for the split case would itself drop data.
+        // fix for the split case would itself drop data. The tag's first 10 bytes start the
+        // second record, where a real tag could be.
         DatasetXpt ds = createMockDataset(30);
-        byte[] data = concat(row(30, 'A'), row(20, ' '), "HEADER REC".getBytes(ISO_8859_1),
-                row(30, 'B'));
+        byte[] data = concat(row(60, 'A'), row(20, ' '), "HEADER REC".getBytes(ISO_8859_1),
+                row(30, 'B'), row(40, ' '));
 
         ObservationIteratorXpt iter = new ObservationIteratorXpt(ds,
                 new ByteArrayInputStream(data));
@@ -361,11 +369,12 @@ class ObservationIteratorXptTest
         {
             rows.add(new String(valueOf(iter.next()), ISO_8859_1));
         }
-        assertEquals(3, rows.size());
+        assertEquals(4, rows.size());
         assertEquals("A".repeat(30), rows.get(0));
-        // row 2 = 20 spaces + "HEADER REC": the look-ahead bytes are the ones after it
-        assertEquals(" ".repeat(20) + "HEADER REC", rows.get(1));
-        assertEquals("B".repeat(30), rows.get(2));
+        assertEquals("A".repeat(30), rows.get(1));
+        // row 3 = 20 spaces + "HEADER REC": the look-ahead bytes are the ones after it
+        assertEquals(" ".repeat(20) + "HEADER REC", rows.get(2));
+        assertEquals("B".repeat(30), rows.get(3));
     }
 
     private static final String HEADER_TAG = XptConstants.HEADER_TAG;
