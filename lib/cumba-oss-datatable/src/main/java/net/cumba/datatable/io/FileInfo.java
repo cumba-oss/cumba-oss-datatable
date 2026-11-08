@@ -4,8 +4,13 @@ import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
 
 import lombok.Builder;
 import lombok.NonNull;
@@ -28,6 +33,12 @@ public class FileInfo
 {
 
     private static final Logger LOGGER = System.getLogger(FileInfo.class.getName());
+
+    /** The bound of the compiled-pattern cache. */
+    private static final int MAX_CACHED_PATTERNS = 512;
+
+    /** Compiled name patterns by their text; empty for one that does not compile. */
+    private static final Map<String, Optional<Pattern>> PATTERNS = new ConcurrentHashMap<>();
 
     /**
      * Create a combined FileInfo that matches all elements that would match at least one of the
@@ -131,9 +142,11 @@ public class FileInfo
 
     /**
      * Find the first {@link FileInfo} in the given list whose extension matches the extension of
-     * the given file name (case insensitive). Returns {@code null} when the file name has no
-     * extension or when no matching FileInfo is found. With ambiguous extensions the first match in
-     * iteration order wins.
+     * the given file name (case insensitive) <b>and</b> whose {@link #matchesName name pattern}
+     * matches the whole name: {@code pom.xml} is not a Define-XML ({@code (?i)define\.xml}),
+     * {@code Define.XML} is (PLAN-explorer-view T2 M-H1). Returns {@code null} when the file name
+     * has no extension or when no matching FileInfo is found. With ambiguous extensions the first
+     * match in iteration order wins.
      *
      * @param aFileName
      *            the file name to inspect (may be {@code null}).
@@ -156,12 +169,61 @@ public class FileInfo
         String ext = aFileName.substring(dot + 1);
         for (FileInfo fi : aInfos)
         {
-            if (ext.equalsIgnoreCase(fi.getFileExtension()))
+            if (ext.equalsIgnoreCase(fi.getFileExtension()) && fi.matchesName(aFileName))
             {
                 return fi;
             }
         }
         return null;
+    }
+
+
+    /**
+     * Whether a file name matches this info's file name pattern ({@code fileNamePattern}) as a
+     * whole (a regular expression, as the file filters of the choosers use it). A blank pattern, or
+     * one that is not a valid regular expression, matches every name: the extension alone then
+     * decides, as it did before the pattern was honoured.
+     *
+     * @param aFileName
+     *            the file name (no folder).
+     * @return the answer.
+     */
+    public boolean matchesName(String aFileName)
+    {
+        Pattern p = compiled(fileNamePattern);
+        return p == null || p.matcher(aFileName).matches();
+    }
+
+
+    private static @Nullable Pattern compiled(@Nullable String aPattern)
+    {
+        if (aPattern == null || aPattern.isBlank())
+        {
+            return null;
+        }
+        if (PATTERNS.size() > MAX_CACHED_PATTERNS)
+        {
+            // patterns come from the registered suppliers (and a remote server's): a few dozen;
+            // the bound only keeps a misbehaving peer from growing the cache without end
+            PATTERNS.clear();
+        }
+        return PATTERNS.computeIfAbsent(aPattern, FileInfo::compile).orElse(null);
+    }
+
+
+    private static Optional<Pattern> compile(String aPattern)
+    {
+        try
+        {
+            return Optional.of(Pattern.compile(aPattern));
+        }
+        catch (PatternSyntaxException e)
+        {
+            LOGGER.log(Level.WARNING,
+                    "FileInfo pattern \"{0}\" is not a regular expression; its extension alone decides: {1}",
+                    aPattern, e.getMessage());
+            return Optional.empty();
+        }
     }
 
 

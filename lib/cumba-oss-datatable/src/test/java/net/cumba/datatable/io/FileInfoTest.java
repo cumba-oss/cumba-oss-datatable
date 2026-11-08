@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.regex.Pattern;
@@ -264,6 +265,50 @@ class FileInfoTest
         FileInfo found = FileInfo.findByFileName("data.csv", java.util.List.of(first, second));
         assertNotNull(found);
         assertEquals("First CSV (*.csv)", found.getDescription());
+    }
+
+
+    /**
+     * The name pattern is honoured, not only the extension (PLAN-explorer-view T2 M-H1): a
+     * Define-XML info ({@code xml}, {@code (?i)define\.xml}) does not claim every XML file.
+     */
+    @Test
+    void testFindByFileNameHonoursTheNamePattern()
+    {
+        FileInfo define = FileInfo.create("xml", "(?i)define\\.xml", "Define XML (define.xml)",
+                "3c901eb0-f7c4-489d-94b4-0136ee99b97a");
+        assertNull(FileInfo.findByFileName("pom.xml", java.util.List.of(define)));
+        assertNull(FileInfo.findByFileName("my-define.xml", java.util.List.of(define)),
+                "the pattern matches the whole name");
+        assertSame(define, FileInfo.findByFileName("define.xml", java.util.List.of(define)));
+        assertSame(define, FileInfo.findByFileName("Define.XML", java.util.List.of(define)));
+        assertTrue(define.matchesName("DEFINE.xml"));
+        assertFalse(define.matchesName("pom.xml"));
+    }
+
+
+    /** A narrower info first does not hide a wider one of the same extension behind it. */
+    @Test
+    void testFindByFileNameSkipsANarrowerPatternForTheNextInfo()
+    {
+        FileInfo define = FileInfo.create("xml", "(?i)define\\.xml", "Define XML (define.xml)",
+                "3c901eb0-f7c4-489d-94b4-0136ee99b97a");
+        FileInfo xml = FileInfo.createFor("xml", "XML", "0b0e3f5e-6f43-4c39-9a51-6c0b6f6d1a11");
+        assertSame(xml, FileInfo.findByFileName("pom.xml", java.util.List.of(define, xml)));
+        assertSame(define, FileInfo.findByFileName("define.xml", java.util.List.of(define, xml)));
+    }
+
+
+    /** A blank or broken pattern leaves the extension alone to decide (the former rule). */
+    @Test
+    void testFindByFileNameWithoutAUsablePatternMatchesTheExtension()
+    {
+        FileInfo blank = FileInfo.create("csv", " ", "CSV", "5a7a5f3e-2b71-4bb3-8c39-4d1f0e1b8a21");
+        FileInfo broken = FileInfo.create("tsv", "(?i)[", "TSV",
+                "6b8b6a4f-3c82-4cc4-9d4a-5e2a1f2c9b32");
+        assertSame(blank, FileInfo.findByFileName("data.csv", java.util.List.of(blank)));
+        assertSame(broken, FileInfo.findByFileName("data.TSV", java.util.List.of(broken)));
+        assertTrue(broken.matchesName("anything"));
     }
 
     // ==================== UUID required ====================
