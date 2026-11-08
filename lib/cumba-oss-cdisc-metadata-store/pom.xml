@@ -35,6 +35,16 @@
         <repo.root.dir>${project.basedir}/../..</repo.root.dir>
 
         <mockito.agent>-javaagent:${org.mockito:mockito-core:jar}</mockito.agent>
+        <!-- Pitest floors (test-strength programme, TS-Q1 / TS-Q6): seated 2026-11-08 from the module's
+             first cold measurement - the KILLED-only rate minus 2 points, truncated, line coverage
+             the same way. Never lowered; re-seated from a cold run after every kill wave. The
+             measured figures live in the gate records, never in this pom. -->
+        <pitest.mutation.target>91</pitest.mutation.target>
+        <pitest.coverage.target>91</pitest.coverage.target>
+        <pitest.test.strength.target>93</pitest.test.strength.target>
+        <!-- JaCoCo line floor of this module (test-strength programme, TS-Q1): the measured
+             line ratio minus 0.02, truncated to two decimals; never lowered. -->
+        <jacoco.line.coverage>0.92</jacoco.line.coverage>
     </properties>
 
     <dependencies>
