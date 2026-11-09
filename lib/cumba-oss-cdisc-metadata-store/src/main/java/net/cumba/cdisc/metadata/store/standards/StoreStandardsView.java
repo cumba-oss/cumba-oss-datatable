@@ -1989,7 +1989,8 @@ public final class StoreStandardsView implements StandardsView
                 // ADaM variables don't carry a "role" attribute the way SDTM does; leave absent.
                 // ⚠ Removed rather than never-added: an ADaM payload that started publishing one
                 // would otherwise silently turn `natural_key_variables` (a role-set filter over
-                // this very row) from empty into a live answer on ADaM datasets.
+                // this very row, which SKIPs the rule when a row naming a dataset column carries
+                // no role) from a SKIP into a live answer on ADaM datasets.
                 attrs.remove(ATTR_ROLE);
                 seen.putIfAbsent(name, new StandardVariable(name, attrs, tagged.provenance()));
             }
