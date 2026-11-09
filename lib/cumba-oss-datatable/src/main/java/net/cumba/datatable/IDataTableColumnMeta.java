@@ -82,13 +82,30 @@ public interface IDataTableColumnMeta
     String META_KEY_CATALOG_FORMAT_SUPPLIED = META_KEY_CATALOG_PREFIX + "formatSupplied";
 
     /**
+     * Metadata key carrying the column's {@code MIS_ERROR} count as a {@link Long}: how many cells
+     * the reader could not represent and stored as {@code MIS_ERROR} (written by the RDS and
+     * Parquet readers and the R / Python environments' copy). It describes the load, not the data:
+     * a written file holds the cells themselves, so {@link #isLoadTimeAnnotation} lets every writer
+     * leave it out (PLAN-bugfix-uint64-as-long T2 review L2).
+     */
+    String META_KEY_MIS_ERROR_COUNT = "mis_error_count";
+
+    /**
+     * Metadata key carrying the column's load warnings, a list of texts (the same readers as
+     * {@link #META_KEY_MIS_ERROR_COUNT}). A load-time annotation: a reader of a written file would
+     * otherwise repeat a warning about cells it never saw.
+     */
+    String META_KEY_LOAD_WARNINGS = "load_warnings";
+
+    /**
      * Whether a metadata key annotates the column as <b>loaded or displayed</b> rather than
      * describing the data: the two load-time format flags
      * ({@link #META_KEY_HAS_UNMAPPED_FORMAT_VALUES}, {@link #META_KEY_DISPLAY_FORMAT_UNAVAILABLE}),
      * every {@link #META_KEY_CATALOG_PREFIX catalog} key, and every key the display fill writes
      * from the library's define, prefix {@code .define.} (PLAN-feature-metadata-view: what the
-     * define says about the library as opened, not the data). A writer skips these keys, so a file
-     * never carries them back as live values.
+     * define says about the library as opened, not the data), and the load's own count and warnings
+     * ({@link #META_KEY_MIS_ERROR_COUNT}, {@link #META_KEY_LOAD_WARNINGS}). A writer skips these
+     * keys, so a file never carries them back as live values.
      *
      * @param aKey
      *            the metadata key.
@@ -98,6 +115,7 @@ public interface IDataTableColumnMeta
     {
         return META_KEY_HAS_UNMAPPED_FORMAT_VALUES.equals(aKey)
                 || META_KEY_DISPLAY_FORMAT_UNAVAILABLE.equals(aKey)
+                || META_KEY_MIS_ERROR_COUNT.equals(aKey) || META_KEY_LOAD_WARNINGS.equals(aKey)
                 || aKey.startsWith(META_KEY_CATALOG_PREFIX) || aKey.startsWith(".define.");
     }
 

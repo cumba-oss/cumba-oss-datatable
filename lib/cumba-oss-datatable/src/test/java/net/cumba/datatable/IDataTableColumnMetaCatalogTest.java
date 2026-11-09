@@ -51,6 +51,26 @@ class IDataTableColumnMetaCatalogTest
     }
 
 
+    /**
+     * PLAN-bugfix-uint64-as-long T2 review L2: a reader's MIS_ERROR count and its load warnings
+     * describe the load, so a writer skips them (an exported file reloaded would otherwise repeat
+     * "2 values are not representable" over cells that are now plain missing values). The literals
+     * are the keys the readers write.
+     */
+    @Test
+    void theLoadCountAndTheLoadWarningsAreLoadTimeAnnotations()
+    {
+        assertEquals("mis_error_count", IDataTableColumnMeta.META_KEY_MIS_ERROR_COUNT);
+        assertEquals("load_warnings", IDataTableColumnMeta.META_KEY_LOAD_WARNINGS);
+        assertTrue(IDataTableColumnMeta.isLoadTimeAnnotation("mis_error_count"));
+        assertTrue(IDataTableColumnMeta.isLoadTimeAnnotation("load_warnings"));
+        for (String userKey : List.of("mis_error", "warnings", "load_warning", "Load_Warnings"))
+        {
+            assertFalse(IDataTableColumnMeta.isLoadTimeAnnotation(userKey), userKey);
+        }
+    }
+
+
     @Test
     void theReadersAnswerTheSuppliedFlags()
     {
