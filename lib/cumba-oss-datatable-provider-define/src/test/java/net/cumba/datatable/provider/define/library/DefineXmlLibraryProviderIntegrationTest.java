@@ -1,5 +1,8 @@
 package net.cumba.datatable.provider.define.library;
 
+// OSS-IDENTITY provider-define: byte-identical in cumba-datatable-cdisc and cumba-oss-datatable.
+// Edit in cumba-datatable-cdisc, then copy; check_oss_identity.py fails on any divergence.
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -22,6 +25,8 @@ import net.cumba.cdisc.define.ItemRef;
 import net.cumba.cdisc.define.Leaf;
 import net.cumba.cdisc.define.MetaDataVersion;
 import net.cumba.cdisc.define.ODM;
+import net.cumba.cdisc.define.Standard;
+import net.cumba.cdisc.define.Standards;
 import net.cumba.cdisc.define.Study;
 import net.cumba.cdisc.define.SupplementalDoc;
 import net.cumba.datatable.impl.library.dblib.DataBrowserLibrary;
@@ -127,8 +132,8 @@ class DefineXmlLibraryProviderIntegrationTest
         assertEquals(1, props.size());
         Property p = props.get(0);
         assertEquals(ILibraryProvider.LIBRARY_NAME_PROPERTY_NAME, p.name());
-        // study name + standard + version = "STUDY-A - SDTM-IG 3.4"
-        assertEquals("STUDY-A - SDTM-IG 3.4", p.defaultValue());
+        // the family of the standard, without study name or version
+        assertEquals("SDTM", p.defaultValue());
     }
 
 
@@ -144,9 +149,10 @@ class DefineXmlLibraryProviderIntegrationTest
         DefineXmlLibraryProvider provider = new DefineXmlLibraryProvider();
         List<Property> props = provider.getProviderProperties(uri, null);
 
-        // even if load fails, the property is still returned (with URI-derived default)
+        // even if load fails, the property is still returned; an unreadable define names no
+        // standard, so it proposes DATA (SN-D3)
         assertEquals(1, props.size());
-        assertNotNull(props.get(0).defaultValue());
+        assertEquals("DATA", props.get(0).defaultValue());
     }
 
     // ==================== provide() ====================
@@ -173,7 +179,7 @@ class DefineXmlLibraryProviderIntegrationTest
             // The same object as lib, which the enclosing try-with-resources closes.
             @SuppressWarnings("PMD.CloseResource")
             DataBrowserLibrary dbLib = assertInstanceOf(DataBrowserLibrary.class, lib);
-            assertEquals("STUDY-B - SDTM-IG 3.4", dbLib.getName());
+            assertEquals("SDTM", dbLib.getName());
             assertEquals(1, dbLib.getBean().getSources().length);
             assertEquals("DM", dbLib.getBean().getSources()[0].getName());
             // no validation-report supplemental doc → no attribute
@@ -247,7 +253,7 @@ class DefineXmlLibraryProviderIntegrationTest
 
 
     @Test
-    void provide_studyName_withoutStandardName_isJustStudyName() throws IOException
+    void provide_withoutStandard_isData() throws IOException
     {
         URI uri = uniqueUri("study-only");
         // MetaDataVersion without standardName
@@ -259,13 +265,13 @@ class DefineXmlLibraryProviderIntegrationTest
         DefineXmlLibraryProvider provider = new DefineXmlLibraryProvider();
         try (IDataTableLibrary lib = provider.provide(uri, null))
         {
-            assertEquals("PLAIN-STUDY", lib.getName());
+            assertEquals("DATA", lib.getName());
         }
     }
 
 
     @Test
-    void provide_studyName_withStandardNameButNoVersion() throws IOException
+    void provide_withStandardNameButNoVersion_isTheFamily() throws IOException
     {
         URI uri = uniqueUri("std-no-ver");
         MetaDataVersion mdv = MetaDataVersion.builder().oid("M.1").name("V1")
@@ -277,8 +283,78 @@ class DefineXmlLibraryProviderIntegrationTest
         DefineXmlLibraryProvider provider = new DefineXmlLibraryProvider();
         try (IDataTableLibrary lib = provider.provide(uri, null))
         {
-            assertEquals("S - SDTM-IG", lib.getName());
+            assertEquals("SDTM", lib.getName());
         }
+    }
+
+    // ==================== The proposed family, end to end ====================
+
+
+    private static Standard ig(String aName)
+    {
+        return Standard.builder().oid("STD." + aName).name(aName).type("IG").version("1.0").build();
+    }
+
+
+    /**
+     * The property's default and {@code provide}'s name are the same proposal (SN-D4): a Define-XML
+     * 2.1 with these standards, or a 2.0 {@code def:StandardName} when none.
+     */
+    @ParameterizedTest(name = "{0} -> {2}")
+    @MethodSource("proposalCases")
+    void proposal_isTheFamily_inThePropertyAndInProvide(String aCaseName,
+            Supplier<MetaDataVersion> aMdv, String aExpected)
+        throws IOException
+    {
+        URI uri = uniqueUri("family");
+        DefineSupport stub = buildSupport(uri, aMdv.get(),
+                GlobalVariables.builder().studyName("STUDY-F").build());
+        DefineCache.sharedInstance().setDefineLoader(_ -> stub);
+
+        DefineXmlLibraryProvider provider = new DefineXmlLibraryProvider();
+        Property prop = provider.getProviderProperties(uri, null).get(0);
+        assertEquals(aExpected, prop.defaultValue(), aCaseName);
+        try (IDataTableLibrary lib = provider.provide(uri, null))
+        {
+            assertEquals(aExpected, lib.getName(), aCaseName);
+        }
+        // the property's default is what resolveLibraryName looks the user's value up by: an
+        // explicit value under the property is taken as the name
+        try (IDataTableLibrary lib = provider.provide(uri, null, Map.of(prop, "TYPED")))
+        {
+            assertEquals("TYPED", lib.getName(), aCaseName);
+        }
+    }
+
+
+    private static Stream<Arguments> proposalCases()
+    {
+        return Stream.of(//
+                Arguments.of("SDTMIG", mdv21(ig("SDTMIG")), "SDTM"),
+                Arguments.of("ADaMIG", mdv21(ig("ADaMIG")), "ADAM"),
+                Arguments.of("SENDIG-DART", mdv21(ig("SENDIG-DART")), "SEND"),
+                Arguments.of("CDASHIG", mdv21(ig("CDASHIG")), "CDASH"),
+                Arguments.of("two families, SDTM first", mdv21(ig("SDTMIG-MD"), ig("ADaMIG")),
+                        "SDTM"),
+                Arguments.of("two families, ADaM first", mdv21(ig("ADaMIG"), ig("SDTMIG")), "ADAM"),
+                Arguments.of("an IG of no family skipped", mdv21(ig("TIG"), ig("SENDIG")), "SEND"),
+                Arguments.of("only an IG of no family", mdv21(ig("TIG")), "DATA"),
+                Arguments.of("only CT",
+                        mdv21(Standard.builder().oid("STD.CT").name("SDTM").type("CT").build()),
+                        "DATA"),
+                Arguments.of("2.0 ADaM-IG",
+                        (Supplier<MetaDataVersion>) () -> MetaDataVersion.builder().oid("M.1")
+                                .name("V1").standardName("ADaM-IG").build(),
+                        "ADAM"),
+                Arguments.of("no standard", (Supplier<MetaDataVersion>) () -> MetaDataVersion
+                        .builder().oid("M.1").name("V1").build(), "DATA"));
+    }
+
+
+    private static Supplier<MetaDataVersion> mdv21(Standard... aStandards)
+    {
+        return () -> MetaDataVersion.builder().oid("M.1").name("V1").defineVersion("2.1.0")
+                .standards(Standards.builder().standards(List.of(aStandards)).build()).build();
     }
 
     // ==================== Validation report discovery ====================

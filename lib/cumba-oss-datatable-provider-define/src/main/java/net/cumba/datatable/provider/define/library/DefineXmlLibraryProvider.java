@@ -1,5 +1,8 @@
 package net.cumba.datatable.provider.define.library;
 
+// OSS-IDENTITY provider-define: byte-identical in cumba-datatable-cdisc and cumba-oss-datatable.
+// Edit in cumba-datatable-cdisc, then copy; check_oss_identity.py fails on any divergence.
+
 import java.io.IOException;
 import java.net.URI;
 import java.util.Arrays;
@@ -39,7 +42,9 @@ import org.jspecify.annotations.Nullable;
  * ({@link DefineCache#revalidate(URI)}); the library's sources are the datasets the define
  * describes that have a data file and are not marked as having no data, its metadata is the
  * define's, and a validation report the define references is recorded as a library attribute. The
- * provider lists no members of its own.
+ * provider lists no members of its own. The proposed library name is the family of the define's
+ * standard — {@code SDTM}, {@code ADAM}, {@code SEND}, {@code CDASH}, else {@code DATA}
+ * ({@link DefineStandardFamily}).
  */
 @CustomLog
 public class DefineXmlLibraryProvider extends AbstractLibraryProvider
@@ -68,8 +73,8 @@ public class DefineXmlLibraryProvider extends AbstractLibraryProvider
     @Override
     public List<Property> getProviderProperties(URI aUri, @Nullable FileInfo aFileInfo)
     {
-        String studyDefault = computeStudyDefaultName(aUri);
-        return List.of(ILibraryProvider.libraryNameProperty(aUri, aFileInfo, studyDefault));
+        String proposed = computeProposedName(aUri);
+        return List.of(ILibraryProvider.libraryNameProperty(aUri, aFileInfo, proposed));
     }
 
 
@@ -96,9 +101,11 @@ public class DefineXmlLibraryProvider extends AbstractLibraryProvider
         // and those marked as having no data.
         DataBrowserSourceBean[] sources = buildSources(metadata);
 
-        String studyDefault = buildStudyName(metadata);
+        // the same proposal as getProviderProperties: resolveLibraryName looks the user's value up
+        // by the property, whose identity includes this default
+        String proposed = DefineStandardFamily.of(define);
         String libraryName = ILibraryProvider.resolveLibraryName(aUri, aFileInfo, aProperties,
-                studyDefault);
+                proposed);
 
         // Discover validation report URI from the Define-XML
         Map<String, String> attributes = new HashMap<>();
@@ -153,21 +160,21 @@ public class DefineXmlLibraryProvider extends AbstractLibraryProvider
 
 
     /**
-     * Attempts to compute the "StudyName - StandardName Version" default by loading the Define-XML
-     * via {@link DefineCache}. Returns {@code null} on any failure loading a local file so callers
-     * fall back to the URI-based default; a remote ({@code http} / {@code https}) Define-XML that
-     * cannot be loaded — read or interpreted — aborts the open instead ({@link ProbeFailures}).
+     * The proposed library name: the family of the define's standard
+     * ({@link DefineStandardFamily#of(DefineSupport)}), loading the Define-XML via
+     * {@link DefineCache}. A local define that cannot be loaded — read or interpreted, checked or
+     * unchecked — names no standard and proposes {@link DefineStandardFamily#DATA}; a remote
+     * ({@code http} / {@code https}) Define-XML that cannot be loaded aborts the open instead
+     * ({@link ProbeFailures}).
      *
      * @throws java.io.UncheckedIOException
      *             if a remote Define-XML cannot be loaded.
      */
-    private static @Nullable String computeStudyDefaultName(URI aUri)
+    private static String computeProposedName(URI aUri)
     {
         try
         {
-            DefineSupport define = DefineCache.sharedInstance().getOrLoad(aUri);
-            IMetadataLibrary metadata = DefineMetadataLibrary.from(define);
-            return buildStudyName(metadata);
+            return DefineStandardFamily.of(DefineCache.sharedInstance().getOrLoad(aUri));
         }
         catch (IOException | RuntimeException ex)
         {
@@ -175,40 +182,14 @@ public class DefineXmlLibraryProvider extends AbstractLibraryProvider
             // way, and the properties dialog would only delay the error. Rethrown here, inside the
             // catch, before the local fallback below.
             ProbeFailures.rethrowIfRemote(aUri, ex);
-            // F-dtcdisc-05: for a local file the javadoc above promises "null on any failure", but
-            // only IOException was caught. Define-XML parsing and DefineMetadataLibrary.from(...)
-            // can raise unchecked failures (InvalidPathException, JAXB/DOM RuntimeExceptions, an
-            // NPE on a structurally odd document), and those aborted provide() entirely — the
-            // library would not open at all — where the documented behaviour is the URI-based
-            // fallback name.
+            // F-dtcdisc-05: unchecked failures too (InvalidPathException, JAXB/DOM
+            // RuntimeExceptions, an NPE on a structurally odd document) — they would otherwise
+            // abort the open before the user saw the dialog. The open itself fails in provide(),
+            // which loads the same define.
             LOGGER.log(System.Logger.Level.DEBUG,
                     "Failed to pre-load Define-XML for default library name: {0}", aUri, ex);
-            return null;
+            return DefineStandardFamily.DATA;
         }
-    }
-
-
-    /**
-     * Builds the display name "StudyName - StandardName Version" from the metadata library. Returns
-     * the plain study name if the standard info is missing.
-     */
-    private static String buildStudyName(IMetadataLibrary aMetadata)
-    {
-        String name = aMetadata.getName();
-        String libraryName = name != null ? name : "";
-        String stdName = aMetadata.getMetaValue("StandardName")//
-                .map(Object::toString).orElse(null);
-        String stdVersion = aMetadata.getMetaValue("StandardVersion")//
-                .map(Object::toString).orElse(null);
-        if (CDT.isBlankOrNull(stdName))
-        {
-            return libraryName;
-        }
-        if (CDT.isBlankOrNull(stdVersion))
-        {
-            return libraryName + " - " + stdName;
-        }
-        return libraryName + " - " + stdName + " " + stdVersion;
     }
 
 

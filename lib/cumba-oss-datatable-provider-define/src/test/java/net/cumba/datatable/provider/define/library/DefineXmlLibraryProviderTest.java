@@ -1,5 +1,8 @@
 package net.cumba.datatable.provider.define.library;
 
+// OSS-IDENTITY provider-define: byte-identical in cumba-datatable-cdisc and cumba-oss-datatable.
+// Edit in cumba-datatable-cdisc, then copy; check_oss_identity.py fails on any divergence.
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -122,19 +125,16 @@ class DefineXmlLibraryProviderTest
         assertEquals("Provides a Define-XML document as a library.", provider.getDescription());
     }
 
-    // ==================== F-E7: narrowed catch in computeStudyDefaultName ====================
+    // ==================== F-E7: the default-name probe of an unreadable define
+    // ====================
 
 
     /**
-     * F-E7: {@code computeStudyDefaultName} used to swallow {@code Exception} which masked real
-     * parse errors and forced the second {@code provide()} attempt to surface them. After the
-     * narrowing, only {@link IOException} is caught here — runtime errors propagate immediately.
-     *
-     * <p>
-     * The observable behaviour from
+     * F-E7: the default-name probe ({@code computeProposedName}) once swallowed {@code Exception}
+     * broadly. The observable behaviour from
      * {@link DefineXmlLibraryProvider#getProviderProperties(URI, net.cumba.datatable.io.FileInfo)}
-     * is that an unreachable file returns the property list without throwing. Anything more
-     * invasive would require mocking {@code DefineCache}.
+     * is that an unreachable local file returns the property list without throwing, proposing
+     * {@code DATA} (SN-D3).
      */
     @Test
     void testGetProviderPropertiesReturnsPropertyListForMissingFile()
@@ -144,15 +144,17 @@ class DefineXmlLibraryProviderTest
         List<Property> props = provider.getProviderProperties(missing, null);
         assertNotNull(props);
         assertEquals(1, props.size(), "expected a single library-name property");
+        assertEquals("DATA", props.get(0).defaultValue(), "an unreadable define proposes DATA");
     }
 
 
     /**
-     * F-dtcdisc-05: {@code computeStudyDefaultName}'s javadoc promises {@code null} "on any failure
-     * so callers fall back to the URI-based default", but it caught only {@link IOException}.
-     * Define-XML parsing and {@code DefineMetadataLibrary.from(...)} can raise unchecked failures,
-     * and those escaped {@code getProviderProperties} entirely — the library would not open at all
-     * — where the documented behaviour is the plain URI-based fallback.
+     * F-dtcdisc-05: the default-name probe caught only {@link IOException}, while Define-XML
+     * parsing and {@code DefineMetadataLibrary.from(...)} can raise unchecked failures, and those
+     * escaped {@code getProviderProperties} entirely — the library would not open at all. A local
+     * define that cannot be read, checked or unchecked, names no standard and so proposes
+     * {@code DATA} (PLAN-feature-define-library-short-name SN-D3; it was the URI's file name
+     * before).
      *
      * <p>
      * The shared {@link DefineCache} singleton is swapped for one whose loader throws unchecked,
@@ -182,7 +184,7 @@ class DefineXmlLibraryProviderTest
                     .getProviderProperties(URI.create("file:///no/such/define.xml"), null);
 
             assertEquals(1, props.size());
-            assertNotNull(props.get(0));
+            assertEquals("DATA", props.get(0).defaultValue());
         }
         finally
         {

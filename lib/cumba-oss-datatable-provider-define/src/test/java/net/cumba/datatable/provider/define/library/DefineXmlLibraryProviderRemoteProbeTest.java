@@ -1,7 +1,9 @@
 package net.cumba.datatable.provider.define.library;
 
+// OSS-IDENTITY provider-define: byte-identical in cumba-datatable-cdisc and cumba-oss-datatable.
+// Edit in cumba-datatable-cdisc, then copy; check_oss_identity.py fails on any divergence.
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -26,8 +28,8 @@ import org.junit.jupiter.api.Test;
 /**
  * {@link DefineXmlLibraryProvider#getProviderProperties}: a remote ({@code http} / {@code https})
  * Define-XML the probe cannot read aborts the open (thrown, unchecked, with the UI's headline) — a
- * download the loader cannot interpret included, it would not load either; a readable one supplies
- * the study name; a local failure keeps the URI-based default
+ * download the loader cannot interpret included, it would not load either; a readable one proposes
+ * the family of its standard, as a local one does; a local failure proposes {@code DATA}
  * ({@link DefineXmlLibraryProviderTest}).
  */
 class DefineXmlLibraryProviderRemoteProbeTest
@@ -113,7 +115,7 @@ class DefineXmlLibraryProviderRemoteProbeTest
 
 
     @Test
-    void aReadableRemoteDefineSuppliesTheStudyName() throws IOException, URISyntaxException
+    void aReadableRemoteDefineProposesItsStandardFamily() throws IOException, URISyntaxException
     {
         byte[] define;
         try (InputStream in = DefineXmlLibraryProviderRemoteProbeTest.class
@@ -135,7 +137,7 @@ class DefineXmlLibraryProviderRemoteProbeTest
 
             assertEquals(1, props.size());
             assertEquals(expected, props.get(0).defaultValue());
-            assertNotEquals("define", expected, "the fixture yields a study name");
+            assertEquals("SDTM", expected, "the fixture's IG is SDTMIG");
         }
         finally
         {
