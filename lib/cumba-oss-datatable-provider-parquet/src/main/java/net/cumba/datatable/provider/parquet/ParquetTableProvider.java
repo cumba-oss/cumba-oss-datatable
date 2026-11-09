@@ -17,6 +17,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -58,6 +59,13 @@ import org.jspecify.annotations.Nullable;
  * Supports local files and remote URIs (which are downloaded to a temporary file first). Parses R
  * metadata from the Parquet schema to extract column labels when available.
  * </p>
+ *
+ * <p>
+ * Every integer logical type is LONG, the unsigned ones included (owner ruling CX-D44): a
+ * {@code UINT_64} value above {@link Long#MAX_VALUE} is {@code MIS_ERROR}, with
+ * {@code mis_error_count} and one warning per column in {@code load_warnings}; the footer-only read
+ * counts nothing (it reads no cell).
+ * </p>
  */
 @CustomLog
 public class ParquetTableProvider extends AbstractDataTableProvider
@@ -66,13 +74,23 @@ public class ParquetTableProvider extends AbstractDataTableProvider
     private static final double NANOS_PER_SECOND = 1_000_000_000.0;
 
     /**
-     * 2^64, exactly representable as a {@code double} (it is a power of two well inside the
-     * exponent range). Carpet/parquet-mr hand back a Parquet {@code UINT_64} value as the raw
-     * two's-complement bit pattern reinterpreted as a signed {@code long} — a magnitude above
-     * {@link Long#MAX_VALUE} therefore arrives as a negative number. Adding this constant to that
-     * negative value recovers the true unsigned magnitude (F-prov-16).
+     * The reason of a {@code UINT_64} cell above {@link Long#MAX_VALUE}, stored as
+     * {@code MIS_ERROR} (owner ruling CX-D44; the Python reader's text, UL-D2).
      */
-    private static final double UNSIGNED_64_BIT_OFFSET = 0x1.0p64;
+    private static final String WHY_UINT64 = "an unsigned integer above 2^63-1";
+
+    /**
+     * Column metadata key of the column's load warnings: the internal twin's
+     * {@code SourceColumnRules.META_LOAD_WARNINGS}, a private constant here because this twin does
+     * not ship that class (UL-D7).
+     */
+    private static final String META_LOAD_WARNINGS = "load_warnings";
+
+    /**
+     * Column metadata key of the column's {@code MIS_ERROR} count: the internal twin's
+     * {@code SourceColumnRules.META_MIS_ERROR_COUNT} (UL-D7).
+     */
+    private static final String META_MIS_ERROR_COUNT = "mis_error_count";
 
     /** SAS display format attached to Parquet DATE columns (days since 1960-01-01). */
     static final String SAS_DATE_FORMAT = "E8601DA.";
@@ -516,17 +534,10 @@ public class ParquetTableProvider extends AbstractDataTableProvider
         {
             return DataValueType.DOUBLE;
         }
-        if (lta instanceof LogicalTypeAnnotation.IntLogicalTypeAnnotation intType)
+        if (lta instanceof LogicalTypeAnnotation.IntLogicalTypeAnnotation)
         {
-            // F-prov-16: UINT_64's range (0 .. 2^64-1) exceeds what a signed long can hold by
-            // magnitude, so a LONG column cannot represent every value; widen to DOUBLE, matching
-            // the DECIMAL convention above (see addData2Column for the unsigned reinterpretation
-            // this requires). UINT_32's max (4,294,967,295) still fits a signed long once
-            // un-sign-extended, so it stays LONG — see addData2Column.
-            if (!intType.isSigned() && intType.getBitWidth() == 64)
-            {
-                return DataValueType.DOUBLE;
-            }
+            // F-prov-16 / CX-D44: UINT_64 is LONG; a value above Long.MAX_VALUE is MIS_ERROR
+            // (addData2Column)
             return DataValueType.LONG;
         }
 
@@ -544,7 +555,9 @@ public class ParquetTableProvider extends AbstractDataTableProvider
     /**
      * Inner table data parser that processes rows from Carpet's {@code Map<String, Object>} output.
      * Each row is a map of column name to value. Values are dispatched to columns based on column
-     * index, with type conversion matching the Parquet schema.
+     * index, with type conversion matching the Parquet schema. A {@code UINT_64} value above
+     * {@link Long#MAX_VALUE} is stored as {@code MIS_ERROR} and counted per column; the count is
+     * written to the column metadata after the last row ({@link #reconcileColumnLengths}).
      */
     private class ParquetTableDataParser extends AbstractTableDataParser<Map<String, Object>>
     {
@@ -561,11 +574,20 @@ public class ParquetTableProvider extends AbstractDataTableProvider
          */
         private final int[] unsignedBitWidth;
 
+        /**
+         * Per column, how many {@code UINT_64} cells were above {@link Long#MAX_VALUE} and stored
+         * as {@code MIS_ERROR} (CX-D44, UL-D3). Needs no lock: an element is written only by its
+         * column's task within a row slice, and slices are joined one after another
+         * ({@code completeCurrentFuture}) before {@link #reconcileColumnLengths} reads it.
+         */
+        private final long[] uint64Overflow;
+
         ParquetTableDataParser(@NonNull DataTableMeta aMeta, List<Type> aFields)
         {
             super(ParquetTableProvider.this, aMeta);
             columnNames = new String[aFields.size()];
             unsignedBitWidth = new int[aFields.size()];
+            uint64Overflow = new long[aFields.size()];
             for (int i = 0; i < aFields.size(); i++)
             {
                 // F-E24: null-named Parquet fields are rare but possible. Match the metadata-side
@@ -585,6 +607,59 @@ public class ParquetTableProvider extends AbstractDataTableProvider
                     unsignedBitWidth[i] = intType.getBitWidth();
                 }
             }
+        }
+
+
+        /**
+         * Does two jobs after the last row slice has joined: {@code super}'s declared-length
+         * reconciliation of STRING columns, and then, for every column with {@code UINT_64} cells
+         * above {@link Long#MAX_VALUE}, its {@code mis_error_count} and one warning in
+         * {@code load_warnings} (the internal twin's {@code SourceColumnRules} keys and text,
+         * UL-D7), each warning also logged (CX-D44, UL-D3). The column metas exist before the first
+         * row, so the count can only be added here.
+         *
+         * <p>
+         * Named gap (UL-D4): the footer-only read ({@code provideMetaData} &rarr;
+         * {@code getTableMeta}) reads no cell, so it declares such a column LONG and counts
+         * nothing.
+         * </p>
+         */
+        @Override
+        protected DataTableColumnMeta @Nullable [] reconcileColumnLengths(DataTableMeta aMeta)
+        {
+            DataTableColumnMeta[] out = super.reconcileColumnLengths(aMeta);
+            for (int i = 0; i < uint64Overflow.length; i++)
+            {
+                long count = uint64Overflow[i];
+                if (count == 0)
+                {
+                    continue;
+                }
+                if (out == null)
+                {
+                    out = new DataTableColumnMeta[aMeta.getColumnCount()];
+                    for (int j = 0; j < out.length; j++)
+                    {
+                        out[j] = aMeta.getColumn(j);
+                    }
+                }
+                DataTableColumnMeta cm = out[i];
+                List<String> warnings = new ArrayList<>();
+                if (cm.getMetaData(META_LOAD_WARNINGS) instanceof List<?> known)
+                {
+                    known.forEach(w -> warnings.add(String.valueOf(w)));
+                }
+                String warning = count + (count == 1 ? " value is" : " values are")
+                        + " not representable (MIS_ERROR): " + WHY_UINT64;
+                warnings.add(warning);
+                DataTableColumnMetaBuilder b = cm.toBuilder();
+                b.addMetaData(META_MIS_ERROR_COUNT, count);
+                b.addMetaData(META_LOAD_WARNINGS, List.copyOf(warnings));
+                LOGGER.log(Level.WARNING, "Parquet column '%s': %s (uri=%s)".formatted(cm.getName(),
+                        warning, aMeta.getTableURI()));
+                out[i] = b._build();
+            }
+            return out;
         }
 
 
@@ -648,31 +723,32 @@ public class ParquetTableProvider extends AbstractDataTableProvider
                 {
                     if (type == DataValueType.LONG)
                     {
-                        // F-prov-16: a Parquet UINT_32 comes back from Carpet as the raw
-                        // two's-complement bit pattern reinterpreted as a signed Integer, so a
-                        // magnitude above Integer.MAX_VALUE reads back negative;
-                        // Integer.toUnsignedLong undoes that reinterpretation. UINT_32's max
-                        // (4,294,967,295) always fits a signed long, so this is lossless.
-                        long lv = (unsignedBitWidth[aColumnIndex] == 32
-                                && num instanceof Integer iv) ? Integer.toUnsignedLong(iv)
-                                        : num.longValue();
-                        aDataColumn.addElement(lv);
-                    }
-                    else
-                    {
-                        double dbl;
-                        if (unsignedBitWidth[aColumnIndex] == 64 && num instanceof Long lv
-                                && lv < 0)
+                        if (unsignedBitWidth[aColumnIndex] == 64 && num instanceof Long u64
+                                && u64 < 0)
                         {
-                            // F-prov-16: same reinterpretation as above, for UINT_64 (which is
-                            // typed DOUBLE by getDataValueType because its range exceeds what a
-                            // signed long can hold — see UNSIGNED_64_BIT_OFFSET).
-                            dbl = lv + UNSIGNED_64_BIT_OFFSET;
+                            // F-prov-16 / CX-D44: Carpet hands a UINT_64 back as the raw bits in
+                            // a signed Long, so a value above Long.MAX_VALUE arrives negative. No
+                            // long holds it: MIS_ERROR, counted for the column's one warning
+                            // (reconcileColumnLengths).
+                            aDataColumn.addElement(MissingValue.MIS_ERROR);
+                            uint64Overflow[aColumnIndex]++;
                         }
                         else
                         {
-                            dbl = num.doubleValue();
+                            // F-prov-16: a Parquet UINT_32 comes back from Carpet as the raw
+                            // two's-complement bit pattern reinterpreted as a signed Integer, so
+                            // a magnitude above Integer.MAX_VALUE reads back negative;
+                            // Integer.toUnsignedLong undoes that reinterpretation. UINT_32's max
+                            // (4,294,967,295) always fits a signed long, so this is lossless.
+                            long lv = (unsignedBitWidth[aColumnIndex] == 32
+                                    && num instanceof Integer iv) ? Integer.toUnsignedLong(iv)
+                                            : num.longValue();
+                            aDataColumn.addElement(lv);
                         }
+                    }
+                    else
+                    {
+                        double dbl = num.doubleValue();
                         if (Double.isNaN(dbl))
                         {
                             // ⭐ A pandas / pyarrow NaN is a bare NaN, and a bare NaN is MIS

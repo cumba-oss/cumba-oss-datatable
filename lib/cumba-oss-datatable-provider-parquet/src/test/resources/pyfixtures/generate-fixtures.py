@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# // OSS-IDENTITY datatable-parquet-uint64: byte-identical in cumba-datatable and cumba-oss-datatable.
+# Edit in cumba-datatable, then copy; check_oss_identity.py fails on any divergence.
 """Generates the Parquet fixture(s) in this directory, for the Parquet provider module's tests.
 
 WHY THIS EXISTS
@@ -41,6 +43,23 @@ same writer options as above (no dictionary, which would merge the two zeros int
     2    -1.5        0xBFF8000000000000      -1.5f       0xBFC00000
 
 Row 0 is the negative zero, row 1 the positive-zero control, row 2 a non-zero control.
+
+uint64.parquet -- PLAN-bugfix-uint64-as-long (owner ruling CX-D44, 2026-11-09, option 1: "Agree to
+option 1"): a pandas uint64 column and a Parquet UINT_64 column are LONG; a value up to 2^63-1 stays
+exact, a value above it is MIS_ERROR, with one warning per column. pandas.DataFrame.to_parquet's real
+path (pa.Table.from_pandas) writes a numpy uint64 column as a physical INT64 with the logical type
+Int(bitWidth=64, isSigned=false), the unsigned value's raw bits; this is the real-world source of a
+Parquet UINT_64. 4 rows, one non-null column, same writer options as above (pyarrow 24.0.0 /
+pandas 3.0.1 / numpy 2.4.3 at the time of writing):
+
+    row  u (INT64, logical UINT_64)   stored bits            read as
+    0    2**53 + 1                    0x0020000000000001     LONG 9007199254740993 (DOUBLE rounds it)
+    1    2**63 - 1                    0x7FFFFFFFFFFFFFFF     LONG 9223372036854775807
+    2    2**63                        0x8000000000000000     MIS_ERROR
+    3    2**64 - 1                    0xFFFFFFFFFFFFFFFF     MIS_ERROR
+
+Row 0 is the first integer a double cannot hold, row 1 the largest a long holds, rows 2 and 3 the
+smallest and the largest value above it; the column carries one warning for the two.
 """
 
 import struct
@@ -145,3 +164,22 @@ assert null_meta.name == "X" and null_meta.physical_type == "INT32", null_meta
 assert str(null_meta.logical_type) == "Null", null_meta.logical_type
 assert pq.read_table(OUT_NULL).column("X").null_count == 3
 print(OUT_NULL, "written and verified:", null_meta.physical_type, null_meta.logical_type)
+
+
+# --- uint64.parquet (PLAN-bugfix-uint64-as-long, ruling CX-D44) ----------------------------------
+
+OUT_U64 = "uint64.parquet"
+
+u64_df = pd.DataFrame({"u": np.array([2**53 + 1, 2**63 - 1, 2**63, 2**64 - 1], dtype="uint64")})
+u64_table = pa.Table.from_pandas(u64_df, preserve_index=False)
+assert u64_table.schema.field("u").type == pa.uint64(), u64_table.schema
+pq.write_table(u64_table, OUT_U64, use_dictionary=False, compression="NONE",
+               write_statistics=False)
+
+u64_meta = pq.ParquetFile(OUT_U64).metadata.schema.column(0)
+assert u64_meta.name == "u" and u64_meta.physical_type == "INT64", u64_meta
+assert str(u64_meta.logical_type) == "Int(bitWidth=64, isSigned=false)", u64_meta.logical_type
+u64_back = pq.read_table(OUT_U64).column("u").combine_chunks()
+assert u64_back.type == pa.uint64() and u64_back.null_count == 0, u64_back.type
+assert u64_back.to_pylist() == [2**53 + 1, 2**63 - 1, 2**63, 2**64 - 1], u64_back.to_pylist()
+print(OUT_U64, "written and verified:", u64_meta.logical_type, u64_back.to_pylist())
