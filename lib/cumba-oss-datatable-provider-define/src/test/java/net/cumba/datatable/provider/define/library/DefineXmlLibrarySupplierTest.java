@@ -31,7 +31,28 @@ class DefineXmlLibrarySupplierTest
     void testFIDefineXmlPattern()
     {
         FileInfo fi = DefineXmlLibrarySupplier.FI_DEFINE_XML;
-        assertEquals("(?i)define\\.xml", fi.getFileNamePattern());
+        assertEquals("(?i)define.*\\.xml", fi.getFileNamePattern());
+        assertEquals("Define XML (define*.xml)", fi.getDescription());
+    }
+
+
+    /**
+     * DF1 (PLAN-explorer-view §10 VT-11, owner CX-D31): the format matches every
+     * {@code define*.xml} by its whole name, ignoring case, and nothing else that ends in
+     * {@code .xml}.
+     */
+    @ParameterizedTest
+    @CsvSource(
+    {
+            "define.xml,true", "Define.XML,true", "define_sdtm.xml,true", "define-adam.xml,true",
+            "define2.xml,true", "pom.xml,false", "mydefine.xml,false", "define.xml.bak,false",
+            "define_sdtm.xsl,false", "a.xml,false"
+    })
+    void dF1theFormatMatchesDefineStarXml(String aName, boolean aExpected)
+    {
+        FileInfo found = FileInfo.findByFileName(aName,
+                List.of(DefineXmlLibrarySupplier.FI_DEFINE_XML));
+        assertEquals(aExpected, found != null, aName);
     }
 
     // ==================== getSupportedFileInfos ====================
@@ -81,7 +102,13 @@ class DefineXmlLibrarySupplierTest
             "file:///study/DEFINE.XML,true", "file:///study/data.csv,false",
             "file:///root/study/define.xml,true",
             // opaque URI has no path
-            "mailto:test@example.com,false", "file:///study/define.xml/something,false"
+            "mailto:test@example.com,false", "file:///study/define.xml/something,false",
+            // DF1 (VT-11, CX-D31): the last path segment starts with "define" and ends in ".xml"
+            "file:///a/define_sdtm.xml,true", "file:///a/Define-ADaM.XML,true",
+            "file:///a/define2.xml,true", "file:///a/xdefine.xml,false",
+            "file:///a/mydefine.xml,false", "file:///a/pom.xml,false",
+            "file:///a/define.xml.bak,false", "file:///a/define_sdtm.xsl,false",
+            "file:///define/data.xml,false", "file:///a/define.xml/,false"
     })
     void testCanProvideForByPath(String uriString, boolean expected)
     {
