@@ -565,12 +565,12 @@ public class ParquetTableProvider extends AbstractDataTableProvider
         private final String[] columnNames;
 
         /**
-         * Unsigned bit width (32 or 64) for a column whose Parquet logical type is an unsigned
-         * {@code IntLogicalTypeAnnotation}, or 0 for every other column. Carpet/parquet-mr hand
-         * back such a value as the raw two's-complement bit pattern reinterpreted as the matching
-         * signed Java type, so {@code addData2Column} uses this to undo that reinterpretation
-         * (F-prov-16) instead of trusting {@link Number#longValue()} / {@link Number#doubleValue()}
-         * directly.
+         * Unsigned bit width (8, 16, 32 or 64) for a column whose Parquet logical type is an
+         * unsigned {@code IntLogicalTypeAnnotation}, or 0 for every other column. Carpet/parquet-mr
+         * hand back such a value as the raw two's-complement bit pattern reinterpreted as the
+         * matching signed Java type, so {@code addData2Column} uses this to undo that
+         * reinterpretation (F-prov-16) instead of trusting {@link Number#longValue()} /
+         * {@link Number#doubleValue()} directly.
          */
         private final int[] unsignedBitWidth;
 
@@ -735,14 +735,16 @@ public class ParquetTableProvider extends AbstractDataTableProvider
                         }
                         else
                         {
-                            // F-prov-16: a Parquet UINT_32 comes back from Carpet as the raw
-                            // two's-complement bit pattern reinterpreted as a signed Integer, so
-                            // a magnitude above Integer.MAX_VALUE reads back negative;
-                            // Integer.toUnsignedLong undoes that reinterpretation. UINT_32's max
-                            // (4,294,967,295) always fits a signed long, so this is lossless.
-                            long lv = (unsignedBitWidth[aColumnIndex] == 32
-                                    && num instanceof Integer iv) ? Integer.toUnsignedLong(iv)
-                                            : num.longValue();
+                            // F-prov-16 / PLAN-bugfix-uint64-as-long T2 review H1: Carpet hands a
+                            // Parquet UINT_8 / UINT_16 / UINT_32 back as the raw two's-complement
+                            // bits in a signed Byte / Short / Integer, so a value above the signed
+                            // maximum reads back negative (uint8 200 read -56). Masking the
+                            // sign-extended long to the column's width undoes that, as
+                            // Byte / Short / Integer.toUnsignedLong would, whichever boxed type
+                            // arrives; every such value fits a signed long, so this is lossless.
+                            int bits = unsignedBitWidth[aColumnIndex];
+                            long lv = bits > 0 && bits < 64 ? num.longValue() & ((1L << bits) - 1)
+                                    : num.longValue();
                             aDataColumn.addElement(lv);
                         }
                     }

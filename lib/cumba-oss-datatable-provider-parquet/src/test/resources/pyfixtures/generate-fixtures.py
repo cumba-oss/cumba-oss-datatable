@@ -60,6 +60,21 @@ pandas 3.0.1 / numpy 2.4.3 at the time of writing):
 
 Row 0 is the first integer a double cannot hold, row 1 the largest a long holds, rows 2 and 3 the
 smallest and the largest value above it; the column carries one warning for the two.
+
+uint_narrow.parquet -- the same plan's T2 review (H1): the narrower unsigned integers are LONG and
+read as their unsigned value. pyarrow writes a numpy uint8 / uint16 / uint32 column as a physical
+INT32 with the logical type Int(bitWidth=8 / 16 / 32, isSigned=false); the reader (Carpet) hands
+such a value back as a signed Byte / Short / Integer holding the raw bits, so a value above the
+signed maximum arrived negative until the provider un-sign-extended 8 and 16 bits as it did 32.
+4 rows, three non-null columns, same writer options as above (pyarrow 24.0.0 / pandas 3.0.1 /
+numpy 2.4.3; pandas records its own version in the file's footer, so another pandas writes other
+bytes for every fixture written through pandas):
+
+    row  u8 (uint8)  u16 (uint16)  u32 (uint32)   read as (LONG)
+    0    200         40000         4000000000     200 / 40000 / 4000000000 (were -56 / -25536 / ok)
+    1    255         65535         4294967295     the maxima
+    2    128         32768         2147483648     the smallest values above the signed maximum
+    3    0           1             127            values a signed type holds alike
 """
 
 import struct
@@ -183,3 +198,30 @@ u64_back = pq.read_table(OUT_U64).column("u").combine_chunks()
 assert u64_back.type == pa.uint64() and u64_back.null_count == 0, u64_back.type
 assert u64_back.to_pylist() == [2**53 + 1, 2**63 - 1, 2**63, 2**64 - 1], u64_back.to_pylist()
 print(OUT_U64, "written and verified:", u64_meta.logical_type, u64_back.to_pylist())
+
+
+# --- uint_narrow.parquet (PLAN-bugfix-uint64-as-long T2 review H1) ---------------------------------
+
+OUT_NARROW = "uint_narrow.parquet"
+
+narrow_rows = {
+    "u8": ([200, 255, 128, 0], "uint8", pa.uint8(), 8),
+    "u16": ([40000, 65535, 32768, 1], "uint16", pa.uint16(), 16),
+    "u32": ([4000000000, 4294967295, 2147483648, 127], "uint32", pa.uint32(), 32),
+}
+narrow_df = pd.DataFrame({k: np.array(v[0], dtype=v[1]) for k, v in narrow_rows.items()})
+narrow_table = pa.Table.from_pandas(narrow_df, preserve_index=False)
+for k, v in narrow_rows.items():
+    assert narrow_table.schema.field(k).type == v[2], narrow_table.schema
+pq.write_table(narrow_table, OUT_NARROW, use_dictionary=False, compression="NONE",
+               write_statistics=False)
+
+narrow_file = pq.ParquetFile(OUT_NARROW)
+for i, (k, v) in enumerate(narrow_rows.items()):
+    m = narrow_file.metadata.schema.column(i)
+    assert m.name == k and m.physical_type == "INT32", m
+    assert str(m.logical_type) == "Int(bitWidth=%d, isSigned=false)" % v[3], m.logical_type
+    back = pq.read_table(OUT_NARROW).column(k).combine_chunks()
+    assert back.type == v[2] and back.null_count == 0 and back.to_pylist() == v[0], back
+print(OUT_NARROW, "written and verified:",
+      [str(narrow_file.metadata.schema.column(i).logical_type) for i in range(3)])
