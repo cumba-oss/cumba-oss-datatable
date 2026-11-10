@@ -20,18 +20,21 @@ public class CsvRecord
      */
     private final String[] values;
 
+    /** The text R and pandas write for a missing number - see {@link #isUnquotedNa}. */
+    private static final String NA = "NA";
+
     /**
      * Per column: {@code true} where the cell was enclosed in quotation marks in the file;
      * {@code null} when none was (or none that matters -- see below). Otherwise exactly as long as
      * {@link #values}. {@link CsvRecordReader} guarantees the flag for every missing-sentinel cell
-     * ({@code .}, {@code ._}, {@code .A}..{@code .Z}) and every blank cell of every record, and for
-     * EVERY cell of a type-guessing sample record ({@link CsvRecordReader#nextWithQuoteFlags()}); a
-     * non-blank, non-sentinel cell of a later record may carry {@code false} although quoted, which
-     * no reading past the sample depends on. Owner rulings 2026-09-30: K7 <i>"missing only if it is
-     * not in quotation marks"</i> and K7b <i>"Agree to special missings as long as they are not in
-     * quotation marks"</i> -- an unquoted sentinel is the SAS missing, a quoted one is text; K7c
-     * <i>"yes any quoted value is always a string"</i> -- a quoted cell in the sample types its
-     * column STRING.
+     * ({@code .}, {@code ._}, {@code .A}..{@code .Z}), every {@code NA} cell and every blank cell
+     * of every record, and for EVERY cell of a type-guessing sample record
+     * ({@link CsvRecordReader#nextWithQuoteFlags()}); any other cell of a later record may carry
+     * {@code false} although quoted, which no reading past the sample depends on. Owner rulings
+     * 2026-09-30: K7 <i>"missing only if it is not in quotation marks"</i> and K7b <i>"Agree to
+     * special missings as long as they are not in quotation marks"</i> -- an unquoted sentinel is
+     * the SAS missing, a quoted one is text; K7c <i>"yes any quoted value is always a string"</i>
+     * -- a quoted cell in the sample types its column STRING.
      */
     private final boolean @Nullable [] quoted;
 
@@ -259,6 +262,39 @@ public class CsvRecord
         }
         boolean[] q = quoted;
         return q != null && q[aColumn];
+    }
+
+
+    /**
+     * Whether the cell is an UNQUOTED {@code NA}, exactly: in a numeric column the normal missing,
+     * as R and pandas write a missing number (owner ruling CX-D48, 2026-11-10: the text {@code NA}
+     * in a numeric CSV column is missing). A quoted {@code "NA"} is text (K7c), and {@code na} or
+     * {@code N/A} are not this token. Whether the column IS numeric is the caller's decision: in a
+     * character column {@code NA} is just its text.
+     *
+     * @param aColumn
+     *            the (0-based) index of the column to test.
+     * @return {@code true} for an unquoted {@code NA}.
+     * @throws IndexOutOfBoundsException
+     *             in case the given column index is outside of the valid bounds<br/>
+     *             ( <code>0 &lt;= aColumn &lt; getColumnCount()</code>)
+     */
+    public boolean isUnquotedNa(int aColumn) throws IndexOutOfBoundsException
+    {
+        return isNaToken(getValue(aColumn)) && !isQuoted(aColumn);
+    }
+
+
+    /**
+     * Whether the text is exactly {@code NA} - see {@link #isUnquotedNa}.
+     *
+     * @param aText
+     *            the cell text, may be {@code null}.
+     * @return {@code true} for {@code NA}.
+     */
+    static boolean isNaToken(@Nullable String aText)
+    {
+        return NA.equals(aText);
     }
 
 

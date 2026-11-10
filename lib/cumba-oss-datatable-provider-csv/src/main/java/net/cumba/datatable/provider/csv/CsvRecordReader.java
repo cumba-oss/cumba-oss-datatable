@@ -32,14 +32,20 @@ import org.jspecify.annotations.Nullable;
  * quotes, where {@code " ."} is a quoted {@code "."} too; there any quote gates the re-read. Every
  * other record costs one scan of its values for a sentinel.
  * <p>
- * A BLANK cell needs its flag too (owner ruling BNM-F7, 2026-10-12, with K7c): in a numeric column
- * an unquoted blank cell has no value ({@code MIS}), a quoted one is text that is not a number
- * ({@code MIS_ERROR}), and univocity reads a quoted {@code ""} as {@code null}, exactly like an
- * unquoted empty field. Its trace in the raw text is the same kind of pair: a quoted empty value is
- * the quote character twice. So a record holding an empty cell is re-read only when its raw text
- * holds a doubled quote (an escaped quote inside some text costs a second parse it did not need,
- * never a wrong flag), and one holding a whitespace-only cell -- which only quoting keeps, since
- * the parser trims unquoted whitespace -- whenever it holds a quote character at all.
+ * A BLANK cell needs its flag too (owner ruling BNM-F7, 2026-10-12, with K7c; confirmed CX-D48 O1,
+ * 2026-11-10): in a numeric column an unquoted blank cell has no value ({@code MIS}), a quoted one
+ * is text that is not a number ({@code MIS_ERROR}), and univocity reads a quoted {@code ""} as
+ * {@code null}, exactly like an unquoted empty field. Its trace in the raw text is the same kind of
+ * pair: a quoted empty value is the quote character twice. So a record holding an empty cell is
+ * re-read only when its raw text holds a doubled quote (an escaped quote inside some text costs a
+ * second parse it did not need, never a wrong flag), and one holding a whitespace-only cell --
+ * which only quoting keeps, since the parser trims unquoted whitespace -- whenever it holds a quote
+ * character at all.
+ * <p>
+ * An {@code NA} cell needs its flag (CX-D48): in a numeric column an unquoted {@code NA} is the
+ * normal missing, a quoted {@code "NA"} text that is not a number ({@code MIS_ERROR}). A quoted
+ * {@code "NA"} has its opening quote touching the {@code N}, so a record holding an {@code NA} cell
+ * is re-read only when its raw text holds the quote character followed by {@code NA}.
  * <p>
  * The type-guessing sample is read differently ({@link #nextWithQuoteFlags()}): there EVERY quoted
  * cell must be known, because any quoted value is text evidence (owner ruling K7c, 2026-09-30:
@@ -76,6 +82,9 @@ final class CsvRecordReader
      */
     private static final int KIND_WHITESPACE = 4;
 
+    /** {@link #flaggedCellKinds} bit: an {@code NA} cell (CX-D48: unquoted it is missing). */
+    private static final int KIND_NA = 8;
+
     private final CsvParserSettings settings;
 
     private final CsvParser parser;
@@ -87,6 +96,9 @@ final class CsvRecordReader
 
     /** The quote character twice: every quoted empty value {@code ""}. */
     private final String quoteQuote;
+
+    /** The quote character followed by {@code NA}: the opening of every quoted {@code "NA"}. */
+    private final String quoteNa;
 
     /** {@code true} when {@code " ."} reads as {@code "."}, so the quote need not touch the dot. */
     private final boolean anyQuoteGates;
@@ -134,6 +146,7 @@ final class CsvRecordReader
         quote = aSettings.getFormat().getQuote();
         quoteDot = quote + DOT;
         quoteQuote = String.valueOf(quote) + quote;
+        quoteNa = quote + "NA";
         anyQuoteGates = aSettings.getIgnoreLeadingWhitespacesInQuotes();
     }
 
@@ -146,8 +159,8 @@ final class CsvRecordReader
 
     /**
      * Returns the next record, or {@code null} at the end of the input. Its quote flags are exact
-     * for every missing-sentinel cell and every blank cell -- all a record past the type-guessing
-     * sample needs.
+     * for every missing-sentinel cell, every {@code NA} cell and every blank cell -- all a record
+     * past the type-guessing sample needs.
      *
      * @return the next record, or {@code null} at the end of the input.
      */
@@ -254,9 +267,10 @@ final class CsvRecordReader
      * Whether the raw text of a record can hold a QUOTED cell of one of the kinds
      * {@link #flaggedCellKinds} found -- the gate in front of the second parse. Every kind leaves
      * its own trace in the raw text: a quoted {@code "."} has the quote touching the dot, a quoted
-     * empty value is two quote characters in a row, and a quoted whitespace-only value at least one
-     * quote character. With {@code aAnyQuote} (a sample record, or a parser that ignores leading
-     * whitespace inside quotes) any quote character gates.
+     * empty value is two quote characters in a row, a quoted {@code "NA"} has the quote touching
+     * the {@code N}, and a quoted whitespace-only value at least one quote character. With
+     * {@code aAnyQuote} (a sample record, or a parser that ignores leading whitespace inside
+     * quotes) any quote character gates.
      */
     private boolean mayHoldQuotedFlaggedCell(String aRaw, boolean aAnyQuote, int aKinds)
     {
@@ -265,15 +279,16 @@ final class CsvRecordReader
             return aRaw.indexOf(quote) >= 0;
         }
         return ((aKinds & KIND_SENTINEL) != 0 && aRaw.contains(quoteDot))
-                || ((aKinds & KIND_EMPTY) != 0 && aRaw.contains(quoteQuote));
+                || ((aKinds & KIND_EMPTY) != 0 && aRaw.contains(quoteQuote))
+                || ((aKinds & KIND_NA) != 0 && aRaw.contains(quoteNa));
     }
 
 
     /**
      * Returns how many records so far were read a second time through the {@code keepQuotes} twin:
      * a sample record ({@link #nextWithQuoteFlags()}) whose raw text holds the quote character, and
-     * a later record holding a missing-sentinel cell whose raw text has the quote character
-     * immediately followed by a dot.
+     * a later record holding a flagged cell (a missing sentinel, an {@code NA}, a blank) whose raw
+     * text holds that cell kind's quoted trace.
      *
      * @return the number of re-read records.
      */
@@ -318,8 +333,9 @@ final class CsvRecordReader
 
     /**
      * The kinds of cell in {@code aRow} whose quote flag a record past the sample must carry, as a
-     * bit set of {@link #KIND_SENTINEL}, {@link #KIND_EMPTY} and {@link #KIND_WHITESPACE}: a
-     * missing sentinel (K7: quoted is text, unquoted the missing), and a blank cell -- in a numeric
+     * bit set of {@link #KIND_SENTINEL}, {@link #KIND_EMPTY}, {@link #KIND_WHITESPACE} and
+     * {@link #KIND_NA}: a missing sentinel (K7: quoted is text, unquoted the missing), an
+     * {@code NA} (CX-D48: the same split in a numeric column), and a blank cell -- in a numeric
      * column an unquoted blank cell is {@code MIS} but a quoted one is text that is not a number
      * (BNM-F7 with K7c), and univocity reads a quoted {@code ""} as {@code null} exactly like an
      * unquoted empty field. One scan of the values; {@code 0} when the record needs no flags.
@@ -336,6 +352,10 @@ final class CsvRecordReader
             else if (CsvRecord.isMissingSentinel(v))
             {
                 kinds |= KIND_SENTINEL;
+            }
+            else if (CsvRecord.isNaToken(v))
+            {
+                kinds |= KIND_NA;
             }
             else if (v.isBlank())
             {

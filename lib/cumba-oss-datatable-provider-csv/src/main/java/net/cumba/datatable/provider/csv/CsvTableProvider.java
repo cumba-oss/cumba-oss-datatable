@@ -705,11 +705,11 @@ public class CsvTableProvider extends AbstractDataTableProvider
      * ruling K7c, 2026-09-30: <i>"yes any quoted value is always a string."</i>); the block's
      * records must therefore come from {@link CsvRecordReader#nextWithQuoteFlags()}.
      * <p>
-     * A column with no evidence in the block - every cell absent, blank or an unquoted missing
-     * sentinel, and every column of a header-only file - is {@link DataValueType#STRING}: the
-     * default type of a column with no value is Char (owner, 2026-10-16: <i>"agree to Char as
-     * default type."</i>; the XLSX provider follows the same rule since
-     * {@code PLAN-bugfix-empty-column-type}).
+     * A column with no evidence in the block - every cell absent, blank, an unquoted missing
+     * sentinel or an unquoted {@code NA} (CX-D48), and every column of a header-only file - is
+     * {@link DataValueType#STRING}: the default type of a column with no value is Char (owner,
+     * 2026-10-16: <i>"agree to Char as default type."</i>; the XLSX provider follows the same rule
+     * since {@code PLAN-bugfix-empty-column-type}).
      *
      * @param aRowBlock
      *            the row block used to determine the column type of the columns.
@@ -765,8 +765,11 @@ public class CsvTableProvider extends AbstractDataTableProvider
                 //
                 // ⚠ K7 / K7b (owner, 2026-09-30): only an UNQUOTED missing sentinel -- ".",
                 // "._" or ".A".."Z" -- is that missing (a quoted one never gets here: K7c
-                // above).
-                boolean blankOrDot = CDT.isBlankOrNull(cell) || row.getUnquotedMissing(i) != null;
+                // above). ⚠ CX-D48 (owner, 2026-11-10): an unquoted NA, as R and pandas write a
+                // missing number, is missing too -- no evidence either way, where it used to veto
+                // a numeric column and turn every number in it into text.
+                boolean blankOrDot = CDT.isBlankOrNull(cell) || row.getUnquotedMissing(i) != null
+                        || row.isUnquotedNa(i);
                 if (!blankOrDot)
                 {
                     sawNumericEvidence = true;
@@ -917,18 +920,21 @@ public class CsvTableProvider extends AbstractDataTableProvider
          * <ul>
          * <li>BLANK (empty or whitespace only, and not quoted) is {@link MissingValue#MIS}: there
          * is no value.</li>
+         * <li>An unquoted {@code NA} is {@code MIS}, as R and pandas write a missing number
+         * (CX-D48); a quoted {@code "NA"} is text (K7c), so {@code MIS_ERROR} below.</li>
          * <li>A number is that number; {@code "NaN"} is {@code MIS} (owner ruling BNM E5, a bare
          * NaN is {@code MIS}).</li>
          * <li>Anything else is a value present but not readable as a number, so
          * {@link MissingValue#MIS_ERROR} (owner ruling BNM-F7, 2026-10-12: <i>"same here, should
          * already be aligned if not, then yes MIS_ERROR."</i>), as SAS and Dataset-JSON store it:
-         * text that does not parse, a QUOTED value that is blank or a sentinel (any quoted value is
-         * text, K7c), and a number whose parsed value is infinite -- {@code "Infinity"},
+         * text that does not parse, a QUOTED value that is blank, a sentinel or {@code "NA"} (any
+         * quoted value is text, K7c; owner, CX-D48 O1, 2026-11-10: a quoted blank past the sample
+         * is a data defect), and a number whose parsed value is infinite -- {@code "Infinity"},
          * {@code "-Infinity"} and an overflowing literal such as {@code "1e400"} alike (owner,
          * 2026-10-12: <i>"Should CSV/XLSX text Infinity also become MIS_ERROR: yes."</i>).</li>
          * </ul>
-         * The quote flag of a blank cell is exact past the sample: {@link CsvRecordReader} re-reads
-         * a record that holds an empty cell next to a doubled quote character.
+         * The quote flag of a blank, a sentinel and an {@code NA} cell is exact past the sample:
+         * {@link CsvRecordReader} re-reads a record holding one next to its quoted trace.
          */
         private static Object numericCell(CsvRecord aRow, int aColumnIndex)
         {
@@ -943,6 +949,11 @@ public class CsvTableProvider extends AbstractDataTableProvider
             }
             else if (CDT.isBlankOrNull(text))
             {
+                return MissingValue.MIS;
+            }
+            else if (CsvRecord.isNaToken(text))
+            {
+                // CX-D48: an unquoted NA in a numeric column is the normal missing.
                 return MissingValue.MIS;
             }
             double parsed;
