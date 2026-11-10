@@ -41,7 +41,10 @@ import org.junit.jupiter.params.provider.EnumSource;
  * <li>{@code ""} in an {@code integer} / {@code double} / {@code float} column, where a JSON NUMBER
  * is expected, is a real data error and reads as {@code MIS_ERROR} (owner, CX-D48 edge case,
  * 2026-11-10). Only a decimal column carries its values as strings, so only there is {@code ""} a
- * missing. (Spaces only in such a column is open with the owner and not asserted here.)</li>
+ * missing. Spaces only there is a real data error too (owner, CX-D48 O2: a JSON string where a
+ * number belongs).</li>
+ * <li>The TEXT {@code "NaN"} in a numeric column is {@code MIS_ERROR}: JSON has no NaN value
+ * (owner, CX-D48 O6).</li>
  * </ul>
  *
  * <p>
@@ -110,7 +113,11 @@ class DsjNumericMissingTest
             // 5 -- an empty string where a JSON number is expected: a real violation
             "[\"1.5\",\"2.5\",\"\",\"\",\"\",\"\",\"1960-01-02\",\"d\"]",
             // 6 -- spaces only in each decimal column: missing, like ""
-            "[\"  \",\"  \",3,4,5.5,6.5,\"1960-01-02\",\"e\"]"
+            "[\"  \",\"  \",3,4,5.5,6.5,\"1960-01-02\",\"e\"]",
+            // 7 -- spaces only where a JSON number is expected: a real violation (O2)
+            "[\"1.5\",\"2.5\",\"  \",\"  \",\"  \",\"  \",\"1960-01-02\",\"f\"]",
+            // 8 -- the TEXT "NaN" in every numeric column: JSON has no NaN value (O6)
+            "[\"NaN\",\"NaN\",\"NaN\",\"NaN\",\"NaN\",\"NaN\",\"1960-01-02\",\"g\"]"
     };
 
     private static final int ROW_PRESENT = 0;
@@ -126,6 +133,10 @@ class DsjNumericMissingTest
     private static final int ROW_EMPTY_NUMBER = 5;
 
     private static final int ROW_SPACES = 6;
+
+    private static final int ROW_SPACES_NUMBER = 7;
+
+    private static final int ROW_NAN_TEXT = 8;
 
     private static final int INT = 2;
 
@@ -329,6 +340,38 @@ class DsjNumericMissingTest
         for (long row : rowsOf(ROW_EMPTY_NUMBER))
         {
             for (int c = INT; c <= FLT; c++)
+            {
+                assertEquals(MissingValue.MIS_ERROR, table.getValue(row, c),
+                        COLUMNS[c][0] + ", row " + row);
+            }
+        }
+    }
+
+
+    @ParameterizedTest
+    @EnumSource(Transport.class)
+    void spacesOnlyInANumberColumnIsAnError(Transport aTransport) throws IOException
+    {
+        IDataTable table = load(aTransport);
+        for (long row : rowsOf(ROW_SPACES_NUMBER))
+        {
+            for (int c = INT; c <= FLT; c++)
+            {
+                assertEquals(MissingValue.MIS_ERROR, table.getValue(row, c),
+                        COLUMNS[c][0] + ", row " + row);
+            }
+        }
+    }
+
+
+    @ParameterizedTest
+    @EnumSource(Transport.class)
+    void theTextNanInANumericColumnIsAnError(Transport aTransport) throws IOException
+    {
+        IDataTable table = load(aTransport);
+        for (long row : rowsOf(ROW_NAN_TEXT))
+        {
+            for (int c = DEC; c <= FLT; c++)
             {
                 assertEquals(MissingValue.MIS_ERROR, table.getValue(row, c),
                         COLUMNS[c][0] + ", row " + row);

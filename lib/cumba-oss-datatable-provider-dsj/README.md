@@ -32,6 +32,32 @@ CDISC Dataset-JSON files into `IDataTable` instances using the
 | `cumba-oss-datatable-impl` | compile | cached column infra |
 | `cumba-oss-cdisc-dsj` | compile | Dataset-JSON DTO model |
 
+## Reading
+
+### Type mapping and missing values
+
+| DSJ `dataType`                        | `DataValueType`    |
+| ------------------------------------- | ------------------ |
+| `integer` (or `targetDataType=INTEGER`) | `DOUBLE` (since J2: a non-conformant decimal in an integer column is not truncated) |
+| `decimal`, `float`, `double` (or `targetDataType=DECIMAL`) | `DOUBLE` |
+| `boolean`                             | `BOOLEAN`          |
+| `date`, `datetime`, `time`, `URI`, `string` | `STRING`     |
+
+Missing and malformed cells (owner rulings 2026-09-25 and CX-D48, 2026-11-10):
+
+- A JSON `null` is `MissingValue.MIS` in every column type.
+- In a decimal column (`dataType` or `targetDataType` is `decimal`; its values are JSON strings) an
+  empty or blank string is `MissingValue.MIS` too: Dataset-JSON has no other way to write a missing
+  decimal.
+- A present value that violates the column type is `MissingValue.MIS_ERROR` in that cell, never a
+  failed load: an unparseable or misplaced-comma decimal string (`"abc"`, `"1,5"`), an empty or
+  blank string where a JSON number is expected (`integer`, `float`, `double`), the text `"NaN"`
+  (JSON has no NaN value), a non-finite or inexact number, a non-boolean in a `boolean` column, a
+  date the mapper cannot read.
+- A blank string in a date / time column mapped to a SAS number is `MIS`.
+- An empty string in a character column stays `""` (distinct from a `null`, `MIS`).
+- Unexpected value shapes (a nested object or array) yield `MissingValue.MIS_UNKNOWN`.
+
 ## Notes
 
 Only the Dataset-JSON v1.1 (DSJ2) reader ships; the older DSJ v1.0
