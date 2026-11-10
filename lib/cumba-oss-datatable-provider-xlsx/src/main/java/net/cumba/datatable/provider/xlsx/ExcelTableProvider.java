@@ -650,8 +650,11 @@ public class ExcelTableProvider extends AbstractDataTableProvider
      * {@link DataValueType#STRING}, as the CSV provider types it (owner, 2026-10-16: <i>"agree to
      * Char as default type."</i>; ECT-C1 of {@code PLAN-bugfix-empty-column-type}). It used to be
      * {@code DOUBLE} on zero evidence, so the same data loaded with a different type from XLSX than
-     * from CSV. Text is evidence of text as before ({@code ""} and {@code "."} included); a present
-     * {@code 0}, even under a zero-hiding format, is evidence of a number.
+     * from CSV. Text is evidence of text as before ({@code "."} included), except blank text and
+     * the text {@code NA} (owner ruling CX-D48, 2026-11-10: a missing value is never evidence;
+     * blank text is {@code ""}, spaces only, or a formula whose cached result is {@code ""}); an
+     * error cell is no evidence either way (CX-D48). A present {@code 0}, even under a zero-hiding
+     * format, is evidence of a number.
      * <p>
      * The types come from the sample only and are never revised: a column empty for the whole
      * sample and numeric after it is {@code STRING}, its numbers read as text
@@ -771,6 +774,38 @@ public class ExcelTableProvider extends AbstractDataTableProvider
     }
 
     /**
+     * An Excel error cell - a literal error or a formula whose cached result is one - carrying the
+     * error code Excel displays ({@code "#N/A"}, {@code "#DIV/0!"}, ...; {@code "#ERROR"} when POI
+     * cannot name it). Typed, so that the error code is never confused with text a user typed: in a
+     * numeric or date column {@code #N/A} ("not available") is the normal missing and every other
+     * code a data error (owner ruling CX-D48, 2026-11-10); in a character column, and as a header
+     * name, it reads as its code ({@link #toString}).
+     *
+     * @param token
+     *            the error code as Excel displays it.
+     */
+    private record ErrorCell(String token)
+    {
+
+        /** The error code Excel shows for a value that is not available. */
+        private static final String NA = "#N/A";
+
+        /** Whether this is {@code #N/A}, the missing value. */
+        boolean isNotAvailable()
+        {
+            return NA.equals(token);
+        }
+
+
+        @Override
+        public String toString()
+        {
+            return token;
+        }
+    }
+
+
+    /**
      * A present cell that has no readable value - not a blank cell. It reads
      * {@link MissingValue#MIS_ERROR} in every column type (owner ruling Q37(i), 2026-10-12: <i>"a,
      * log and continue and read as MIS_ERROR."</i>; BNM-F7 for the reader failure), never
@@ -806,6 +841,9 @@ public class ExcelTableProvider extends AbstractDataTableProvider
 
     private static class ExcelRow
     {
+
+        /** The text R and pandas write for a missing number - see {@link #isNaText}. */
+        private static final String NA_TEXT = "NA";
 
         /**
          * The first Excel serial past the last date Excel can represent, 9999-12-31 (serial 2958465
@@ -1116,15 +1154,17 @@ public class ExcelTableProvider extends AbstractDataTableProvider
          * <ul>
          * <li>BLANK - no value at all ({@code null}: absent, BLANK, a plain numeric cell whose
          * stored value is blank) or text that is empty or whitespace only - is
-         * {@link MissingValue#MIS}.</li>
+         * {@link MissingValue#MIS}; so are the text {@code NA} and the error cell {@code #N/A}
+         * (owner ruling CX-D48, 2026-11-10: a missing value is not an error).</li>
          * <li>A number is that number; text that parses is its number ({@code "NaN"} is
          * {@code MIS}, owner ruling BNM E5).</li>
          * <li>Anything else is a value present but not readable as a number, so
          * {@link MissingValue#MIS_ERROR} (owner ruling BNM-F7, 2026-10-12: <i>"same here, should
          * already be aligned if not, then yes MIS_ERROR."</i>): an {@link Unreadable} cell, text
-         * that does not parse, an error cell ({@code "#N/A"}), a boolean, and a number whose value
-         * is infinite - a stored {@code 1E+400} and text {@code "Infinity"} alike (owner,
-         * 2026-10-12: <i>"Should CSV/XLSX text Infinity also become MIS_ERROR: yes."</i>).</li>
+         * that does not parse, an error cell other than {@code #N/A} ({@code #DIV/0!},
+         * {@code #REF!}, ...), a boolean, and a number whose value is infinite - a stored
+         * {@code 1E+400} and text {@code "Infinity"} alike (owner, 2026-10-12: <i>"Should CSV/XLSX
+         * text Infinity also become MIS_ERROR: yes."</i>).</li>
          * </ul>
          * Text past the sample that parses keeps its number: {@link #isNumberOrMissing} keeps a
          * text cell out of the sample's evidence (see there), but a column the sample did type
@@ -1138,7 +1178,11 @@ public class ExcelTableProvider extends AbstractDataTableProvider
             {
                 return MissingValue.MIS_ERROR;
             }
-            if (val == null || isBlankText(val))
+            if (val instanceof ErrorCell err)
+            {
+                return err.isNotAvailable() ? MissingValue.MIS : MissingValue.MIS_ERROR;
+            }
+            if (val == null || isBlankText(val) || isNaText(val))
             {
                 return MissingValue.MIS;
             }
@@ -1169,8 +1213,9 @@ public class ExcelTableProvider extends AbstractDataTableProvider
         /**
          * The value this cell stores in a DATE column ({@code E8601DT.}, see
          * {@link #dateSasSeconds}): the converted SAS-datetime-seconds, {@link MissingValue#MIS}
-         * for a blank cell, and {@link MissingValue#MIS_ERROR} for a present cell with no date - an
-         * {@link Unreadable} cell, text, a serial past Excel's last date, a negative serial, a
+         * for a blank cell, the text {@code NA} and the error cell {@code #N/A} (CX-D48), and
+         * {@link MissingValue#MIS_ERROR} for a present cell with no date - an {@link Unreadable}
+         * cell, any other error cell, text, a serial past Excel's last date, a negative serial, a
          * failed conversion (BNM-F7). The split is decided on the RAW cell: the converted value is
          * {@code NaN} for all of them, the blank one included.
          */
@@ -1182,7 +1227,11 @@ public class ExcelTableProvider extends AbstractDataTableProvider
             {
                 return MissingValue.MIS_ERROR;
             }
-            if (val == null || isBlankText(val))
+            if (val instanceof ErrorCell err)
+            {
+                return err.isNotAvailable() ? MissingValue.MIS : MissingValue.MIS_ERROR;
+            }
+            if (val == null || isBlankText(val) || isNaText(val))
             {
                 return MissingValue.MIS;
             }
@@ -1199,6 +1248,17 @@ public class ExcelTableProvider extends AbstractDataTableProvider
         private static boolean isBlankText(Object aValue)
         {
             return aValue instanceof String str && str.isBlank();
+        }
+
+
+        /**
+         * Whether a present cell value is the text {@code NA}, exactly - what R and pandas write
+         * for a missing number. In a numeric or date column it is the normal missing (owner ruling
+         * CX-D48, O4, 2026-11-10); {@code na}, {@code N/A} and {@code NULL} are not.
+         */
+        private static boolean isNaText(Object aValue)
+        {
+            return NA_TEXT.equals(aValue);
         }
 
 
@@ -1223,8 +1283,11 @@ public class ExcelTableProvider extends AbstractDataTableProvider
         {
             @Nullable
             Object val = values[aColumn];
-            // An Unreadable cell is no evidence either way, exactly like a blank one.
-            return val == null || val instanceof Number || val instanceof Unreadable;
+            // An Unreadable cell is no evidence either way, exactly like a blank one; so are an
+            // error cell, blank text and the text NA (owner ruling CX-D48, 2026-11-10: a missing
+            // value is not evidence of text, and an error cell is evidence of nothing).
+            return val == null || val instanceof Number || val instanceof Unreadable
+                    || val instanceof ErrorCell || isBlankText(val) || isNaText(val);
         }
 
 
@@ -1243,8 +1306,9 @@ public class ExcelTableProvider extends AbstractDataTableProvider
         /**
          * The value of one cell: {@code null} for a cell with no value (absent, BLANK, or a plain
          * numeric cell whose stored value is blank - see {@link #isBlankNumeric}), an
-         * {@link Unreadable} for a present cell that has no readable value, otherwise a
-         * {@link Double} (a NUMERIC cell's raw value) or a {@link String}.
+         * {@link Unreadable} for a present cell that has no readable value, an {@link ErrorCell}
+         * for an error cell, otherwise a {@link Double} (a NUMERIC cell's raw value) or a
+         * {@link String}.
          */
         private @Nullable Object getCellValue(@Nullable Cell aCell, BlankNumericProbe aProbe)
         {
@@ -1267,7 +1331,7 @@ public class ExcelTableProvider extends AbstractDataTableProvider
                 // "#N/A", "#REF!", …) rather than a generic stand-in. The error code is what
                 // Excel itself displays and gives the user a real diagnosis hook instead of
                 // a hand-rolled token; silent drop to null was the original bug.
-                case ERROR -> errorToken(aCell);
+                case ERROR -> new ErrorCell(errorToken(aCell));
                 case FORMULA -> switch (aCell.getCachedFormulaResultType())
                 {
                 case STRING -> CDT.tri(aCell.getStringCellValue());
@@ -1282,7 +1346,7 @@ public class ExcelTableProvider extends AbstractDataTableProvider
                 // spreadsheet: =1/0, a broken VLOOKUP, a reference to a deleted column) silently
                 // came back as the generic "#ERROR" fallback instead of the real code. Use
                 // formulaErrorToken(), which reads the code from getStringCellValue() instead.
-                case ERROR -> formulaErrorToken(aCell);
+                case ERROR -> new ErrorCell(formulaErrorToken(aCell));
                 default -> null;
                 };
                 default -> null;

@@ -1895,8 +1895,10 @@ class ExcelTableProviderTest
 
     /**
      * Builds a workbook in which cell B2 — numeric in the source — is replaced at the raw XML level
-     * by the given cell XML. {@code B2} is the second column's first data row, and the column's
-     * other data cell stays numeric, so the surrounding sheet is untouched.
+     * by the given cell XML. {@code B2} is the second column's first data row. The column's other
+     * data cell is text, so the column is character and an error cell there shows its token: an
+     * error cell is no type evidence (owner ruling CX-D48, 2026-11-10), so beside a number the
+     * column would be numeric and the cell {@code MIS_ERROR}.
      */
     private URI writeTempXlsxWithPatchedB2(String aB2CellXml) throws IOException
     {
@@ -1911,7 +1913,7 @@ class ExcelTableProviderTest
             r1.createCell(1).setCellValue(111.0);
             Row r2 = s.createRow(2);
             r2.createCell(0).setCellValue("y");
-            r2.createCell(1).setCellValue(222.0);
+            r2.createCell(1).setCellValue("text");
         });
         byte[] bytes = patchSheet1Xml(Files.readAllBytes(new File(plain).toPath()),
                 "<c r=\"B2\" t=\"n\" s=\"0\"><v>111.0</v></c>", aB2CellXml);
@@ -1977,6 +1979,7 @@ class ExcelTableProviderTest
         }
 
         assertEquals("#ERROR", table.getValue(0, 1));
+        assertEquals(DataValueType.STRING, table.getMetaData().getColumn(1).getType());
     }
 
     // ==================== the type-inference sample really is capped ====================
@@ -2822,8 +2825,9 @@ class ExcelTableProviderTest
      * A cell past the type-guessing sample in a column the sample typed {@code DOUBLE}: a BLANK
      * cell (absent, or text that is empty or whitespace only) is {@link MissingValue#MIS}; a
      * NON-BLANK cell that is not a number is {@link MissingValue#MIS_ERROR} (owner ruling BNM-F7,
-     * 2026-10-12): text that does not parse, an error cell (literal or formula-cached), a boolean.
-     * A number whose value is infinite - text {@code "Infinity"}, or a stored {@code 1E+400} - is
+     * 2026-10-12): text that does not parse, an error cell (literal or formula-cached) other than
+     * {@code #N/A}, which is the normal missing (owner ruling CX-D48, 2026-11-10), a boolean. A
+     * number whose value is infinite - text {@code "Infinity"}, or a stored {@code 1E+400} - is
      * {@code MIS_ERROR} too (owner, 2026-10-12: <i>"Should CSV/XLSX text Infinity also become
      * MIS_ERROR: yes."</i>). Text {@code "NaN"} keeps BNM E5 ({@code MIS}); text that parses keeps
      * its number.
@@ -2862,7 +2866,8 @@ class ExcelTableProviderTest
 
         assertEquals(DataValueType.DOUBLE, table.getMetaData().getColumn(0).getType());
         assertAll(() -> assertSame(MissingValue.MIS_ERROR, table.getValue(2, 0), "abc"),
-                () -> assertSame(MissingValue.MIS_ERROR, table.getValue(3, 0), "#N/A cell"),
+                () -> assertSame(MissingValue.MIS, table.getValue(3, 0),
+                        "#N/A cell: not available, the normal missing (CX-D48)"),
                 () -> assertSame(MissingValue.MIS_ERROR, table.getValue(4, 0), "=1/0 cached"),
                 () -> assertSame(MissingValue.MIS_ERROR, table.getValue(5, 0), "text Infinity"),
                 () -> assertSame(MissingValue.MIS, table.getValue(6, 0), "text NaN: BNM E5"),
