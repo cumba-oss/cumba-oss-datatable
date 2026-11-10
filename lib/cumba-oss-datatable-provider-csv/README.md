@@ -38,6 +38,12 @@ Read-only CSV provider for the Cumba OSS data-table SPI. Built on
   `._` / `.A`..`.Z` its own special missing (`MIS__`, `MIS_A`..`MIS_Z`), in
   every column type; such a cell is no type evidence. A **quoted** one is
   text. Lower-case `.a`, `.AB` or `..` are ordinary text.
+- **`NA`** (owner ruling CX-D48 O4, 2026-11-10): an **unquoted** `NA`,
+  exactly, reads as `MissingValue.MIS` in a `DOUBLE` column and is no type
+  evidence, as R and pandas write a missing number; a quoted `"NA"` is text,
+  and `na`, `N/A` and `NULL` are ordinary text. A quoted blank is text
+  evidence in the type-guessing rows and `MIS_ERROR` past them in a `DOUBLE`
+  column (O1).
 - **Any quoted value is a string** (owner ruling K7c, 2026-09-30): a column
   holding a quoted cell anywhere in the type-guessing rows (`guessingRowCount`,
   default 10 240) -- a quoted number, or a quoted empty `""`, included -- is

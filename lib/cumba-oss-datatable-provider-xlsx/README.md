@@ -38,6 +38,12 @@ and Apache POI.
 ## Notes
 
 - No exporter is included.
+- **Missing values** (owner ruling CX-D48, 2026-11-10): in a numeric or date
+  column the error cell `#N/A` and the text `NA` read as `MissingValue.MIS`;
+  every other error cell reads `MIS_ERROR`. For type inference an error cell,
+  blank text (`""`, spaces only, a formula whose cached result is `""`) and
+  the text `NA` are no evidence; `.` is text. In a text column an error cell
+  shows its code.
 - Streaming reader: a workbook is read sheet by sheet without loading the
   whole file into memory.
 
