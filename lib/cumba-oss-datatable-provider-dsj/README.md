@@ -56,6 +56,8 @@ Missing and malformed cells (owner rulings 2026-09-25 and CX-D48, 2026-11-10):
   date the mapper cannot read.
 - A blank string in a date / time column mapped to a SAS number is `MIS`.
 - An empty string in a character column stays `""` (distinct from a `null`, `MIS`).
+- A bare `NaN`, `Infinity` or `-Infinity` token (not JSON) is a `MissingValue.MIS_ERROR` cell
+  (`<ERR>`) and the rest of the file loads (owner ruling CX-D48 O6, 2026-11-10).
 - Unexpected value shapes (a nested object or array) yield `MissingValue.MIS_UNKNOWN`.
 
 ## Notes
