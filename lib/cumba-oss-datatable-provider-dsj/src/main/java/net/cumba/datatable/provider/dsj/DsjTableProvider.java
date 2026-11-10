@@ -738,6 +738,24 @@ public class DsjTableProvider extends AbstractDataTableProvider
 
 
     /**
+     * Whether a column is a Dataset-JSON decimal column: its {@code dataType} or its
+     * {@code targetDataType} is {@code decimal}. Both declare decimals carried as JSON strings, so
+     * a blank string there is a missing value, not a number that failed to parse (owner ruling
+     * CX-D48, 2026-11-10).
+     *
+     * @param aMeta
+     *            the column metadata built by {@link #addColumn}.
+     * @return true for a decimal column.
+     */
+    private static boolean isDecimalColumn(DataTableColumnMeta aMeta)
+    {
+        return ownTypedMeta(aMeta, "dataType", ColumnDataType.class) == ColumnDataType.DECIMAL
+                || ownTypedMeta(aMeta, "targetDataType",
+                        ColumnTargetDataType.class) == ColumnTargetDataType.DECIMAL;
+    }
+
+
+    /**
      * Determines the {@link DataValueType} for a column based on its data type and target data
      * type. The target data type takes precedence when available; otherwise the general data type
      * is used. It never answers {@link DataValueType#LONG} (J2: integers are held as floating
@@ -791,10 +809,18 @@ public class DsjTableProvider extends AbstractDataTableProvider
 
         private final IDataTypeMapper[] typeMappers;
 
+        /** Per column: whether it is a Dataset-JSON decimal column ({@link #isDecimalColumn}). */
+        private final boolean[] decimalColumns;
+
         DsjTableDataParser(@NonNull DataTableMeta aMeta, IDataTypeMapper[] aTypeMappers)
         {
             super(DsjTableProvider.this, aMeta);
             this.typeMappers = aTypeMappers;
+            this.decimalColumns = new boolean[aMeta.getColumnCount()];
+            for (int c = 0; c < decimalColumns.length; c++)
+            {
+                decimalColumns[c] = isDecimalColumn(aMeta.getColumn(c));
+            }
         }
 
 
@@ -805,6 +831,7 @@ public class DsjTableProvider extends AbstractDataTableProvider
             DataValueType dvt = aMetaColumn.getType();
             IDataTypeMapper mapper = typeMappers[aColumnIndex];
             boolean isNumeric = dvt == DataValueType.DOUBLE;
+            boolean isDecimal = decimalColumns[aColumnIndex];
 
             int rowCount = aRowSlice.size();
             for (int ridx = 0; ridx < rowCount; ridx++)
@@ -812,32 +839,33 @@ public class DsjTableProvider extends AbstractDataTableProvider
                 @Nullable
                 Object raw = aRowSlice.get(ridx)[aColumnIndex];
 
-                // Apply data type mapper (e.g., date/time string to SAS epoch). ⭐ A JSON null never
-                // goes through it: DecimalMapper answers NaN for null, and the numeric arm below
-                // turned that NaN into MIS_ERROR -- a genuine missing read as an error in every
-                // targetDataType=decimal column (PLAN-oss-dsj-malformed-boolean-cell).
+                // ⭐ A decimal column carries its values as JSON strings, and Dataset-JSON has no
+                // other way to say "missing" there than "" or null: a blank string in a decimal
+                // column is the NORMAL missing, exactly as a null is (owner ruling CX-D48,
+                // 2026-11-10). It used to reach DecimalMapper, whose NaN for "" the numeric arm
+                // read as MIS_ERROR: CDISC's own cdiscpilot01 ADLBH showed thousands of <ERR>.
+                // ⚠ Only a DECIMAL column: "" where a JSON NUMBER is expected (integer, float,
+                // double) is a real data error and stays MIS_ERROR (same ruling, its edge case).
+                boolean missing = raw == null
+                        || (isDecimal && raw instanceof String rs && rs.isBlank());
+
+                // Apply data type mapper (e.g., date/time string to SAS epoch). ⭐ A missing value
+                // never goes through it: DecimalMapper answers NaN for null and for "", and the
+                // numeric arm below turns that NaN into MIS_ERROR -- a genuine missing read as an
+                // error (PLAN-oss-dsj-malformed-boolean-cell, CX-D48).
                 @Nullable
-                Object val = raw == null ? null : mapper.mapValueToTargetType(raw);
+                Object val = missing ? null : mapper.mapValueToTargetType(raw);
 
                 try
                 {
-                    if (raw != null && val == null)
-                    {
-                        // The mapper could not map a present value (DateMapper & co. answer null
-                        // for "2025-13-45" or a number in a date column): a format violation, so
-                        // MIS_ERROR (owner ruling 2026-09-25) -- except a blank string, which is
-                        // the missing it always read as.
-                        aDataColumn.addElement(
-                                raw instanceof String rs && rs.isBlank() ? MissingValue.MIS
-                                        : MissingValue.MIS_ERROR);
-                    }
-                    else if (val == null)
+                    if (missing)
                     {
                         // A JSON `null` is an explicit "no value" that Dataset-JSON can express in
                         // a column of ANY type, character included, so it is loaded as
-                        // MissingValue.MIS in every column type. An empty string the file
-                        // genuinely contains arrives as "" through the `instanceof String` arm
-                        // below and stays "" — the two are distinct in the model.
+                        // MissingValue.MIS in every column type; so is a blank string in a decimal
+                        // column (above). An empty string the file genuinely contains in a
+                        // CHARACTER column arrives as "" through the `instanceof String` arm below
+                        // and stays "" — the two are distinct in the model.
                         //
                         // Finding-equivalence is guaranteed at CONSUMPTION instead: blankness
                         // consumers ask IDataTable/IDataTableColumn.isEmptyOrMissing(), for which
@@ -846,10 +874,17 @@ public class DsjTableProvider extends AbstractDataTableProvider
                         // hash indexes) treats the two forms as distinct keys with a shared
                         // disposition. (The engine's own grouping does NOT keep them apart: it
                         // folds a missing cell to "" via its string-keyed path, deliberately.)
-                        //
-                        // NB. `val == null` here means the source cell really was null: a mapper
-                        // that answers null for a present value is handled by the arm above.
                         aDataColumn.addElement(MissingValue.MIS);
+                    }
+                    else if (val == null)
+                    {
+                        // The mapper could not map a present value (DateMapper & co. answer null
+                        // for "2025-13-45" or a number in a date column): a format violation, so
+                        // MIS_ERROR (owner ruling 2026-09-25) -- except a blank string, which is
+                        // the missing it always read as.
+                        aDataColumn.addElement(
+                                raw instanceof String rs && rs.isBlank() ? MissingValue.MIS
+                                        : MissingValue.MIS_ERROR);
                     }
                     else if (val instanceof String str)
                     {
