@@ -83,6 +83,7 @@ public final class DefineMetadataLibrary implements IMetadataLibrary
         String mdvStdName = null;
         String mdvStdVersion = null;
         String mdvDefineVersion = null;
+        MetaDataVersion firstMdv = null;
         List<Study> studies = aDefine.getOdm().getStudies();
         if (!CDT.isEmptyOrNull(studies))
         {
@@ -96,6 +97,7 @@ public final class DefineMetadataLibrary implements IMetadataLibrary
             if (!CDT.isEmptyOrNull(mdvs))
             {
                 MetaDataVersion mdv = mdvs.get(0);
+                firstMdv = mdv;
                 Standard ig = primaryImplementationGuide(mdv);
                 if (ig != null)
                 {
@@ -115,7 +117,7 @@ public final class DefineMetadataLibrary implements IMetadataLibrary
         standardName = mdvStdName;
         standardVersion = mdvStdVersion;
         defineVersion = mdvDefineVersion;
-        ctPackages = collectCtPackageIds(aDefine);
+        ctPackages = firstMdv == null ? null : collectCtPackageIds(firstMdv);
     }
 
 
@@ -172,12 +174,22 @@ public final class DefineMetadataLibrary implements IMetadataLibrary
      * "CT", in the documented list encoding ({@link ListCellEncoding}: {@code ", "}). Package id
      * format follows the CDISC Library convention {@code <publishingSet>ct-<version>}, e.g.
      * {@code sdtmct-2022-03-25}. Returns {@code null} when no such Standards exist.
+     * <p>
+     * Read from the {@code def:Standards} of the MetaDataVersion the standard is read from (the
+     * first MetaDataVersion of the first study), not from every MetaDataVersion of the define: the
+     * same rule the coreJ engine's {@code OdmDefineXMLProvider.declaredCtPackages} applies when a
+     * run resolves the define's CT, so the open options and the run name the same packages.
+     * </p>
      */
-    private static @Nullable String collectCtPackageIds(DefineSupport aDefine)
+    private static @Nullable String collectCtPackageIds(MetaDataVersion aMdv)
     {
-        List<Standard> stds = aDefine.getStandards().toList();
+        Standards declared = aMdv.getStandards();
+        if (declared == null || declared.getStandards() == null)
+        {
+            return null;
+        }
         List<String> ids = new ArrayList<>();
-        for (Standard s : stds)
+        for (Standard s : declared.getStandards())
         {
             if (s == null || !"CT".equalsIgnoreCase(s.getType()))
             {

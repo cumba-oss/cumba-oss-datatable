@@ -395,6 +395,39 @@ class DefineMetadataLibraryIntegrationTest
     }
 
 
+    /**
+     * PLAN-bugfix-define-library-prefills-standard-ct PF-T7 (PF-Q3): the CT packages are read from
+     * the MetaDataVersion the standard is read from (the first of the first study), as the coreJ
+     * engine resolves a define's CT, never from a later MetaDataVersion.
+     */
+    @Test
+    void ctPackages_readFromTheFirstMetaDataVersionOnly()
+    {
+        GlobalVariables gv = GlobalVariables.builder().studyName("S").build();
+        Standard ig = Standard.builder().oid("STD.IG").name("SDTMIG").type("IG").version("3.4")
+                .build();
+        Standard first = Standard.builder().oid("STD.CT1").name("CDISC/NCI").type("CT")
+                .publishingSet("SDTM").version("2024-03-29").build();
+        Standard later = Standard.builder().oid("STD.CT2").name("CDISC/NCI").type("CT")
+                .publishingSet("SDTM").version("2023-12-15").build();
+        MetaDataVersion mdv1 = MetaDataVersion.builder().oid("M.1").name("V1")
+                .standards(Standards.builder().standards(List.of(ig, first)).build()).build();
+        MetaDataVersion mdv2 = MetaDataVersion.builder().oid("M.2").name("V2")
+                .standards(Standards.builder().standards(List.of(later)).build()).build();
+        Study study = Study.builder().oid("S.1").globalVariables(gv)
+                .metaDataVersions(List.of(mdv1, mdv2)).build();
+        ODM odm = ODM.builder().fileOID("f1").studies(List.of(study)).build();
+
+        IMetadataLibrary lib = DefineMetadataLibrary.from(new DefineSupport(BASE_URI, odm));
+
+        assertEquals(Optional.of("sdtmct-2024-03-29"),
+                lib.getMetaValue(IMetadataLibrary.META_KEY_CT_PACKAGES));
+        assertEquals(Optional.of("SDTMIG"),
+                lib.getMetaValue(IMetadataLibrary.META_KEY_STANDARD_NAME),
+                "the standard comes from the same MetaDataVersion");
+    }
+
+
     @Test
     void ctPackages_skipsStandardsWithBlankPublishingSetOrVersion()
     {
