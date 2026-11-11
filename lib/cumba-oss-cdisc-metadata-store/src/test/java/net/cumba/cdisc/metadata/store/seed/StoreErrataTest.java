@@ -546,13 +546,14 @@ class StoreErrataTest
 
 
     @Test
-    void theShippedRegisterLoadsAndCitesOnlyTheThreeAppliedIssues()
+    void theShippedRegisterLoadsAndCitesOnlyTheAppliedIssues()
     {
         List<StoreErrata.Entry> entries = StoreErrata.load().entries();
         assertTrue(entries.size() > 500, "entries: " + entries.size());
         for (StoreErrata.Entry e : entries)
         {
-            assertTrue(e.issue().matches("#28[234]\\.\\d+"), e.id() + " cites " + e.issue());
+            // #282-#284 (the product rows) and #493 (the CSV-quoted CT package, ct.1)
+            assertTrue(e.issue().matches("#(28[234]|493)\\.\\d+"), e.id() + " cites " + e.issue());
             assertTrue(e.authority().length() > 10, e.id() + " names its authority");
         }
     }

@@ -29,6 +29,13 @@ import org.junit.jupiter.api.Test;
  * the {@code sources} scoping and the three missed {@code #283.36} sites per SDTM 2.x model — keep
  * format 5 and re-pin the digest.
  * </p>
+ *
+ * <p>
+ * Re-pinned 2026-11-11 (PLAN-bugfix-ct-quoted-values, {@code ct.1} / {@code #493}): the new
+ * {@code ct-unquote} entry is the change. Format 5 stays (owner requirement: older stores stay
+ * readable) — the CT pass corrects the carried package on the next seed of every surface, and the
+ * provenance digest tells a store seeded before the entry from one seeded after.
+ * </p>
  */
 class StoreErrataDigestPinTest
 {
@@ -37,7 +44,7 @@ class StoreErrataDigestPinTest
 
     private static final int PINNED_FORMAT = 5;
 
-    private static final String PINNED_SHA256 = "c675b7b64111dedf89bf6d47e3fc276a0dd083a7f16f95e895dd47ec20ba6ab1";
+    private static final String PINNED_SHA256 = "5da3707191c82d56e404552d6c9b39f9a71e164ca84dbdcf2f46dd4518e9b430";
 
     @Test
     void theRegisterDigestIsPinnedNextToTheFormatVersion()

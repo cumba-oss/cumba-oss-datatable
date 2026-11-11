@@ -17,12 +17,15 @@ import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
 import net.cumba.cdisc.metadata.store.StoredClass;
+import net.cumba.cdisc.metadata.store.StoredCodelist;
+import net.cumba.cdisc.metadata.store.StoredCtPackage;
 import net.cumba.cdisc.metadata.store.StoredDataStructure;
 import net.cumba.cdisc.metadata.store.StoredDataset;
 import net.cumba.cdisc.metadata.store.StoredDomain;
 import net.cumba.cdisc.metadata.store.StoredField;
 import net.cumba.cdisc.metadata.store.StoredProduct;
 import net.cumba.cdisc.metadata.store.StoredScenario;
+import net.cumba.cdisc.metadata.store.StoredTerm;
 import net.cumba.cdisc.metadata.store.StoredVariable;
 import net.cumba.cdisc.metadata.store.StoredVariableSet;
 import org.jspecify.annotations.Nullable;
@@ -33,10 +36,11 @@ import org.jspecify.annotations.Nullable;
  * printed standard, or a later version of the same standard corrects it. The register is the
  * resource {@value #RESOURCE}; every entry cites its row of {@code cumba-corej-rules}
  * {@code registers/rule-review-results/CDISC-METADATA-ISSUES.md} (issues {@code #282},
- * {@code #283}, {@code #284}; {@code #285} is deliberately NOT applied). Applied by {@link SeedRun}
- * to the products projected <em>from the source this run</em>, after {@link StoreProjection}'s text
- * normalisation, so every seeding surface — CLI, REST, data browser, OSS twin — writes the same
- * store.
+ * {@code #283}, {@code #284}, {@code #493}; {@code #285} is deliberately NOT applied). Applied by
+ * {@link SeedRun} to the products projected <em>from the source this run</em>, after
+ * {@link StoreProjection}'s text normalisation, so every seeding surface — CLI, REST, data browser,
+ * OSS twin — writes the same store. The register's last entries ({@value #KIND_CT_UNQUOTE}) name a
+ * CT <em>package</em> instead, applied by the separate CT pass {@link #applyCt(Map)} (below).
  *
  * <h2>Entry kinds</h2>
  * <ul>
@@ -53,6 +57,17 @@ import org.jspecify.annotations.Nullable;
  * <li>{@code remove-set}: an ADaM variable set removed ({@code expected} is its variable
  * names).</li>
  * <li>{@code move-field}: a CDASH model field moved from a class to a domain.</li>
+ * <li>{@value #KIND_CT_UNQUOTE} (PLAN-bugfix-ct-quoted-values D1, issue {@code #493}): a CT package
+ * whose values arrive wrapped in CSV quotes ({@code "1,3-Beta-D-Glucan"}, RFC 4180 doubled inner
+ * quotes); {@code product} is the package id and {@code expected} the census of
+ * {@linkplain #csvWrapped(String) CSV-wrapped values} per field ({@code term.submissionValue},
+ * {@code codelist.definition}, …; one per codelist/term occurrence). Unlike every other kind it is
+ * applied on EVERY seed run, to the held copy of the package whether fetched or carried from the
+ * existing store (CT is otherwise carried untouched): an exact census is unquoted (outer pair
+ * stripped, {@code ""} → {@code "}); a package without any wrapped value is <em>clean</em> (a
+ * notice, in no list); any other census is stale. It names no {@code sources} (the census gate
+ * makes a correction idempotent for either source), and these entries close the register, so the
+ * report lists every entry in register order.</li>
  * </ul>
  *
  * <h2>Source scoping</h2> An entry may name the seed {@code sources} it applies to
@@ -70,7 +85,10 @@ import org.jspecify.annotations.Nullable;
  * production seed reads the source's default branch, where CDISC may legitimately be ahead of the
  * register, and must not fail for it; {@code unreached} — the product is not in this run's source
  * at all (a partial source, a dropped product); or {@code not applicable} — the entry is scoped to
- * another source. The real-corpus test asserts every entry applied.
+ * another source. The real-corpus test asserts every entry applied. A {@value #KIND_CT_UNQUOTE}
+ * entry is reported by the CT pass alone, as applied, stale (no warning either: a carried copy
+ * never changes, so a warning would fail every seed) or unreached (the package is not held); never
+ * as not applicable.
  *
  * <h2>Digest</h2> {@link #digest()} is the sha256 of the register resource. The seed records it in
  * the store manifest's provenance ({@link #PROVENANCE_SOURCE}), and a re-seed never carries a
@@ -88,6 +106,9 @@ final class StoreErrata
     /** The seed source name of {@link WebApiStoreSeeder} for the {@code sources} scoping. */
     static final String SOURCE_WEBAPI = "webapi";
 
+    /** The entry kind that corrects a CT package's CSV quoting (PLAN-bugfix-ct-quoted-values). */
+    static final String KIND_CT_UNQUOTE = "ct-unquote";
+
     /** The provenance line's source name under which a seed records {@link #digest()}. */
     static final String PROVENANCE_SOURCE = "errata-register";
 
@@ -99,7 +120,24 @@ final class StoreErrata
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private static final Set<String> KINDS = Set.of("set-attribute", "normalised", "add-variable",
-            "add-field", "set-order", "remove-set", "move-field");
+            "add-field", "set-order", "remove-set", "move-field", KIND_CT_UNQUOTE);
+
+    /**
+     * The store's CT package id grammar ({@code StoreFormat.CT_PACKAGE_ID}), re-checked here as the
+     * seeders do, so a {@value #KIND_CT_UNQUOTE} entry never names a product key.
+     */
+    private static final java.util.regex.Pattern CT_PACKAGE_ID = java.util.regex.Pattern
+            .compile("[a-z][a-z0-9-]*ct-\\d{4}-\\d{2}-\\d{2}");
+
+    private static final String CODELIST = "codelist.";
+
+    private static final String TERM = "term.";
+
+    /** The census fields of a {@value #KIND_CT_UNQUOTE} entry: every text field of the CT model. */
+    private static final Set<String> CENSUS_FIELDS = Set.of(CODELIST + "submissionValue",
+            CODELIST + "conceptId", CODELIST + "name", CODELIST + "preferredTerm",
+            CODELIST + "definition", CODELIST + "synonyms", TERM + "submissionValue",
+            TERM + "conceptId", TERM + "preferredTerm", TERM + "definition", TERM + "synonyms");
 
     /** One register entry; the optional members are read per kind. */
     record Entry(String id, String issue, String product, String kind, JsonNode node)
@@ -191,6 +229,32 @@ final class StoreErrata
     }
 
 
+    /**
+     * What the CT pass ({@link #applyCt(Map)}) did.
+     *
+     * @param corrected
+     *            the corrected packages by id — only those an applied entry rewrote
+     * @param applied
+     *            the ids applied
+     * @param stale
+     *            {@code <id>: <reason>} for every entry whose package holds wrapped values in
+     *            another census than the registered one — reported, not applied
+     * @param unreached
+     *            {@code <id>: <reason>} for every entry whose package is not held
+     * @param clean
+     *            {@code <id>: <package>} for every entry whose package holds no wrapped value (a
+     *            corrected or an uncorrupted copy) — a notice only
+     */
+    record CtOutcome(Map<String, StoredCtPackage> corrected, List<String> applied,
+            List<String> stale, List<String> unreached, List<String> clean)
+    {
+
+        /** The outcome before the CT pass ran: nothing in any list. */
+        static final CtOutcome NONE = new CtOutcome(Map.of(), List.of(), List.of(), List.of(),
+                List.of());
+    }
+
+
     /** A located, rewritable target inside one product. */
     private record Target(String path, List<String> paths, @Nullable Object current,
             Function<UnaryOperator<Object>, StoredProduct> rewrite)
@@ -260,13 +324,15 @@ final class StoreErrata
      *            the document
      * @return the register; its {@link #digest()} is that of the document's compact JSON
      * @throws IllegalStateException
-     *             on a duplicate id, an unknown kind, an entry without product or issue, or a
-     *             {@code sources} member that is not a non-empty list of known sources
+     *             on a duplicate id, an unknown kind, an entry without product or issue, a
+     *             {@code sources} member that is not a non-empty list of known sources, or a
+     *             malformed {@value #KIND_CT_UNQUOTE} entry (see {@link #checkCtUnquote})
      */
     static StoreErrata parse(JsonNode aDocument)
     {
         List<Entry> entries = new ArrayList<>();
         Set<String> ids = new HashSet<>();
+        boolean ctPass = false;
         for (JsonNode node : aDocument.path("entries"))
         {
             String id = node.path("id").asText();
@@ -288,6 +354,17 @@ final class StoreErrata
                         "errata register: " + id + " needs a product and a #issue row");
             }
             checkSources(id, node.get("sources"));
+            if (KIND_CT_UNQUOTE.equals(kind))
+            {
+                checkCtUnquote(id, product, node);
+                ctPass = true;
+            }
+            else if (ctPass)
+            {
+                throw new IllegalStateException("errata register: " + id + " follows a "
+                        + KIND_CT_UNQUOTE + " entry - those close the register, so the report"
+                        + " lists every entry in register order");
+            }
             entries.add(new Entry(id, issue, product, kind, node));
         }
         try
@@ -319,6 +396,48 @@ final class StoreErrata
             {
                 throw new IllegalStateException("errata register: " + aId + " names the unknown"
                         + " source " + source + " (known: " + SOURCES + ")");
+            }
+        }
+    }
+
+
+    /**
+     * A {@value #KIND_CT_UNQUOTE} entry names a CT package id, no {@code sources}, an
+     * {@code authority}, and a census: a non-empty object of known fields to positive counts.
+     */
+    private static void checkCtUnquote(String aId, String aProduct, JsonNode aNode)
+    {
+        if (!CT_PACKAGE_ID.matcher(aProduct).matches())
+        {
+            throw new IllegalStateException("errata register: " + aId + " (" + KIND_CT_UNQUOTE
+                    + ") names " + aProduct + ", which is no CT package id");
+        }
+        if (aNode.has("sources"))
+        {
+            throw new IllegalStateException("errata register: " + aId + " (" + KIND_CT_UNQUOTE
+                    + ") names sources - its census gate applies it to every source");
+        }
+        if (aNode.path("authority").asText().isBlank())
+        {
+            throw new IllegalStateException(
+                    "errata register: " + aId + " (" + KIND_CT_UNQUOTE + ") names no authority");
+        }
+        JsonNode census = aNode.path("expected");
+        if (!census.isObject() || census.isEmpty())
+        {
+            throw new IllegalStateException("errata register: " + aId + " (" + KIND_CT_UNQUOTE
+                    + ") needs its census as a non-empty expected object");
+        }
+        for (Map.Entry<String, JsonNode> field : census.properties())
+        {
+            JsonNode count = field.getValue();
+            if (!CENSUS_FIELDS.contains(field.getKey()) || !count.isIntegralNumber()
+                    || !count.canConvertToInt() || count.asInt() <= 0)
+            {
+                throw new IllegalStateException("errata register: " + aId + " (" + KIND_CT_UNQUOTE
+                        + ") census " + field.getKey() + "=" + count
+                        + " is not a known field with a positive count (fields: "
+                        + new java.util.TreeSet<>(CENSUS_FIELDS) + ")");
             }
         }
     }
@@ -384,6 +503,11 @@ final class StoreErrata
         List<String> notApplicable = new ArrayList<>();
         for (Entry entry : entries)
         {
+            if (KIND_CT_UNQUOTE.equals(entry.kind()))
+            {
+                // the CT pass (applyCt) reports these entries, never the product pass (C M1)
+                continue;
+            }
             if (!entry.appliesTo(aSource))
             {
                 notApplicable.add(entry.id() + ": registered for " + entry.sources()
@@ -418,6 +542,248 @@ final class StoreErrata
             }
         }
         return new Outcome(products, applied, stale, unreached, notApplicable);
+    }
+
+
+    /**
+     * The CT pass: applies the {@value #KIND_CT_UNQUOTE} entries to the CT packages this run holds
+     * — fetched or carried alike — gated by each entry's census (D1).
+     *
+     * @param aHeld
+     *            the held packages by id (not modified)
+     * @return the corrected packages and the per-entry outcomes
+     */
+    CtOutcome applyCt(Map<String, StoredCtPackage> aHeld)
+    {
+        Map<String, StoredCtPackage> corrected = new TreeMap<>();
+        List<String> applied = new ArrayList<>();
+        List<String> stale = new ArrayList<>();
+        List<String> unreached = new ArrayList<>();
+        List<String> clean = new ArrayList<>();
+        for (Entry entry : entries)
+        {
+            if (!KIND_CT_UNQUOTE.equals(entry.kind()))
+            {
+                continue;
+            }
+            StoredCtPackage pkg = aHeld.get(entry.product());
+            if (pkg == null)
+            {
+                unreached.add(entry.id() + ": package " + entry.product() + " not in this source");
+                continue;
+            }
+            Map<String, Integer> census = csvCensus(pkg);
+            Map<String, Integer> expected = new TreeMap<>();
+            entry.expected().properties()
+                    .forEach(field -> expected.put(field.getKey(), field.getValue().asInt()));
+            if (census.isEmpty())
+            {
+                clean.add(entry.id() + ": " + entry.product());
+            }
+            else if (census.equals(expected))
+            {
+                corrected.put(entry.product(), unquoteCsv(pkg));
+                applied.add(entry.id());
+            }
+            else
+            {
+                stale.add(entry.id() + ": CSV-wrapped census expected " + expected + " but package "
+                        + entry.product() + " now holds " + census);
+            }
+        }
+        return new CtOutcome(corrected, applied, stale, unreached, clean);
+    }
+
+
+    /**
+     * The CT package ids the register's {@value #KIND_CT_UNQUOTE} entries name — the packages the
+     * seed's CSV-quote guard leaves to them.
+     *
+     * @return the ids
+     */
+    Set<String> ctPackages()
+    {
+        Set<String> ids = new java.util.TreeSet<>();
+        for (Entry entry : entries)
+        {
+            if (KIND_CT_UNQUOTE.equals(entry.kind()))
+            {
+                ids.add(entry.product());
+            }
+        }
+        return ids;
+    }
+
+    // ------------------------------------------------------------------ CSV quoting of CT values
+
+
+    /**
+     * Whether a value is <b>CSV-wrapped</b> (plan §1 M1, RFC 4180): at least three characters, a
+     * {@code "} at both ends, an inner text that holds no {@code "} once its {@code ""} pairs are
+     * removed, and a comma — what a CSV writer makes of a comma-bearing value. Values that merely
+     * hold or start with quotes ({@code He said "x", y}, {@code "keep away"}) are not.
+     *
+     * @param aValue
+     *            the value, may be {@code null}
+     * @return whether it is CSV-wrapped
+     */
+    static boolean csvWrapped(@Nullable String aValue)
+    {
+        // a quote pair around at least the comma: the plan's "length >= 2" guard, tightened by the
+        // comma every wrapped value holds
+        if (aValue == null || aValue.length() < 3 || aValue.charAt(0) != '"'
+                || aValue.charAt(aValue.length() - 1) != '"')
+        {
+            return false;
+        }
+        int end = aValue.length() - 1;
+        boolean comma = false;
+        int i = 1;
+        while (i < end)
+        {
+            char c = aValue.charAt(i);
+            if (c == '"')
+            {
+                if (i + 1 >= end || aValue.charAt(i + 1) != '"')
+                {
+                    return false;
+                }
+                i += 2;
+            }
+            else
+            {
+                comma |= c == ',';
+                i++;
+            }
+        }
+        return comma;
+    }
+
+
+    /** The value with its CSV wrapping removed (RFC 4180); any other value unchanged. */
+    private static @Nullable String unwrap(@Nullable String aValue)
+    {
+        return aValue != null && csvWrapped(aValue)
+                ? aValue.substring(1, aValue.length() - 1).replace("\"\"", "\"")
+                : aValue;
+    }
+
+
+    private static @Nullable List<String> unwrap(@Nullable List<String> aValues)
+    {
+        if (aValues == null)
+        {
+            return null;
+        }
+        List<String> out = new ArrayList<>(aValues.size());
+        for (String value : aValues)
+        {
+            out.add(unwrap(value));
+        }
+        return out;
+    }
+
+
+    /** The package with every CSV-wrapped value of every text field unwrapped. */
+    private static StoredCtPackage unquoteCsv(StoredCtPackage aPackage)
+    {
+        List<StoredCodelist> codelists = new ArrayList<>(aPackage.codelists().size());
+        for (StoredCodelist c : aPackage.codelists())
+        {
+            List<StoredTerm> terms = new ArrayList<>(c.terms().size());
+            for (StoredTerm t : c.terms())
+            {
+                terms.add(new StoredTerm(unwrap(t.submissionValue()), unwrap(t.conceptId()),
+                        unwrap(t.preferredTerm()), unwrap(t.definition()), unwrap(t.synonyms())));
+            }
+            codelists.add(new StoredCodelist(unwrap(c.submissionValue()), unwrap(c.conceptId()),
+                    unwrap(c.name()), unwrap(c.preferredTerm()), unwrap(c.definition()),
+                    unwrap(c.synonyms()), c.extensible(), terms));
+        }
+        return new StoredCtPackage(aPackage.id(), codelists);
+    }
+
+
+    /**
+     * The census of a package's CSV-wrapped values: per field ({@code term.submissionValue}, …) the
+     * count, one per codelist/term occurrence (a term the store holds once per codelist counts once
+     * there, so a fetched and a carried copy agree), synonyms element-wise; fields without one are
+     * absent.
+     *
+     * @param aPackage
+     *            the package
+     * @return the non-zero counts by field, sorted
+     */
+    static Map<String, Integer> csvCensus(StoredCtPackage aPackage)
+    {
+        Map<String, Integer> census = new TreeMap<>();
+        for (StoredCodelist codelist : aPackage.codelists())
+        {
+            count(codelist, census);
+        }
+        return census;
+    }
+
+
+    /**
+     * The number of CSV-wrapped values of one codelist, its terms included — the seed's guard sums
+     * it per package.
+     *
+     * @param aCodelist
+     *            the codelist
+     * @return the count
+     */
+    static int csvWrappedValues(StoredCodelist aCodelist)
+    {
+        Map<String, Integer> census = new TreeMap<>();
+        count(aCodelist, census);
+        int sum = 0;
+        for (int n : census.values())
+        {
+            sum += n;
+        }
+        return sum;
+    }
+
+
+    private static void count(StoredCodelist aCodelist, Map<String, Integer> aCensus)
+    {
+        count(aCensus, CODELIST + "submissionValue", aCodelist.submissionValue());
+        count(aCensus, CODELIST + "conceptId", aCodelist.conceptId());
+        count(aCensus, CODELIST + "name", aCodelist.name());
+        count(aCensus, CODELIST + "preferredTerm", aCodelist.preferredTerm());
+        count(aCensus, CODELIST + "definition", aCodelist.definition());
+        count(aCensus, CODELIST + "synonyms", aCodelist.synonyms());
+        for (StoredTerm term : new java.util.LinkedHashSet<>(aCodelist.terms()))
+        {
+            count(aCensus, TERM + "submissionValue", term.submissionValue());
+            count(aCensus, TERM + "conceptId", term.conceptId());
+            count(aCensus, TERM + "preferredTerm", term.preferredTerm());
+            count(aCensus, TERM + "definition", term.definition());
+            count(aCensus, TERM + "synonyms", term.synonyms());
+        }
+    }
+
+
+    private static void count(Map<String, Integer> aCensus, String aField, @Nullable String aValue)
+    {
+        if (csvWrapped(aValue))
+        {
+            aCensus.merge(aField, 1, Integer::sum);
+        }
+    }
+
+
+    private static void count(Map<String, Integer> aCensus, String aField,
+            @Nullable List<String> aValues)
+    {
+        if (aValues != null)
+        {
+            for (String value : aValues)
+            {
+                count(aCensus, aField, value);
+            }
+        }
     }
 
     // ------------------------------------------------------------------ the kinds

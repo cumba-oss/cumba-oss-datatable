@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -20,6 +21,7 @@ import net.cumba.cdisc.metadata.store.MetadataStore;
 import net.cumba.cdisc.metadata.store.MetadataStoreWriter;
 import net.cumba.cdisc.metadata.store.Presence;
 import net.cumba.cdisc.metadata.store.StoreProvenance;
+import net.cumba.cdisc.metadata.store.StoredCodelist;
 import net.cumba.cdisc.metadata.store.StoredCodetables;
 import net.cumba.cdisc.metadata.store.StoredCtPackage;
 import net.cumba.cdisc.metadata.store.StoredProduct;
@@ -40,7 +42,12 @@ import org.jspecify.annotations.Nullable;
  * <li><b>CT packages</b> are immutable once published, so presence in the baseline is sufficient to
  * carry one forward without touching the source. The published enumeration and the held set are
  * each the UNION of baseline and source, so a source that has lost a package never shrinks the
- * store silently.</li>
+ * store silently. The one exception to "carried untouched" is the register's CT pass
+ * (PLAN-bugfix-ct-quoted-values D1): its {@value StoreErrata#KIND_CT_UNQUOTE} entries are applied
+ * on every run to the held copy of the package they name, fetched or carried, gated by their census
+ * (applied / clean / stale), so a re-seed corrects a store seeded before the entry existed. Every
+ * other held package is scanned for CSV-wrapped values, each hit a warning naming the package (D2:
+ * a new upstream artefact is noticed and registered, never silently normalised).</li>
  * <li><b>Products</b> can be revised upstream and are cheap (a few dozen documents), so the
  * source's offer is always re-acquired wholesale; baseline products whose key the source no longer
  * offers are carried, with a warning. There is deliberately no per-product freshness bookkeeping: a
@@ -49,14 +56,17 @@ import org.jspecify.annotations.Nullable;
  * <li><b>Errata and normalisation (format 5, PLAN-store-library-content-errata):</b> the products
  * projected from THIS run's source are text-normalised by the projection and then corrected by the
  * {@link StoreErrata errata register} (the entries scoped to this run's source) before the merge.
- * Stale entries are REPORTED, not applied and not warned about (D4: a production seed reads the
- * source's default branch, which may be ahead of the register, and must not fail for it — the
- * pinned real-corpus test is what fails on one); labels still ending in a footnote marker are
- * reported and warned about ({@link StoreSeedReport}).</li>
+ * Stale entries — a stale CT entry included — are REPORTED, not applied and not warned about (D4: a
+ * production seed reads the source's default branch, which may be ahead of the register, and must
+ * not fail for it — the pinned real-corpus test is what fails on one; a carried CT copy never
+ * changes, so a warning would fail every seed); labels still ending in a footnote marker are
+ * reported and warned about ({@link StoreSeedReport}). The report lists the CT pass's outcomes
+ * after the product pass's, which is register order (the CT entries close the register).</li>
  * <li><b>Register digest:</b> the register's sha256 is recorded as a provenance line
  * ({@link StoreErrata#PROVENANCE_SOURCE}). A baseline recorded under a different digest — or none —
  * holds products corrected by another register, so its products are NOT carried (as for an older
- * format); its CT packages, which the register never touches, still are.</li>
+ * format); its CT packages still are — the CT pass re-applies the register to them on every run, so
+ * no digest decides their carry.</li>
  * <li><b>Seed supplements (PLAN-seed-sendig-dart-1-2, owner approval E14):</b> the products of the
  * {@link StoreSupplements} register are projected through the same projection and added to this
  * run's source products BEFORE the errata are applied, unless the source projects the key itself
@@ -131,6 +141,8 @@ final class SeedRun
     private final boolean baselineProductsCurrent;
 
     private StoreErrata.@Nullable Outcome errataOutcome;
+
+    private StoreErrata.CtOutcome ctErrataOutcome = StoreErrata.CtOutcome.NONE;
 
     private List<String> footnoteLabels = List.of();
 
@@ -332,7 +344,8 @@ final class SeedRun
     /**
      * Acquires the CT packages for the given enumeration: carried from the baseline when present
      * there (no source access), fetched otherwise. An id neither side can deliver is recorded as
-     * missed — the store will enumerate it and answer ABSENT.
+     * missed — the store will enumerate it and answer ABSENT. The held set then passes the
+     * register's CT pass and the CSV-quote guard ({@link #correctCtPackages(Map)}).
      *
      * @param aPublished
      *            the enumeration from {@link #publishedUnion(List)}
@@ -373,7 +386,56 @@ final class SeedRun
             held.put(id, projection.ctPackage(id, document.get()));
             ctFetched++;
         }
+        correctCtPackages(held);
         return held;
+    }
+
+
+    /**
+     * The CT pass (PLAN-bugfix-ct-quoted-values D1, D2) on the held packages, fetched and carried
+     * alike: each {@value StoreErrata#KIND_CT_UNQUOTE} entry's package is replaced by its
+     * corrected, re-interned copy when the census matches; a stale entry is an INFO notice
+     * (reported, no warning), a clean one an INFO notice in no list. Every package no such entry
+     * names is scanned for CSV-wrapped values — a warning per package that holds any, the values
+     * left as served.
+     */
+    private void correctCtPackages(Map<String, StoredCtPackage> aHeld)
+    {
+        StoreErrata.CtOutcome outcome = errata.applyCt(aHeld);
+        ctErrataOutcome = outcome;
+        outcome.corrected().forEach((id, pkg) -> aHeld.put(id, projection.intern(pkg)));
+        for (String stale : outcome.stale())
+        {
+            LOGGER.log(System.Logger.Level.INFO,
+                    "errata entry stale, reported and NOT applied: {0}", stale);
+        }
+        for (String clean : outcome.clean())
+        {
+            LOGGER.log(System.Logger.Level.INFO,
+                    "errata entry {0}: the CT package holds no CSV-wrapped value - nothing to"
+                            + " correct",
+                    clean);
+        }
+        Set<String> named = errata.ctPackages();
+        IdentityHashMap<StoredCodelist, Integer> perCodelist = new IdentityHashMap<>();
+        for (Map.Entry<String, StoredCtPackage> held : aHeld.entrySet())
+        {
+            if (named.contains(held.getKey()))
+            {
+                continue;
+            }
+            int wrapped = 0;
+            for (StoredCodelist codelist : held.getValue().codelists())
+            {
+                wrapped += perCodelist.computeIfAbsent(codelist, StoreErrata::csvWrappedValues);
+            }
+            if (wrapped > 0)
+            {
+                warn(held.getKey() + ": " + wrapped + " CT values are wrapped in CSV quotes (a CSV"
+                        + " export artefact) - stored as the source serves them; register a "
+                        + StoreErrata.KIND_CT_UNQUOTE + " errata entry for this package");
+            }
+        }
     }
 
 
@@ -782,13 +844,24 @@ final class SeedRun
                 counts.getOrDefault(StoreTextNormaliser.Kind.SHORT_FIELD_NEWLINE, 0),
                 counts.getOrDefault(StoreTextNormaliser.Kind.HTML_ENTITY, 0));
         StoreErrata.Outcome outcome = errataOutcome;
+        StoreErrata.CtOutcome ct = ctErrataOutcome;
+        List<String> none = List.of();
         return new StoreSeedReport(aProductsSeeded, productsCarried, ctFetched, ctCarried, missed,
                 warnings, aSourceRef, options.target(), aStoreBytes, normalisations,
-                outcome == null ? List.of() : outcome.applied(),
-                outcome == null ? List.of() : outcome.stale(),
-                outcome == null ? List.of() : outcome.unreached(),
+                inRegisterOrder(outcome == null ? none : outcome.applied(), ct.applied()),
+                inRegisterOrder(outcome == null ? none : outcome.stale(), ct.stale()),
+                inRegisterOrder(outcome == null ? none : outcome.unreached(), ct.unreached()),
                 outcome == null ? List.of() : outcome.notApplicable(), footnoteLabels, supplemented,
                 supplementSkipped, supplementReplaced, codetableLines);
+    }
+
+
+    /** The product pass's outcomes, then the CT pass's — register order, the CT entries last. */
+    private static List<String> inRegisterOrder(List<String> aProductPass, List<String> aCtPass)
+    {
+        List<String> out = new ArrayList<>(aProductPass);
+        out.addAll(aCtPass);
+        return out;
     }
 
 

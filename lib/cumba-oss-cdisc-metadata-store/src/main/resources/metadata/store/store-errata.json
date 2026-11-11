@@ -2,9 +2,10 @@
  "issues": {
   "#282": "CDISC-METADATA-ISSUES #282 (values a later version of the same standard corrects; owner 2026-10-03)",
   "#283": "CDISC-METADATA-ISSUES #283 (store differs from the printed document of the same version; owner 2026-10-03)",
-  "#284": "CDISC-METADATA-ISSUES #284 (print defects with an unambiguous correction; owner rule 2026-10-03: no label references a printed footnote)"
+  "#284": "CDISC-METADATA-ISSUES #284 (print defects with an unambiguous correction; owner rule 2026-10-03: no label references a printed footnote)",
+  "#493": "CDISC-METADATA-ISSUES #493 (a CT package export artefact: every comma-bearing value of sendct-2018-12-21 carries CSV quotes; owner 2026-11-11)"
  },
- "$comment": "Store errata register (PLAN-store-library-content-errata D1). Generated 2026-10-03 from the pickle corpus and the printed-document census; every entry cites its CDISC-METADATA-ISSUES row. Applied by SeedRun after projection and normalisation; an entry whose expected value no longer matches is reported stale and NOT applied (D4). An entry with \"sources\" applies only to the named seed sources (\"pickle\", \"webapi\"; absent = every source): the rows CDISC-METADATA-ISSUES flags \"(seed?)\" (#283.35, .36, .38, .40, .41, .43, .44, .47 and the literal-backslash-n #282.14) are pickle-only, so a Web API seed reports them as not applicable instead of correcting a value the API may serve right. A change to this file changes its sha256, which the store records in its provenance; see StoreErrataDigestPinTest.",
+ "$comment": "Store errata register (PLAN-store-library-content-errata D1). Generated 2026-10-03 from the pickle corpus and the printed-document census; every entry cites its CDISC-METADATA-ISSUES row. Applied by SeedRun after projection and normalisation; an entry whose expected value no longer matches is reported stale and NOT applied (D4). An entry with \"sources\" applies only to the named seed sources (\"pickle\", \"webapi\"; absent = every source): the rows CDISC-METADATA-ISSUES flags \"(seed?)\" (#283.35, .36, .38, .40, .41, .43, .44, .47 and the literal-backslash-n #282.14) are pickle-only, so a Web API seed reports them as not applicable instead of correcting a value the API may serve right. A change to this file changes its sha256, which the store records in its provenance; see StoreErrataDigestPinTest. The last entries (kind ct-unquote, #493) name a CT package instead of a product: SeedRun's CT pass applies them on EVERY seed to the held copy of the package, fetched or carried, gated by the census of CSV-wrapped values in \"expected\" (exact = unquoted per RFC 4180, none = clean, anything else = stale); they name no sources and close the register.",
  "entries": [
   {
    "id": "282.1",
@@ -9973,6 +9974,20 @@
    "expected": "The actual study day of the start of an intervention or event derived relative to the first exposure to the challenge agent that induces the disease or condition that the investigational treatment is intended to c ure, mitigate, treat, or prevent. Expressed in integer days relative to RFCSTDTC in Demographics.",
    "corrected": "The actual study day of the start of an intervention or event derived relative to the first exposure to the challenge agent that induces the disease or condition that the investigational treatment is intended to cure, mitigate, treat, or prevent. Expressed in integer days relative to RFCSTDTC in Demographics.",
    "authority": "a word split in two (printed so, SDTM 2.1 p42)"
+  },
+  {
+   "id": "ct.1",
+   "issue": "#493.1",
+   "product": "sendct-2018-12-21",
+   "kind": "ct-unquote",
+   "expected": {
+    "codelist.definition": 15,
+    "term.definition": 3095,
+    "term.preferredTerm": 83,
+    "term.submissionValue": 1042,
+    "term.synonyms": 317
+   },
+   "authority": "a CSV export artefact of this one package: the adjacent quarterly packages (sendct-2018-09-28, sendct-2019-03-29) and the sdtmct packages carry the same C-codes bare, and the RFC 4180 doubled inner quotes (\"\"shell\"\") prove CSV escaping (PLAN-bugfix-ct-quoted-values M1)"
   }
  ]
 }
