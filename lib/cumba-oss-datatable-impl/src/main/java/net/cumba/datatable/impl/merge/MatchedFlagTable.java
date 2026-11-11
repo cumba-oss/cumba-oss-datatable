@@ -47,16 +47,21 @@ final class MatchedFlagTable extends AbstractDataTable
      *            the merged row count.
      * @param aMap
      *            the part's row map (merged row → source row, {@code -1} = not supplied).
+     * @param aIdentity
+     *            the part's merge identity, recorded on the flag column as on the part's own.
      */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     MatchedFlagTable(String aSourceName, String aColumnName, String aQualifier, MergeKind aKind,
-            long aRowCount, IDataBufferNumeric aMap)
+            long aRowCount, IDataBufferNumeric aMap, MergeBuilder.Identity aIdentity)
     {
         map = aMap;
         rowCount = aRowCount;
-        DataTableColumnMeta cm = DataTableColumnMeta.builder().index(0).name(aColumnName)
-                .label("Matched " + aQualifier).type(DataValueType.BOOLEAN)
+        DataTableColumnMeta.DataTableColumnMetaBuilder b = DataTableColumnMeta.builder().index(0)
+                .name(aColumnName).label("Matched " + aQualifier).type(DataValueType.BOOLEAN)
                 .addMetaData(MergeMeta.MERGE_KIND, aKind.name())
-                .addMetaData(MergeMeta.MERGED_SOURCE_COLUMN, MergeMeta.MATCHED_FLAG).build();
+                .addMetaData(MergeMeta.MERGED_SOURCE_COLUMN, MergeMeta.MATCHED_FLAG);
+        aIdentity.tag(b);
+        DataTableColumnMeta cm = b.build();
         setMetaData(DataTableMeta.builder().name(aSourceName).setColumns(cm).rowCount(aRowCount)
                 .totalRowCount(aRowCount).build());
     }

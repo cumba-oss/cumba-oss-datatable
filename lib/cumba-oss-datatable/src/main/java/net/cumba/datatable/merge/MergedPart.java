@@ -23,9 +23,15 @@ package net.cumba.datatable.merge;
  * @param matchedColumn
  *            the index of the part's {@code _matched_} flag column in the merged table, or
  *            {@code -1} when the part has none.
+ * @param tableIndex
+ *            the index of the table the part's own columns are read from among the tables the
+ *            merged table places side by side (its first table; a {@code _matched_} flag is a table
+ *            of its own after it) — what {@link MergedTable#partRowOf} reads the part's row map
+ *            from, never derived from {@code firstColumn}: a part's columns need not identify its
+ *            table ({@code PLAN-feature-finding-merge-view} L8).
  */
 public record MergedPart(MergeKind kind, String qualifier, String source, int firstColumn,
-        int columnCount, int matchedColumn)
+        int columnCount, int matchedColumn, int tableIndex)
 {
 
     /**

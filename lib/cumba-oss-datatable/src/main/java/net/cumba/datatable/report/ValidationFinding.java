@@ -1,6 +1,7 @@
 package net.cumba.datatable.report;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -135,6 +136,29 @@ public class ValidationFinding
     @EqualsAndHashCode.Exclude
     @ToString.Exclude
     private final RowFindingSlab keyRows;
+
+    /**
+     * The merge the finding was evaluated on ({@code PLAN-feature-finding-merge-view} FMV-D1), or
+     * {@code null} when the finding came through no merge (every non-merge rule, every imported
+     * report but a coreJ v2 report of version 2.1). Carried by dataset-, column- and Group findings
+     * of a merge rule too. Not part of the finding's identity (FMV-D2): the review ledger and the
+     * finding merge do not read it.
+     */
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private final @Nullable FindingMerge merge;
+
+    /**
+     * The partner record of each part of {@link #merge} per row occurrence, aligned 1:1 with
+     * {@link #rows} (FMV-R4) — {@code null} when the finding has no merge or no record-level
+     * occurrence (partner rows are recorded on record-level findings only, FMV-D5). Excluded from
+     * identity, as {@link #rows} is.
+     */
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private final @Nullable PartnerRowSlab partnerRows;
 
     // ==================== Accessors ====================
 

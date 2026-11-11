@@ -80,6 +80,59 @@ final class MergedTableImpl extends MergeDataTable implements MergedTable
     }
 
 
+    /**
+     * {@inheritDoc}
+     *
+     * <p>
+     * A {@link SuppPart} (one row map per {@code QNAM} column, no single source row — FMV-R10) and
+     * a {@code _matched_} flag table answer {@code -1}; the primary's table answers
+     * {@link #primaryRowOf} (a position in {@link #primary()}, never a sorted or filtered primary's
+     * own base row); every other part — a keyed, child or RELREC part's row map — its base row.
+     * </p>
+     */
+    @Override
+    public long partSourceRowOf(int aPart, long aRow) throws IndexOutOfBoundsException
+    {
+        IDataTable table = part(aPart);
+        ensureValidRow(aRow);
+        if (table instanceof SuppPart || table instanceof MatchedFlagTable)
+        {
+            return -1;
+        }
+        if (aPart == 0)
+        {
+            return primaryRowOf(aRow);
+        }
+        return super.partSourceRowOf(aPart, aRow);
+    }
+
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>
+     * The primary's table indexes {@link #primary()}, whether or not the merge row-mapped it.
+     * </p>
+     */
+    @Override
+    public IDataTable partSource(int aPart) throws IndexOutOfBoundsException
+    {
+        return aPart == 0 ? primary : super.partSource(aPart);
+    }
+
+
+    @Override
+    public long partRowOf(int aPart, long aRow) throws IndexOutOfBoundsException
+    {
+        if (aPart < 0 || aPart >= parts.size())
+        {
+            throw new IndexOutOfBoundsException(
+                    ExMsgs.indexOutOfBounds("part", aPart, 0, parts.size()));
+        }
+        return partSourceRowOf(parts.get(aPart).tableIndex(), aRow);
+    }
+
+
     @Override
     public IDataTable primary()
     {

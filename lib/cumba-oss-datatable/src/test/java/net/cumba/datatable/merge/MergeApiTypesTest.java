@@ -377,7 +377,8 @@ class MergeApiTypesTest
                 new java.util.ArrayList<>(List.of(1L, 2L)));
         assertEquals(List.of(1L, 2L), i.sourceRows());
         assertThrows(UnsupportedOperationException.class, () -> i.sourceRows().clear());
-        MergedPart p = new MergedPart(MergeKind.KEYED, "DM", "DM", 5, 3, 7);
+        MergedPart p = new MergedPart(MergeKind.KEYED, "DM", "DM", 5, 3, 7, 1);
+        assertEquals(1, p.tableIndex());
         assertTrue(p.contains(5));
         assertTrue(p.contains(7));
         assertFalse(p.contains(8));

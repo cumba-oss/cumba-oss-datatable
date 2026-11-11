@@ -120,4 +120,30 @@ public interface MergedTable extends IDataTable
      *             for an invalid row.
      */
     long primaryRowOf(long aRow) throws IndexOutOfBoundsException;
+
+
+    /**
+     * The source row a part reads for a merged row ({@code PLAN-feature-finding-merge-view} §2.1):
+     * the <b>position</b> in the part's source dataset ({@link MergedPart#source()}) whose cells
+     * the part's columns show on merged row {@code aRow}, or {@code -1} where the part is not
+     * supplied on that row. A position, as {@link #primaryRowOf}: a consumer wanting the source's
+     * own record maps it through the source's {@link IDataTable#getRealRowIndex}.
+     *
+     * <ul>
+     * <li>On the primary part ({@code aPart} 0) it equals {@link #primaryRowOf}{@code (aRow)}.</li>
+     * <li>A {@link MergeKind#SUPP SUPP} part answers {@code -1} on every row: it reads one row per
+     * {@code QNAM} column, so it has no single source row (FMV-R10).</li>
+     * <li>A part that consists of a {@code _matched_} flag only (the RELREC entry's own flag)
+     * answers {@code -1}: it reads no source row.</li>
+     * </ul>
+     *
+     * @param aPart
+     *            an index into {@link #parts()}.
+     * @param aRow
+     *            a merged row index.
+     * @return the part's source position for the row, or {@code -1}.
+     * @throws IndexOutOfBoundsException
+     *             for an invalid part or row.
+     */
+    long partRowOf(int aPart, long aRow) throws IndexOutOfBoundsException;
 }

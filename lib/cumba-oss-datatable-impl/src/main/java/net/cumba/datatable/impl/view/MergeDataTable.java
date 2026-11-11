@@ -312,6 +312,51 @@ public class MergeDataTable extends AbstractDataTable
     }
 
 
+    /**
+     * The row of {@link #partSource(int) partSource(aPart)} that part {@code aPart} shows on merged
+     * row {@code aRow} ({@code PLAN-feature-finding-merge-view} §2.1, FMV-R9): a row-mapped view
+     * part — a {@link ViewDataTable}, such as the aligned key view of a key-table merge — answers
+     * its base row, {@code -1} where it maps none; any other part answers {@code aRow}. Together
+     * with {@link #partSource} it steps one level down from a merged row to the row a part reads.
+     *
+     * @param aPart
+     *            a part index, {@code 0 <= aPart < partCount()} (a table, as {@link #part(int)}).
+     * @param aRow
+     *            a merged row index.
+     * @return the part source's row, or {@code -1} where the part reads none.
+     * @throws IndexOutOfBoundsException
+     *             for an invalid part or row.
+     */
+    public long partSourceRowOf(int aPart, long aRow) throws IndexOutOfBoundsException
+    {
+        IDataTable table = part(aPart);
+        ensureValidRow(aRow);
+        if (table instanceof ViewDataTable view)
+        {
+            long base = view.getBaseRowIndex(aRow);
+            return base < 0 ? -1 : base;
+        }
+        return aRow;
+    }
+
+
+    /**
+     * The table {@link #partSourceRowOf} indexes for part {@code aPart}: a row-mapped view part's
+     * base table ({@code ViewDataTable.getTable()}), else the part itself.
+     *
+     * @param aPart
+     *            a part index, {@code 0 <= aPart < partCount()}.
+     * @return the part's source table.
+     * @throws IndexOutOfBoundsException
+     *             for an invalid part.
+     */
+    public IDataTable partSource(int aPart) throws IndexOutOfBoundsException
+    {
+        IDataTable table = part(aPart);
+        return table instanceof ViewDataTable view ? view.getTable() : table;
+    }
+
+
     private void ensureValidColumn(int aColumn) throws IndexOutOfBoundsException
     {
         int totalColCount = partOfColumn.length;

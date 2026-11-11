@@ -27,6 +27,7 @@ import net.cumba.datatable.merge.Cardinality;
 import net.cumba.datatable.merge.CardinalityViolationException;
 import net.cumba.datatable.merge.ChildMergeSpec;
 import net.cumba.datatable.merge.JoinType;
+import net.cumba.datatable.merge.KeyColumn;
 import net.cumba.datatable.merge.KeyedMergeSpec;
 import net.cumba.datatable.merge.MergeException;
 import net.cumba.datatable.merge.MergeIssue;
@@ -353,13 +354,14 @@ final class MergeBuilder
                 : primary;
         tables.add(primaryPart);
         parts.add(new MergedPart(MergeKind.PRIMARY, primaryName, primaryName, 0,
-                primary.getColumnCount(), -1));
+                primary.getColumnCount(), -1, 0));
         List<SuppPending> supps = new ArrayList<>();
         for (int k = 0; k < nKeyed; k++)
         {
             KeyedUnit u = keyedUnits.get(k);
             addMappedPart(tables, parts, MergeKind.KEYED, u.spec().getQualifier(), u.partner(),
-                    keyedMaps[k], size, null);
+                    keyedMaps[k], size, null, MergeMeta.renderKeys(u.spec().getKeys()),
+                    u.spec().isJoinAsString());
             SuppMergeSpec partnerSupp = u.spec().getSupp();
             if (partnerSupp != null)
             {
@@ -367,11 +369,15 @@ final class MergeBuilder
                         keyedMaps[k]));
             }
         }
+        String childKeys = childSpec == null ? ""
+                : MergeMeta.renderKeys(
+                        childSpec.getSubjectKeys().stream().map(KeyColumn::of).toList());
         for (int c = 0; c < nChild && child != null; c++)
         {
             String parentName = childNames.get(c);
             addMappedPart(tables, parts, MergeKind.CHILD, domainOf(childParents.get(c)),
-                    childParents.get(c), childMaps[c], size, childIssueOf(child, parentName));
+                    childParents.get(c), childMaps[c], size, childIssueOf(child, parentName),
+                    childKeys, false);
         }
         if (relrec != null)
         {
@@ -432,7 +438,8 @@ final class MergeBuilder
                     aRelrec.pairing().relatedTables().get(ordinal), aRelrecMaps[d], aSize,
                     di == null ? null
                             : new MergeIssue(MergeKind.RELREC, relrecName, rdomain, di.message(),
-                                    di.relrecRows()));
+                                    di.relrecRows()),
+                    "", false);
         }
         for (RelrecPairer.DomainIssue di : issueByDomain.values())
         {
@@ -450,10 +457,10 @@ final class MergeBuilder
                 any.addValue(addressed.get(p) ? 0 : -1);
             }
             String name = claim(MergeKind.RELREC, "RELREC", naming.matchedFlagName("RELREC"));
-            aTables.add(
-                    new MatchedFlagTable(relrecName, name, "RELREC", MergeKind.RELREC, aSize, any));
+            aTables.add(new MatchedFlagTable(relrecName, name, "RELREC", MergeKind.RELREC, aSize,
+                    any, new Identity("", false, null)));
             aParts.add(new MergedPart(MergeKind.RELREC, "RELREC", relrecName,
-                    columnsSoFar(aTables) - 1, 1, columnsSoFar(aTables) - 1));
+                    columnsSoFar(aTables) - 1, 1, columnsSoFar(aTables) - 1, aTables.size() - 1));
         }
     }
 
@@ -929,9 +936,10 @@ final class MergeBuilder
     @SuppressWarnings("checkstyle:ParameterNumber")
     private void addMappedPart(List<IDataTable> aTables, List<MergedPart> aParts, MergeKind aKind,
             String aQualifier, IDataTable aSource, IDataBufferNumeric aMap, int aRows,
-            @Nullable MergeIssue aIssue)
+            @Nullable MergeIssue aIssue, String aKeys, boolean aJoinAsString)
     {
         DataTableMeta sm = aSource.getMetaData();
+        Identity identity = new Identity(aKeys, aJoinAsString, uriOf(aSource));
         List<DataTableColumnMeta> columns = new ArrayList<>();
         for (DataTableColumnMeta cm : sm.getColumns())
         {
@@ -945,6 +953,7 @@ final class MergeBuilder
             DataTableColumnMeta.DataTableColumnMetaBuilder b = DataTableColumnMeta.builderFrom(cm)
                     .name(name).addMetaData(MergeMeta.MERGE_KIND, aKind.name())
                     .addMetaData(MergeMeta.MERGED_SOURCE_COLUMN, cm.getName());
+            identity.tag(b);
             if (aIssue != null)
             {
                 b.addMetaData(MergeMeta.MERGE_ERROR, aIssue.message());
@@ -956,6 +965,7 @@ final class MergeBuilder
             issues.add(aIssue);
         }
         int first = columnsSoFar(aTables);
+        int tableIndex = aTables.size();
         aTables.add(new ViewDataTable(aSource, new DataTableViewBuffer(aMap), columns.stream()));
         int flagColumn = -1;
         int count = columns.size();
@@ -964,11 +974,11 @@ final class MergeBuilder
             String flagName = claim(aKind, aQualifier, naming.matchedFlagName(aQualifier));
             flagColumn = first + count;
             aTables.add(new MatchedFlagTable(KeyedMatcher.nameOf(aSource), flagName, aQualifier,
-                    aKind, aRows, aMap));
+                    aKind, aRows, aMap, identity));
             count++;
         }
         aParts.add(new MergedPart(aKind, aQualifier, KeyedMatcher.nameOf(aSource), first, count,
-                flagColumn));
+                flagColumn, tableIndex));
     }
 
 
@@ -1049,6 +1059,18 @@ final class MergeBuilder
                 aPending.spec().effectiveKeys(), send, suppIndexObserver);
         DataTableColumnMeta qval = result.qvalIdx() < 0 ? null
                 : supp.getMetaData().getColumn(result.qvalIdx());
+        List<String> uris = new ArrayList<>(sources.size());
+        for (IDataTable source : sources)
+        {
+            String uri = uriOf(source);
+            if (uri != null)
+            {
+                uris.add(uri);
+            }
+        }
+        // several stacked sources record every URI; one without a URI leaves the key out
+        Identity identity = new Identity(MergeMeta.renderKeys(aPending.spec().effectiveKeys()),
+                false, uris.size() < sources.size() ? null : String.join(", ", uris));
         List<DataTableColumnMeta> columns = new ArrayList<>();
         @Nullable
         IDataBufferNumeric[] maps = new IDataBufferNumeric[result.columns().size()];
@@ -1064,6 +1086,7 @@ final class MergeBuilder
             b.index(i).name(name).label(qc.label())
                     .addMetaData(MergeMeta.MERGE_KIND, MergeKind.SUPP.name())
                     .addMetaData(MergeMeta.MERGED_SOURCE_COLUMN, qc.qnam());
+            identity.tag(b);
             if (qc.error() != null)
             {
                 b.addMetaData(MergeMeta.MERGE_ERROR, qc.error());
@@ -1075,10 +1098,36 @@ final class MergeBuilder
             i++;
         }
         int first = columnsSoFar(aTables);
+        int tableIndex = aTables.size();
         aTables.add(new SuppPart(partName.toString(), aRows, supp, result.qvalIdx(),
                 aPending.baseMap(), columns, maps));
         aParts.add(new MergedPart(MergeKind.SUPP, aPending.qualifier(), partName.toString(), first,
-                columns.size(), -1));
+                columns.size(), -1, tableIndex));
         return result;
+    }
+
+
+    /** The source table's URI as text, {@code null} when it carries none. */
+    private static @Nullable String uriOf(IDataTable aTable)
+    {
+        java.net.URI uri = aTable.getMetaData().getTableURI();
+        return uri == null ? null : uri.toString();
+    }
+
+    /**
+     * The merge identity a part records on each of its columns ({@code PLAN-feature-finding-merge-
+     * view} FMV-D9): {@link MergeMeta#MERGE_KEYS}, {@link MergeMeta#MERGE_JOIN_AS_STRING} and, when
+     * the source carries a URI, {@link MergeMeta#MERGED_SOURCE_URI}.
+     */
+    record Identity(String keys, boolean joinAsString, @Nullable String sourceUri)
+    {
+
+        /** Adds the three keys to a column under construction. */
+        void tag(DataTableColumnMeta.DataTableColumnMetaBuilder aColumn)
+        {
+            aColumn.addMetaData(MergeMeta.MERGE_KEYS, keys)
+                    .addMetaData(MergeMeta.MERGE_JOIN_AS_STRING, Boolean.toString(joinAsString))
+                    .addMetaData(MergeMeta.MERGED_SOURCE_URI, sourceUri);
+        }
     }
 }

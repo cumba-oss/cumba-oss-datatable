@@ -1,0 +1,316 @@
+package net.cumba.datatable.report;
+
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import java.util.List;
+import java.util.Objects;
+import lombok.Builder;
+import lombok.NonNull;
+import lombok.Singular;
+import lombok.Value;
+import lombok.extern.jackson.Jacksonized;
+import net.cumba.datatable.merge.Cardinality;
+import net.cumba.datatable.merge.ChildMergeSpec;
+import net.cumba.datatable.merge.JoinType;
+import net.cumba.datatable.merge.KeyColumn;
+import net.cumba.datatable.merge.KeyedMergeSpec;
+import net.cumba.datatable.merge.MergeKind;
+import net.cumba.datatable.merge.MergeMeta;
+import net.cumba.datatable.merge.MergedPart;
+import net.cumba.datatable.merge.RelrecPartSpec;
+import net.cumba.datatable.merge.SuppMergeSpec;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * One part of the merge a finding was evaluated on ({@code PLAN-feature-finding-merge-view}
+ * FMV-D1): a non-primary {@link MergedPart} of the engine's merged evaluation view, with the fields
+ * of the merge spec that built it, so the merge can be replayed below the engine
+ * ({@link FindingMerge#toRequest}) and a partner record can be told apart.
+ *
+ * <p>
+ * One entry per <b>built</b> part, in the view's column order — a {@code Child} spec gives one
+ * {@link MergeKind#CHILD CHILD} part per parent domain, a RELREC spec one {@link MergeKind#RELREC
+ * RELREC} part per related domain plus its entry's own {@code RELREC._matched_} flag part
+ * (qualifier {@code RELREC}), a keyed partner's own supplemental dataset a {@link MergeKind#SUPP
+ * SUPP} part of its own after every keyed, child and RELREC part. The spec fields are repeated on
+ * each part a spec built. The parts' order is the column order of {@link PartnerRowSlab}.
+ * </p>
+ *
+ * <ul>
+ * <li>{@code qualifier}, {@code source} — {@link MergedPart#qualifier()} and
+ * {@link MergedPart#source()} (the source's own name; several stacked {@code SUPP--} sources
+ * {@code +}-joined).</li>
+ * <li>{@code dataset} — the name the merge asked its resolver for: a keyed partner's
+ * {@link KeyedMergeSpec#datasetName()}, a {@code Child} spec's fixed parent
+ * ({@code ChildMergeSpec.parentDataset}, {@code null} = each row's {@code RDOMAIN}), a RELREC
+ * spec's RELREC dataset; {@code null} for a SUPP part.</li>
+ * <li>{@code members} — the <b>resolved</b> library members the part's source was built from: one
+ * member, or every member of a split-domain union; for a SUPP part the supplemental datasets asked
+ * for ({@code SuppMergeSpec.suppDatasets}). Every resolution rule stays in the engine; a replay
+ * resolves exactly these names.</li>
+ * <li>{@code keys} — a keyed partner's sided key; a SUPP part's authored key ({@code null} = the
+ * IG's {@link SuppMergeSpec#DEFAULT_KEYS}); {@code null} otherwise.</li>
+ * <li>{@code joinType}, {@code joinAsString}, {@code keepMissings}, {@code typeChecked},
+ * {@code cardinality} — the keyed spec's ({@code joinType} and {@code cardinality} also a
+ * {@code Child} / RELREC spec's, {@code cardinality} {@code null} for the IG's default there).</li>
+ * <li>{@code subjectKeys}, {@code idvarColumn}, {@code idvarvalColumn}, {@code rdomainColumn} — the
+ * {@code Child} spec's; {@code null} on every other kind.</li>
+ * <li>{@code includeUnmatchedDomains} — the RELREC spec's.</li>
+ * <li>{@code primarySupp} — a SUPP part qualifying the primary (its own {@code SUPP--}), not the
+ * keyed partner whose qualifier it carries.</li>
+ * <li>{@code partnerRecorded} — whether {@link PartnerRowSlab} records this part's partner row:
+ * {@code false} for a SUPP part (one row per {@code QNAM} column, FMV-R10), a split-domain union
+ * part (FMV-D16) and a part without a source row (the RELREC entry's flag); there the slab holds
+ * {@code -1}.</li>
+ * </ul>
+ */
+@Value
+@Builder(toBuilder = true)
+@Jacksonized
+@JsonInclude(JsonInclude.Include.NON_NULL)
+public class FindingMergePart
+{
+
+    @NonNull
+    MergeKind kind;
+
+    @NonNull
+    String qualifier;
+
+    @NonNull
+    String source;
+
+    @Nullable
+    String dataset;
+
+    @NonNull
+    @Singular
+    List<String> members;
+
+    @Nullable
+    List<KeyColumn> keys;
+
+    @Nullable
+    JoinType joinType;
+
+    boolean joinAsString;
+
+    @Builder.Default
+    boolean keepMissings = true;
+
+    @Builder.Default
+    boolean typeChecked = true;
+
+    @Nullable
+    Cardinality cardinality;
+
+    @Nullable
+    List<String> subjectKeys;
+
+    @Nullable
+    String idvarColumn;
+
+    @Nullable
+    String idvarvalColumn;
+
+    @Nullable
+    String rdomainColumn;
+
+    @Builder.Default
+    boolean includeUnmatchedDomains = true;
+
+    boolean primarySupp;
+
+    boolean partnerRecorded;
+
+    /**
+     * A keyed partner's part.
+     *
+     * @param aPart
+     *            the built part.
+     * @param aSpec
+     *            the keyed spec that built it.
+     * @param aMembers
+     *            the resolved members its source was built from.
+     * @param aRecorded
+     *            whether the partner row is recorded ({@code false} for a split-domain union).
+     * @return the part.
+     */
+    public static FindingMergePart keyed(MergedPart aPart, KeyedMergeSpec aSpec,
+            List<String> aMembers, boolean aRecorded)
+    {
+        return builder().kind(aPart.kind()).qualifier(aPart.qualifier()).source(aPart.source())
+                .members(aMembers).partnerRecorded(aRecorded).dataset(aSpec.datasetName())
+                .keys(aSpec.getKeys()).joinType(aSpec.getJoinType())
+                .joinAsString(aSpec.isJoinAsString()).keepMissings(aSpec.isKeepMissings())
+                .typeChecked(aSpec.isTypeChecked()).cardinality(aSpec.getCardinality()).build();
+    }
+
+
+    /**
+     * A {@code Child} parent's part.
+     *
+     * @param aPart
+     *            the built part.
+     * @param aSpec
+     *            the child spec that built it.
+     * @param aMembers
+     *            the resolved members its source was built from.
+     * @param aRecorded
+     *            whether the partner row is recorded.
+     * @return the part.
+     */
+    public static FindingMergePart child(MergedPart aPart, ChildMergeSpec aSpec,
+            List<String> aMembers, boolean aRecorded)
+    {
+        return builder().kind(aPart.kind()).qualifier(aPart.qualifier()).source(aPart.source())
+                .members(aMembers).partnerRecorded(aRecorded).dataset(aSpec.getParentDataset())
+                .joinType(aSpec.getJoinType()).cardinality(aSpec.getCardinality())
+                .subjectKeys(aSpec.getSubjectKeys()).idvarColumn(aSpec.getIdvarColumn())
+                .idvarvalColumn(aSpec.getIdvarvalColumn()).rdomainColumn(aSpec.getRdomainColumn())
+                .build();
+    }
+
+
+    /**
+     * A RELREC part — a related domain's, or the RELREC entry's own flag part.
+     *
+     * @param aPart
+     *            the built part.
+     * @param aSpec
+     *            the RELREC spec that built it (its {@code selection} is not recorded: the engine
+     *            never selects).
+     * @param aMembers
+     *            the resolved members its source was built from.
+     * @param aRecorded
+     *            whether the partner row is recorded.
+     * @return the part.
+     */
+    public static FindingMergePart relrec(MergedPart aPart, RelrecPartSpec aSpec,
+            List<String> aMembers, boolean aRecorded)
+    {
+        return builder().kind(aPart.kind()).qualifier(aPart.qualifier()).source(aPart.source())
+                .members(aMembers).partnerRecorded(aRecorded).dataset(aSpec.getRelrecDataset())
+                .joinType(aSpec.getJoinType()).cardinality(aSpec.getCardinality())
+                .includeUnmatchedDomains(aSpec.isIncludeUnmatchedDomains()).build();
+    }
+
+
+    /**
+     * A supplemental part. Its partner row is never recorded (FMV-R10).
+     *
+     * @param aPart
+     *            the built part.
+     * @param aSpec
+     *            the supplemental spec that built it.
+     * @param aPrimarySupp
+     *            whether it qualifies the primary (else the keyed partner of its qualifier).
+     * @return the part.
+     */
+    public static FindingMergePart supp(MergedPart aPart, SuppMergeSpec aSpec, boolean aPrimarySupp)
+    {
+        return builder().kind(aPart.kind()).qualifier(aPart.qualifier()).source(aPart.source())
+                .members(aSpec.getSuppDatasets()).partnerRecorded(false).keys(aSpec.getKeys())
+                .primarySupp(aPrimarySupp).build();
+    }
+
+
+    /**
+     * The text this part's merge key renders to on a merged column ({@link MergeMeta#MERGE_KEYS},
+     * written by the shared builder the same way): a keyed partner's key, a SUPP part's effective
+     * key, a {@code Child} part's subject keys (bare); empty for a RELREC part.
+     *
+     * @return the rendered key.
+     */
+    @JsonIgnore
+    public String renderedKeys()
+    {
+        return switch (kind)
+        {
+        case KEYED -> MergeMeta.renderKeys(Objects.requireNonNullElse(keys, List.of()));
+        case SUPP -> MergeMeta
+                .renderKeys(Objects.requireNonNullElse(keys, SuppMergeSpec.DEFAULT_KEYS));
+        case CHILD -> MergeMeta.renderKeys(Objects
+                .requireNonNullElse(subjectKeys, ChildMergeSpec.builder().build().getSubjectKeys())
+                .stream().map(KeyColumn::of).toList());
+        case RELREC, PRIMARY -> "";
+        };
+    }
+
+
+    /**
+     * The keyed spec this part replays.
+     *
+     * @param aSupp
+     *            the partner's own supplemental spec, or {@code null}.
+     * @return the spec.
+     */
+    KeyedMergeSpec toKeyedSpec(@Nullable SuppMergeSpec aSupp)
+    {
+        return KeyedMergeSpec.builder().qualifier(qualifier).dataset(dataset)
+                .keys(Objects.requireNonNullElse(keys, List.of()))
+                .joinType(Objects.requireNonNullElse(joinType, JoinType.INNER))
+                .joinAsString(joinAsString).keepMissings(keepMissings).typeChecked(typeChecked)
+                .cardinality(Objects.requireNonNullElse(cardinality, Cardinality.MANY_TO_MANY))
+                .supp(aSupp).build();
+    }
+
+
+    /**
+     * The child spec this part replays.
+     *
+     * @return the spec.
+     */
+    ChildMergeSpec toChildSpec()
+    {
+        ChildMergeSpec.ChildMergeSpecBuilder b = ChildMergeSpec.builder().parentDataset(dataset)
+                .joinType(Objects.requireNonNullElse(joinType, JoinType.INNER))
+                .cardinality(cardinality);
+        if (subjectKeys != null)
+        {
+            b.subjectKeys(subjectKeys);
+        }
+        if (idvarColumn != null)
+        {
+            b.idvarColumn(idvarColumn);
+        }
+        if (idvarvalColumn != null)
+        {
+            b.idvarvalColumn(idvarvalColumn);
+        }
+        if (rdomainColumn != null)
+        {
+            b.rdomainColumn(rdomainColumn);
+        }
+        return b.build();
+    }
+
+
+    /**
+     * The RELREC spec this part replays.
+     *
+     * @return the spec.
+     */
+    RelrecPartSpec toRelrecSpec()
+    {
+        RelrecPartSpec.RelrecPartSpecBuilder b = RelrecPartSpec.builder()
+                .joinType(Objects.requireNonNullElse(joinType, JoinType.INNER))
+                .cardinality(cardinality).includeUnmatchedDomains(includeUnmatchedDomains);
+        if (dataset != null)
+        {
+            b.relrecDataset(dataset);
+        }
+        return b.build();
+    }
+
+
+    /**
+     * The supplemental spec this part replays.
+     *
+     * @return the spec.
+     */
+    SuppMergeSpec toSuppSpec()
+    {
+        return SuppMergeSpec.builder().suppDatasets(members).keys(keys).build();
+    }
+}

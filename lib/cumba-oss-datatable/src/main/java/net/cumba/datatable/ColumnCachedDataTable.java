@@ -218,4 +218,24 @@ public class ColumnCachedDataTable extends AbstractDataTable
         }
         return columns.length > 0 ? columns[0].getRowCount() : 0;
     }
+
+
+    /**
+     * Build a new {@link ColumnCachedDataTable} that shares the same column instances but exposes
+     * the given {@link DataTableMeta}. The underlying columns are not copied — they are held by
+     * reference, so any per-column state (data buffer) remains consistent between the two wrappers.
+     *
+     * @param aMeta
+     *            the new metadata to expose on the returned table.
+     * @return a new instance carrying the new metadata.
+     */
+    public ColumnCachedDataTable withMetadata(DataTableMeta aMeta)
+    {
+        ColumnCachedDataTable copy = new ColumnCachedDataTable(aMeta, columns);
+        if (rowCount >= 0)
+        {
+            copy.setRowCount(rowCount);
+        }
+        return copy;
+    }
 }

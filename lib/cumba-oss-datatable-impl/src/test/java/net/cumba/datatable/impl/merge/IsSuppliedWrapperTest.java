@@ -212,7 +212,7 @@ class IsSuppliedWrapperTest
         map.addValue(0);
         map.addValue(-1);
         MatchedFlagTable f = new MatchedFlagTable("DM", "DM._matched_", "DM", MergeKind.KEYED, 2,
-                map);
+                map, new MergeBuilder.Identity("USUBJID=USUBJID", false, null));
         assertTrue(f.isSupplied(0, 0));
         assertTrue(f.isSupplied(1, 0));
         assertEquals(true, f.getDataValue(0, 0).getValue());

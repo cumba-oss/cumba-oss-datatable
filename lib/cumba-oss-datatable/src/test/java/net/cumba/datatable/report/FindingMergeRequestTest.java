@@ -1,0 +1,182 @@
+package net.cumba.datatable.report;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.List;
+import net.cumba.datatable.ColumnCachedDataTable;
+import net.cumba.datatable.DataTableColumnMeta;
+import net.cumba.datatable.DataTableMeta;
+import net.cumba.datatable.IDataTable;
+import net.cumba.datatable.merge.Cardinality;
+import net.cumba.datatable.merge.ChildMergeSpec;
+import net.cumba.datatable.merge.DatasetResolver;
+import net.cumba.datatable.merge.JoinType;
+import net.cumba.datatable.merge.KeyColumn;
+import net.cumba.datatable.merge.KeyedMergeSpec;
+import net.cumba.datatable.merge.MergeKind;
+import net.cumba.datatable.merge.MergeNaming;
+import net.cumba.datatable.merge.MergeRequest;
+import net.cumba.datatable.merge.MergeStandard;
+import net.cumba.datatable.merge.MergedPart;
+import net.cumba.datatable.merge.RelrecPartSpec;
+import net.cumba.datatable.merge.SuppMergeSpec;
+import org.junit.jupiter.api.Test;
+
+/**
+ * The part factories and {@link FindingMerge#toRequest} ({@code PLAN-feature-finding-merge-view}
+ * FMV-D1, FMV-T1's request half, without a merge implementation): each built part records its
+ * spec's fields, and the stage's request regroups them — the keyed specs with their own
+ * supplemental spec, one {@code Child} and one RELREC spec however many parts they built, the
+ * primary's supplemental spec — under qualified naming and flags. (The replay of real merges:
+ * {@code FindingMergeReplayTest} in {@code cumba-datatable-impl}.)
+ */
+class FindingMergeRequestTest
+{
+
+    private static final IDataTable PRIMARY = new ColumnCachedDataTable(
+            DataTableMeta.builder().name("SUPPAE").columns(new DataTableColumnMeta[0]).build());
+
+    private static final DatasetResolver RESOLVER = name -> null;
+
+    private static final KeyedMergeSpec DM = KeyedMergeSpec.builder().qualifier("DM").dataset("DM")
+            .key(KeyColumn.of("STUDYID")).key(KeyColumn.sided("USUBJID", "RSUBJID"))
+            .joinType(JoinType.LEFT).joinAsString(true).keepMissings(false).typeChecked(false)
+            .cardinality(Cardinality.MANY_TO_ONE).supp(SuppMergeSpec.builder().suppDataset("SUPPDM")
+                    .keys(List.of(KeyColumn.of("USUBJID"))).build())
+            .build();
+
+    private static final ChildMergeSpec CHILD = ChildMergeSpec.builder()
+            .subjectKeys(List.of("USUBJID")).idvarColumn("IV").idvarvalColumn("IVV")
+            .rdomainColumn("RD").joinType(JoinType.LEFT).cardinality(Cardinality.ONE_TO_MANY)
+            .build();
+
+    private static final RelrecPartSpec RELREC = RelrecPartSpec.builder().relrecDataset("RR")
+            .joinType(JoinType.LEFT).includeUnmatchedDomains(false).build();
+
+    private static final SuppMergeSpec PRIMARY_SUPP = SuppMergeSpec.builder()
+            .suppDataset("SUPPSUPPAE").build();
+
+    private static MergedPart part(MergeKind aKind, String aQualifier, String aSource)
+    {
+        return new MergedPart(aKind, aQualifier, aSource, 10, 2, -1, 3);
+    }
+
+
+    private static FindingMerge merge()
+    {
+        List<FindingMergePart> stage0 = List.of(
+                FindingMergePart.keyed(part(MergeKind.KEYED, "DM", "DM"), DM, List.of("DM"), true),
+                FindingMergePart.child(part(MergeKind.CHILD, "AE", "AE"), CHILD, List.of("AE"),
+                        true),
+                FindingMergePart.child(part(MergeKind.CHILD, "CM", "CM"), CHILD, List.of("CM"),
+                        true),
+                FindingMergePart.relrec(part(MergeKind.RELREC, "LB", "LB"), RELREC,
+                        List.of("LB1", "LB2"), false),
+                FindingMergePart.relrec(part(MergeKind.RELREC, "RELREC", "RR"), RELREC, List.of(),
+                        false),
+                FindingMergePart.supp(part(MergeKind.SUPP, "SUPPAE", "SUPPSUPPAE"), PRIMARY_SUPP,
+                        true),
+                FindingMergePart.supp(part(MergeKind.SUPP, "DM", "SUPPDM"), DM.getSupp(), false));
+        KeyedMergeSpec pp = KeyedMergeSpec.builder().qualifier("PP").dataset("PP")
+                .key(KeyColumn.sided("DM.POOLID", "POOLID")).build();
+        return FindingMerge.builder().stage(stage0)
+                .stage(List.of(FindingMergePart.keyed(part(MergeKind.KEYED, "PP", "PP"), pp,
+                        List.of("PP"), true)))
+                .standard(MergeStandard.SEND).primaryDomain("AE").build();
+    }
+
+
+    @Test
+    void factories_recordTheSpecFieldsOnEachPart()
+    {
+        List<FindingMergePart> parts = merge().getParts();
+        assertEquals(8, parts.size());
+        FindingMergePart dm = parts.get(0);
+        assertEquals(MergeKind.KEYED, dm.getKind());
+        assertEquals("DM", dm.getDataset());
+        assertEquals(DM.getKeys(), dm.getKeys());
+        assertEquals("STUDYID=STUDYID, USUBJID=RSUBJID", dm.renderedKeys());
+        assertTrue(dm.isJoinAsString());
+        assertFalse(dm.isKeepMissings());
+        assertFalse(dm.isTypeChecked());
+        assertTrue(dm.isPartnerRecorded());
+        FindingMergePart cm = parts.get(2);
+        assertEquals(List.of("USUBJID"), cm.getSubjectKeys());
+        assertEquals("RD", cm.getRdomainColumn());
+        assertEquals("USUBJID=USUBJID", cm.renderedKeys());
+        assertNull(cm.getDataset(), "the Child spec names no fixed parent");
+        FindingMergePart lb = parts.get(3);
+        assertEquals("RR", lb.getDataset());
+        assertEquals(List.of("LB1", "LB2"), lb.getMembers(), "a split union's members");
+        assertFalse(lb.isIncludeUnmatchedDomains());
+        FindingMergePart dmSupp = parts.get(6);
+        assertFalse(dmSupp.isPartnerRecorded(), "FMV-R10: a SUPP part records no partner row");
+        assertFalse(dmSupp.isPrimarySupp());
+        assertEquals("USUBJID=USUBJID", dmSupp.renderedKeys());
+        assertTrue(parts.get(5).isPrimarySupp());
+        assertNull(parts.get(5).getKeys(), "the IG's key stays implicit");
+    }
+
+
+    @Test
+    void toRequest_regroupsTheParts_intoTheStagesSpecs()
+    {
+        MergeRequest r0 = merge().toRequest(0, PRIMARY, RESOLVER);
+        assertSame(PRIMARY, r0.getPrimary());
+        assertSame(RESOLVER, r0.getResolver());
+        assertEquals(List.of(DM), r0.getKeyed(), "the keyed spec with its own SUPP spec");
+        assertEquals(CHILD, r0.getChild(), "one Child spec for its two parent parts");
+        assertEquals(RELREC, r0.getRelrec(), "one RELREC spec for its domain and flag parts");
+        assertEquals(PRIMARY_SUPP, r0.getSupp());
+        assertEquals(MergeStandard.SEND, r0.getStandard());
+        assertEquals("AE", r0.getPrimaryDomain());
+        assertSame(MergeNaming.QUALIFIED, r0.getNaming());
+        assertTrue(r0.isMatchedFlags());
+        MergeRequest r1 = merge().toRequest(1, PRIMARY, RESOLVER);
+        assertEquals(1, r1.getKeyed().size());
+        assertEquals(List.of(KeyColumn.sided("DM.POOLID", "POOLID")),
+                r1.getKeyed().get(0).getKeys());
+        assertNull(r1.getSupp());
+        assertNull(r1.getChild());
+        assertNull(r1.getRelrec());
+        assertThrows(IndexOutOfBoundsException.class,
+                () -> merge().toRequest(2, PRIMARY, RESOLVER));
+    }
+
+
+    @Test
+    void toRequest_fillsTheDefaultsOfAnUnrecordedField()
+    {
+        FindingMergePart bare = FindingMergePart.builder().kind(MergeKind.KEYED).qualifier("DM")
+                .source("DM").build();
+        FindingMergePart child = FindingMergePart.builder().kind(MergeKind.CHILD).qualifier("AE")
+                .source("AE").build();
+        FindingMergePart relrec = FindingMergePart.builder().kind(MergeKind.RELREC)
+                .qualifier("RELREC").source("RELREC").build();
+        MergeRequest r = FindingMerge.builder().stage(List.of(bare, child, relrec)).build()
+                .toRequest(0, PRIMARY, RESOLVER);
+        KeyedMergeSpec k = r.getKeyed().get(0);
+        assertEquals(List.of(), k.getKeys());
+        assertEquals(JoinType.INNER, k.getJoinType());
+        assertEquals(Cardinality.MANY_TO_MANY, k.getCardinality());
+        assertNull(k.getSupp());
+        assertEquals(ChildMergeSpec.builder().build(), r.getChild());
+        assertEquals(RelrecPartSpec.builder().build(), r.getRelrec());
+        assertSame(MergeStandard.UNKNOWN, r.getStandard());
+    }
+
+
+    @Test
+    void aPrimaryPart_isNoPartOfAFindingMerge()
+    {
+        FindingMerge wrong = FindingMerge.builder().stage(List.of(FindingMergePart.builder()
+                .kind(MergeKind.PRIMARY).qualifier("AE").source("AE").build())).build();
+        assertThrows(IllegalStateException.class, () -> wrong.toRequest(0, PRIMARY, RESOLVER));
+        assertEquals("", wrong.getParts().get(0).renderedKeys());
+    }
+}

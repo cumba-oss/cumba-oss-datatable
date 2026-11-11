@@ -71,6 +71,28 @@ class IDataTableColumnMetaCatalogTest
     }
 
 
+    /**
+     * PLAN-feature-finding-merge-view FMV-D24: the merge identity a merge records on its columns
+     * describes the merge as made in this session; a writer skips it (FMV-C22 drops one).
+     */
+    @Test
+    void theMergeIdentityKeysAreLoadTimeAnnotations()
+    {
+        for (String key : List.of(net.cumba.datatable.merge.MergeMeta.MERGE_KEYS,
+                net.cumba.datatable.merge.MergeMeta.MERGE_JOIN_AS_STRING,
+                net.cumba.datatable.merge.MergeMeta.MERGED_SOURCE_URI))
+        {
+            assertTrue(IDataTableColumnMeta.isLoadTimeAnnotation(key), key);
+        }
+        for (String kept : List.of(net.cumba.datatable.merge.MergeMeta.MERGED_FROM,
+                net.cumba.datatable.merge.MergeMeta.MERGED_SOURCE_COLUMN,
+                net.cumba.datatable.merge.MergeMeta.MERGE_KIND, "merge_keys"))
+        {
+            assertFalse(IDataTableColumnMeta.isLoadTimeAnnotation(kept), kept);
+        }
+    }
+
+
     @Test
     void theReadersAnswerTheSuppliedFlags()
     {

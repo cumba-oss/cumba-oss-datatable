@@ -103,9 +103,15 @@ public interface IDataTableColumnMeta
      * ({@link #META_KEY_HAS_UNMAPPED_FORMAT_VALUES}, {@link #META_KEY_DISPLAY_FORMAT_UNAVAILABLE}),
      * every {@link #META_KEY_CATALOG_PREFIX catalog} key, and every key the display fill writes
      * from the library's define, prefix {@code .define.} (PLAN-feature-metadata-view: what the
-     * define says about the library as opened, not the data), and the load's own count and warnings
-     * ({@link #META_KEY_MIS_ERROR_COUNT}, {@link #META_KEY_LOAD_WARNINGS}). A writer skips these
-     * keys, so a file never carries them back as live values.
+     * define says about the library as opened, not the data), the load's own count and warnings
+     * ({@link #META_KEY_MIS_ERROR_COUNT}, {@link #META_KEY_LOAD_WARNINGS}), and the merge identity
+     * a merge made in this session records on its columns
+     * ({@link net.cumba.datatable.merge.MergeMeta#MERGE_KEYS},
+     * {@link net.cumba.datatable.merge.MergeMeta#MERGE_JOIN_AS_STRING},
+     * {@link net.cumba.datatable.merge.MergeMeta#MERGED_SOURCE_URI} —
+     * {@code PLAN-feature-finding-merge-view} FMV-D24: read back from a file they would claim a
+     * merge that no longer exists). A writer skips these keys, so a file never carries them back as
+     * live values.
      *
      * @param aKey
      *            the metadata key.
@@ -116,7 +122,10 @@ public interface IDataTableColumnMeta
         return META_KEY_HAS_UNMAPPED_FORMAT_VALUES.equals(aKey)
                 || META_KEY_DISPLAY_FORMAT_UNAVAILABLE.equals(aKey)
                 || META_KEY_MIS_ERROR_COUNT.equals(aKey) || META_KEY_LOAD_WARNINGS.equals(aKey)
-                || aKey.startsWith(META_KEY_CATALOG_PREFIX) || aKey.startsWith(".define.");
+                || aKey.startsWith(META_KEY_CATALOG_PREFIX) || aKey.startsWith(".define.")
+                || net.cumba.datatable.merge.MergeMeta.MERGE_KEYS.equals(aKey)
+                || net.cumba.datatable.merge.MergeMeta.MERGE_JOIN_AS_STRING.equals(aKey)
+                || net.cumba.datatable.merge.MergeMeta.MERGED_SOURCE_URI.equals(aKey);
     }
 
 
