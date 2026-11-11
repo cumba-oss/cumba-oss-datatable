@@ -479,4 +479,98 @@ class MetadataCacheLocatorTest
         });
     }
 
+    // ---------------------------------------- the default tier, an input
+    // (PLAN-feature-profile-directory)
+
+    /** The public spelling of the default-tier input, written out. */
+    private static final String DEFAULT_TIER = "cdisc.metadata.store.default";
+
+    @Test
+    void configuredDefaultStore_thePropertyIsTheDocumentedOne()
+    {
+        assertEquals(DEFAULT_TIER, MetadataCacheLocator.SP_METADATA_STORE_DEFAULT);
+    }
+
+
+    /** Rule (A): unset, the library has no default store at all. */
+    @Test
+    void configuredDefaultStore_unset_isEmpty()
+    {
+        java.util.Map<String, @Nullable String> props = new java.util.HashMap<>();
+        props.put(DEFAULT_TIER, null);
+        withProperties(props,
+                () -> assertTrue(MetadataCacheLocator.configuredDefaultStore().isEmpty()));
+    }
+
+
+    @Test
+    void configuredDefaultStore_blankOrUnusable_isEmptyNeverThrown()
+    {
+        for (String value : new String[]
+        {
+                "   ", "bad\0path"
+        })
+        {
+            java.util.Map<String, @Nullable String> props = new java.util.HashMap<>();
+            props.put(DEFAULT_TIER, value);
+            withProperties(props,
+                    () -> assertTrue(MetadataCacheLocator.configuredDefaultStore().isEmpty(),
+                            value));
+        }
+    }
+
+
+    @Test
+    void configuredDefaultStore_set_isThatFileWhetherOrNotItExists(@TempDir Path aTmp)
+    {
+        Path store = aTmp.resolve("profile").resolve("metadata-cache.zip");
+        java.util.Map<String, @Nullable String> props = new java.util.HashMap<>();
+        props.put(DEFAULT_TIER, store.toString());
+        withProperties(props, () ->
+        {
+            assertEquals(java.util.Optional.of(store),
+                    MetadataCacheLocator.configuredDefaultStore());
+            assertFalse(Files.exists(store));
+        });
+    }
+
+
+    /**
+     * The default tier is the last tier only: it never reads the engine's channels, and they never
+     * read it.
+     */
+    @Test
+    void theDefaultTierAndTheEngineChannelsNeverReadEachOther(@TempDir Path aTmp)
+    {
+        java.util.Map<String, @Nullable String> props = new java.util.HashMap<>();
+        props.put(DEFAULT_TIER, null);
+        props.put(MetadataCacheLocator.SP_METADATA_STORE, aTmp.resolve("engine.zip").toString());
+        props.put(MetadataCacheLocator.SP_METADATA_STORE_LOCKED, null);
+        withProperties(props,
+                () -> assertTrue(MetadataCacheLocator.configuredDefaultStore().isEmpty()));
+
+        props.put(DEFAULT_TIER, aTmp.resolve("default.zip").toString());
+        props.put(MetadataCacheLocator.SP_METADATA_STORE, null);
+        withProperties(props, () ->
+        {
+            assertNull(MetadataCacheLocator.configuredStore(MetadataCacheLocatorTest::noEnv));
+            assertNull(MetadataCacheLocator.effectiveStore(MetadataCacheLocatorTest::noEnv));
+        });
+    }
+
+
+    /**
+     * ⚠ Transitional (phases 1-4): the deprecated accessor answers the configured default when one
+     * is set, and the former home default only while it is unset.
+     */
+    @Test
+    @SuppressWarnings("deprecation")
+    void defaultStore_deprecated_answersTheConfiguredDefaultWhenSet(@TempDir Path aTmp)
+    {
+        Path store = aTmp.resolve("profile").resolve("metadata-cache.zip");
+        java.util.Map<String, @Nullable String> props = new java.util.HashMap<>();
+        props.put("cdisc.metadata.store.default", store.toString());
+        withProperties(props, () -> assertEquals(store, MetadataCacheLocator.defaultStore()));
+    }
+
 }

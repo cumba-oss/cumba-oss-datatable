@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.util.Optional;
 import java.util.function.UnaryOperator;
 import org.jspecify.annotations.Nullable;
 
@@ -20,8 +21,17 @@ import org.jspecify.annotations.Nullable;
  * </p>
  *
  * <p>
- * ⚠⚠ {@link #defaultStore()} is the app's OWN default — the LAST tier of the cascade. It does not
- * consult {@link #ENV_METADATA_STORE} or {@link #SP_METADATA_STORE}; callers check those first (see
+ * ⭐ The default tier is an <b>input</b>, the system property {@link #SP_METADATA_STORE_DEFAULT}
+ * ({@code cdisc.metadata.store.default}), read by {@link #configuredDefaultStore()}: the
+ * application that ships this library sets it to its own location; a library names no application
+ * directory (PLAN-feature-profile-directory rule (A)). Unset, there is no default store. ⚠
+ * Transitional (that plan's phases 1-4): the deprecated {@link #defaultStore()} still answers the
+ * former home default while the input is unset; phase 5 removes it.
+ * </p>
+ *
+ * <p>
+ * ⚠⚠ The default tier is the app's OWN default — the LAST tier of the cascade. It does not consult
+ * {@link #ENV_METADATA_STORE} or {@link #SP_METADATA_STORE}; callers check those first (see
  * {@link #configuredStore()}). Duplicating the check here would make "which one wins" unanswerable
  * — and moving this default without the cascade would silently orphan every store an operator
  * explicitly placed: the engine's own resolution reads the environment variable and system property
@@ -31,10 +41,10 @@ import org.jspecify.annotations.Nullable;
  * <h2>Two deliberate divergences from {@code DictionaryStoreLocator}</h2>
  *
  * <ul>
- * <li><b>No install-directory fallback.</b> {@link #defaultStore()} takes no install-directory
- * argument and always answers under the user's home. The store is <em>written</em> by the seeder,
- * and a location beside the application is exactly the unwritable {@code Program Files} / signed
- * {@code .app} place the per-user default exists to avoid.</li>
+ * <li><b>No install-directory fallback.</b> {@link #configuredDefaultStore()} takes no
+ * install-directory argument and answers the default tier only. The store is <em>written</em> by
+ * the seeder, and a location beside the application is exactly the unwritable {@code Program Files}
+ * / signed {@code .app} place the per-user default exists to avoid.</li>
  * <li><b>Not owner-only.</b> {@link #createDirectories(Path)} is a plain
  * {@code Files.createDirectories}: the {@code rwx------} in the dictionary locator exists for
  * licensed third-party terminology, and public CDISC metadata carries no such constraint.</li>
@@ -84,6 +94,19 @@ public final class MetadataCacheLocator
     public static final String SP_METADATA_STORE_LOCKED = "cdisc.metadata.store.locked";
 
     /**
+     * The system property naming the default tier of the store, the last tier of the cascade: the
+     * library input of PLAN-feature-profile-directory rule (A). An application sets it to the store
+     * it keeps when nothing outside says where it is; {@link #configuredDefaultStore()} reads it.
+     *
+     * <p>
+     * ⚠ Not an engine channel, like {@link #SP_METADATA_STORE_LOCKED}: the engine knows only
+     * {@link #ENV_METADATA_STORE} and {@link #SP_METADATA_STORE}, so an application that wants the
+     * engine to read the default store still publishes it into {@link #SP_METADATA_STORE}.
+     * </p>
+     */
+    public static final String SP_METADATA_STORE_DEFAULT = "cdisc.metadata.store.default";
+
+    /**
      * The pinned tag of {@code cdisc-org/cdisc-rules-engine} whose {@code resources/cache} seeds
      * the cache — the maintenance dialog's default, editable there so a user can move ahead of a
      * release.
@@ -112,7 +135,8 @@ public final class MetadataCacheLocator
 
 
     /**
-     * The store this app writes to and reads from when nothing outside has said where it is.
+     * The default tier of the store: {@link #SP_METADATA_STORE_DEFAULT}, the store the application
+     * keeps when nothing outside has said where it is.
      *
      * <p>
      * ⚠ This is the app's OWN default — the last tier of the cascade, nothing more. It does
@@ -121,11 +145,31 @@ public final class MetadataCacheLocator
      * "which one wins" unanswerable.
      * </p>
      *
-     * @return {@code ~/.cumbaDataBrowser/metadata-cache.zip}, whether or not it exists.
+     * @return the configured default store, whether or not the file exists; empty when the property
+     *         is unset, blank or not a usable path (logged) — then there is no default store.
      */
+    public static Optional<Path> configuredDefaultStore()
+    {
+        return Optional.ofNullable(parseTier(System.getProperty(SP_METADATA_STORE_DEFAULT),
+                SP_METADATA_STORE_DEFAULT));
+    }
+
+
+    /**
+     * The default tier with the former home fallback: {@link #configuredDefaultStore()} when set,
+     * else {@code ~/.cumbaDataBrowser/metadata-cache.zip}, whether or not it exists — the answer
+     * before PLAN-feature-profile-directory.
+     *
+     * @return the default store, never {@code null}.
+     * @deprecated a library names no application directory (PLAN-feature-profile-directory rule
+     *             (A)): use {@link #configuredDefaultStore()}; the application sets
+     *             {@link #SP_METADATA_STORE_DEFAULT}. Removed in that plan's phase 5.
+     */
+    @Deprecated
     public static Path defaultStore()
     {
-        return userHome().resolve(APP_DIR_NAME).resolve(STORE_FILE_NAME);
+        return configuredDefaultStore()
+                .orElseGet(() -> userHome().resolve(APP_DIR_NAME).resolve(STORE_FILE_NAME));
     }
 
 
@@ -134,8 +178,8 @@ public final class MetadataCacheLocator
      * variable first (it outranks the system property inside the engine), then its system property.
      *
      * <p>
-     * Separate from {@link #defaultStore()} on purpose — the two answer different questions, and a
-     * single method answering both is what makes "which one wins" unanswerable.
+     * Separate from {@link #configuredDefaultStore()} on purpose — the two answer different
+     * questions, and a single method answering both is what makes "which one wins" unanswerable.
      * </p>
      *
      * @return the configured path, or {@code null} when neither is set to a non-blank, usable value
