@@ -31,6 +31,30 @@ Both are declared under `META-INF/services/` and picked up by
 |---|---|---|
 | `cumba-oss-datatable` | compile | provider SPI |
 | `cumba-oss-datatable-impl` | compile | base classes / cached column infra |
+| `cumba-oss-datatable-testkit` | test | `TestMetadataFixtures` (attached-metadata tests) |
+
+## Attached metadata
+
+A `.cdt` member read with attached metadata — a define opened as a library
+over CDT members, a `.dblib` — is filled exactly as an XPT or SAS7BDAT member
+is (the shared `DataTableMetaSupport`):
+
+- The library's label and display format fill a **blank** one; the data set
+  label alike. (This module's `DataTableMetaSupport` fills values only; it
+  sets no "filled from the define" flags.)
+- "Blank" is blank after the CDT's own defaults: an omitted `label=` *is*
+  the name and is never filled; `label=""`, an omitted `format=` and an
+  empty data set label are blank. A blank nothing fills stays `""`.
+- What the CDT states wins (data set > define): a non-blank label or format,
+  a stated `length=` (an omitted one takes the library's), and every
+  `key=value`, `codelist=` and data set attribute — the library's entry under
+  the same key is dropped, so an export never writes the define's value back.
+  The library's other keys are added.
+- The library's data set is found by the file's URI (without the fragment)
+  before the data set name, as for XPT: a library data set whose URI is the
+  file matches every data set of a multi-data-set file.
+- Without a library, or for a data set whose column names repeat ignoring
+  case, nothing is filled and the load is as without metadata.
 
 ## Notes
 

@@ -90,7 +90,7 @@ public class CdtTableProvider extends AbstractDataTableProvider
 
         URI tableUri = CDT.isBlankOrNull(fragment) ? URIHelper.replaceFragment(aUri, ds.getName())
                 : aUri;
-        return CdtTableBuilder.build(ds, tableUri);
+        return CdtTableBuilder.build(ds, tableUri, getMetadata());
     }
 
 
@@ -117,7 +117,7 @@ public class CdtTableProvider extends AbstractDataTableProvider
         }
         URI tableUri = CDT.isBlankOrNull(fragment) ? URIHelper.replaceFragment(aUri, ds.getName())
                 : aUri;
-        return CdtTableBuilder.buildMeta(ds, tableUri);
+        return CdtTableBuilder.buildMeta(ds, tableUri, getMetadata());
     }
 
 

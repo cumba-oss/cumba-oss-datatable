@@ -7,8 +7,13 @@ import static net.cumba.datatable.impl.provider.DataTableMetaSupport.META_KEY_EN
 
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import net.cumba.datatable.ColumnCachedDataTable;
 import net.cumba.datatable.DataTableColumnMeta;
@@ -17,13 +22,38 @@ import net.cumba.datatable.DataTableMeta;
 import net.cumba.datatable.DataTableMeta.DataTableMetaBuilder;
 import net.cumba.datatable.IDataTable;
 import net.cumba.datatable.help.CDT;
+import net.cumba.datatable.help.URIHelper;
 import net.cumba.datatable.impl.CachedDataTableColumn;
+import net.cumba.datatable.impl.provider.DataTableMetaSupport;
+import net.cumba.datatable.metadata.IMetadataLibrary;
 import net.cumba.datatable.values.DataValueType;
 import org.jspecify.annotations.Nullable;
 
 /**
  * Builds an {@link IDataTable} from a parsed {@link CdtDataset}. Shared by the provider, the
  * library provider, and any test-fixture loader that wants to produce a real table.
+ *
+ * <p>
+ * <b>Attached metadata</b> (PLAN-bugfix-cdt-define-attached-metadata): given a metadata library (a
+ * define opened as a library, a {@code .dblib}), the header is built through the
+ * {@link DataTableMetaSupport} every other file provider uses, so a CDT member is filled as an XPT
+ * or SAS7BDAT member is: the library's label and display format fill a <em>blank</em> one, flagged
+ * as filled; its length stands in for a length the CDT does not state; its keys are added. What the
+ * CDT states wins (data set &gt; define, R12): a non-blank label or format, a stated length, and a
+ * {@code key=value} / {@code codelist} / data set attribute — the library's entry under the same
+ * key is dropped, so the writer never writes the define's value back into the file.
+ * </p>
+ * <p>
+ * "Blank" is blank after the CDT format's own defaults: an omitted {@code label=} <em>is</em> the
+ * name and is never filled; {@code label=""}, an omitted {@code format=} and an empty data set
+ * label are blank and filled, and stay {@code ""} when nothing fills them. The library's data set
+ * is found by the file's URI (without the fragment) before the data set name, as for XPT: a library
+ * data set whose URI is the file matches every data set of a multi-data-set file.
+ * </p>
+ * <p>
+ * Without a library, or when two column names collide ignoring case (which the shared support
+ * refuses and a CDT accepts), the header is built directly and nothing is filled.
+ * </p>
  */
 public final class CdtTableBuilder
 {
@@ -45,7 +75,27 @@ public final class CdtTableBuilder
      */
     public static IDataTable build(CdtDataset aDataset, URI aUri)
     {
-        DataTableMeta meta = buildMeta(aDataset, aUri, aDataset.getDataRows().size());
+        return build(aDataset, aUri, null);
+    }
+
+
+    /**
+     * Build an {@link IDataTable} from the given dataset with the header filled from attached
+     * metadata (see the class description). The table's URI is set to the given URI so downstream
+     * consumers can report the source.
+     *
+     * @param aDataset
+     *            the parsed data set.
+     * @param aUri
+     *            the table's URI (the file with the data set name as its fragment).
+     * @param aMetadata
+     *            the attached metadata library, or {@code null} for none (nothing is filled).
+     * @return the table.
+     */
+    public static IDataTable build(CdtDataset aDataset, URI aUri,
+            @Nullable IMetadataLibrary aMetadata)
+    {
+        DataTableMeta meta = buildMeta(aDataset, aUri, aDataset.getDataRows().size(), aMetadata);
         CachedDataTableColumn[] columns = createColumns(meta);
         populate(columns, aDataset);
         completeColumns(columns);
@@ -63,11 +113,180 @@ public final class CdtTableBuilder
      */
     public static DataTableMeta buildMeta(CdtDataset aDataset, URI aUri)
     {
-        return buildMeta(aDataset, aUri, aDataset.getDataRows().size());
+        return buildMeta(aDataset, aUri, null);
     }
 
 
-    private static DataTableMeta buildMeta(CdtDataset aDataset, URI aUri, long aRowCount)
+    /**
+     * Build a {@link DataTableMeta} from the given dataset without reading any rows, filled from
+     * attached metadata (see the class description). The row count is reported as the declared
+     * number of rows. Unlike {@link #build(CdtDataset, URI, IMetadataLibrary)} no length is raised
+     * to the observed width, so an omitted length reports the library's.
+     *
+     * @param aDataset
+     *            the parsed data set.
+     * @param aUri
+     *            the table's URI (the file with the data set name as its fragment).
+     * @param aMetadata
+     *            the attached metadata library, or {@code null} for none (nothing is filled).
+     * @return the header.
+     */
+    public static DataTableMeta buildMeta(CdtDataset aDataset, URI aUri,
+            @Nullable IMetadataLibrary aMetadata)
+    {
+        return buildMeta(aDataset, aUri, aDataset.getDataRows().size(), aMetadata);
+    }
+
+
+    private static DataTableMeta buildMeta(CdtDataset aDataset, URI aUri, long aRowCount,
+            @Nullable IMetadataLibrary aMetadata)
+    {
+        DataTableMeta stated = buildStatedMeta(aDataset, aUri, aRowCount);
+        if (aMetadata == null || hasCollidingNames(aDataset))
+        {
+            return stated;
+        }
+        return filledFrom(aMetadata, aDataset, aUri, stated);
+    }
+
+
+    /**
+     * Whether two column names are equal ignoring case — the key
+     * {@link DataTableMetaSupport#addColumn(String, DataValueType)} refuses to repeat, which a CDT
+     * data set may (review M1: such a data set keeps the direct path and is not filled).
+     */
+    private static boolean hasCollidingNames(CdtDataset aDataset)
+    {
+        Set<String> seen = new HashSet<>();
+        for (CdtColumn c : aDataset.getColumns())
+        {
+            if (!seen.add(c.getName().toLowerCase(Locale.ROOT)))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+
+    /**
+     * The header {@code aStated} (what the CDT states, built directly) filled from the library
+     * through {@link DataTableMetaSupport}, as the XPT / SAS providers fill theirs: every value the
+     * CDT states is set after {@code addColumn} and wins — a label or format only when non-blank, a
+     * length only when stated — and a key the CDT states replaces the library's under the same key.
+     * A blank the library does not fill is given back as the CDT stated it, so a library that
+     * describes nothing leaves the header exactly as without one.
+     */
+    private static DataTableMeta filledFrom(IMetadataLibrary aMetadata, CdtDataset aDataset,
+            URI aTableUri, DataTableMeta aStated)
+    {
+        DataTableMetaSupport support = new DataTableMetaSupport(aMetadata);
+        // the file's URI, without the fragment, so a library data set (a def:leaf) can match by
+        // URI before name, as for XPT
+        support.setTable(URIHelper.replaceFragment(aTableUri, null), aStated.getName());
+        List<CdtColumn> cols = aDataset.getColumns();
+        for (int i = 0; i < cols.size(); i++)
+        {
+            DataTableColumnMeta own = aStated.getColumn(i);
+            DataTableColumnMetaBuilder cb = support.addColumn(own.getName(), own.getType())
+                    .nativeType(own.getNativeType());
+            String label = own.getLabel();
+            if (!CDT.isBlankOrNull(label))
+            {
+                cb.label(label);
+            }
+            String format = own.getDisplayFormat();
+            if (!CDT.isBlankOrNull(format))
+            {
+                cb.displayFormat(format);
+            }
+            Integer len = cols.get(i).getLength();
+            if (len != null)
+            {
+                cb.length(len);
+            }
+            cb.metaTable(statedKeysWin(cb.build().getMetaTable(), own.getMetaTable()));
+        }
+
+        DataTableMetaBuilder tb = support.getTableMeta()//
+                .tableURI(aTableUri)//
+                .rowCount(aStated.getRowCount())//
+                .totalRowCount(aStated.getTotalRowCount());
+        String label = aStated.getLabel();
+        if (!CDT.isBlankOrNull(label))
+        {
+            tb.label(label);
+        }
+        DataTableMeta filled = tb.build();
+
+        DataTableColumnMeta[] columns = filled.getColumns().clone();
+        for (int i = 0; i < columns.length; i++)
+        {
+            DataTableColumnMeta own = aStated.getColumn(i);
+            DataTableColumnMeta c = columns[i];
+            if (CDT.isBlankOrNull(c.getLabel()))
+            {
+                c = c.withLabel(own.getLabel());
+            }
+            if (CDT.isBlankOrNull(c.getDisplayFormat()))
+            {
+                c = c.withDisplayFormat(own.getDisplayFormat());
+            }
+            columns[i] = c;
+        }
+        DataTableMetaBuilder out = DataTableMeta.builderFrom(filled)//
+                .columns(columns)//
+                .metaTable(statedKeysWin(filled.getMetaTable(), aStated.getMetaTable()));
+        if (CDT.isBlankOrNull(filled.getLabel()))
+        {
+            out.label(label);
+        }
+        return out.build();
+    }
+
+
+    /**
+     * A meta table of the library's entries {@code aLibrary} (in their order) without those under a
+     * key {@code aStated} has, followed by {@code aStated}: a key the CDT states wins, once, and
+     * the library's other keys stay (F7: lookups are first-wins and the writer writes what they
+     * find).
+     */
+    private static Object @Nullable [] statedKeysWin(Object @Nullable [] aLibrary,
+            Object @Nullable [] aStated)
+    {
+        if (aLibrary == null || aLibrary.length == 0)
+        {
+            return aStated;
+        }
+        if (aStated == null || aStated.length == 0)
+        {
+            return aLibrary;
+        }
+        // a meta table holds [key, value] pairs; a trailing odd element is no entry
+        Set<Object> statedKeys = new HashSet<>();
+        int statedPairs = aStated.length / 2;
+        for (int p = 0; p < statedPairs; p++)
+        {
+            statedKeys.add(aStated[2 * p]);
+        }
+        List<Object> out = new ArrayList<>();
+        int libraryPairs = aLibrary.length / 2;
+        for (int p = 0; p < libraryPairs; p++)
+        {
+            Object key = aLibrary[2 * p];
+            if (!statedKeys.contains(key))
+            {
+                out.add(key);
+                out.add(aLibrary[2 * p + 1]);
+            }
+        }
+        out.addAll(Arrays.asList(aStated));
+        return out.toArray();
+    }
+
+
+    /** The header as the CDT states it, with the CDT format's own defaults, filled from nothing. */
+    private static DataTableMeta buildStatedMeta(CdtDataset aDataset, URI aUri, long aRowCount)
     {
         DataTableMetaBuilder b = DataTableMeta.builder()//
                 .name(aDataset.getName())//
