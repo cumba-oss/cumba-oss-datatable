@@ -16,6 +16,7 @@ import net.cumba.datatable.IDataTable;
 import net.cumba.datatable.help.CDT;
 import net.cumba.datatable.merge.MergeMeta;
 import net.cumba.datatable.values.IDataValue;
+import net.cumba.datatable.view.RowSourced;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -29,7 +30,7 @@ import org.jspecify.annotations.Nullable;
  * (the engine-side byte count of a joined column is {@code PLAN-bugfix-engine-define}'s, B3).
  * </p>
  */
-public class MergeDataTable extends AbstractDataTable
+public class MergeDataTable extends AbstractDataTable implements RowSourced
 {
 
     /**
@@ -413,6 +414,29 @@ public class MergeDataTable extends AbstractDataTable
     public long getRealRowIndex(long aRowIndex) throws IndexOutOfBoundsException
     {
         return tables[0].getRealRowIndex(aRowIndex);
+    }
+
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>
+     * Every part, in part order: {@code (partSource(p), partSourceRowOf(p, aRow))}, labelled with
+     * the part's {@value #META_MERGED_FROM} name (none on the first part) —
+     * {@code PLAN-feature-merge-record-numbers} MRN-D2; a key-table merge's key view answers
+     * {@code -1} where it matched no key record.
+     * </p>
+     */
+    @Override
+    public boolean forEachSource(long aRow, RowSourceSink aSink)
+    {
+        ensureValidRow(aRow);
+        for (int p = 0; p < tables.length; p++)
+        {
+            aSink.accept(partSource(p), partSourceRowOf(p, aRow),
+                    p == 0 ? null : tables[p].getMetaData().getName(), null);
+        }
+        return true;
     }
 
 

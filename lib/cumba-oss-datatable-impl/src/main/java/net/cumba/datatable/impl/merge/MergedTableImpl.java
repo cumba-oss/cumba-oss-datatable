@@ -11,11 +11,13 @@ import net.cumba.datatable.IDataTable;
 import net.cumba.datatable.impl.view.MergeDataTable;
 import net.cumba.datatable.impl.view.ViewDataTable;
 import net.cumba.datatable.merge.MergeIssue;
+import net.cumba.datatable.merge.MergeKind;
 import net.cumba.datatable.merge.MergeMeta;
 import net.cumba.datatable.merge.MergedPart;
 import net.cumba.datatable.merge.MergedTable;
 import net.cumba.datatable.merge.UnresolvedDataset;
 import net.cumba.datatable.values.ListCellEncoding;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The merged evaluation table: a {@link MergeDataTable} over the parts {@link MergeBuilder} built,
@@ -118,6 +120,47 @@ final class MergedTableImpl extends MergeDataTable implements MergedTable
     public IDataTable partSource(int aPart) throws IndexOutOfBoundsException
     {
         return aPart == 0 ? primary : super.partSource(aPart);
+    }
+
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>
+     * By {@link MergedPart}, in part order ({@code PLAN-feature-merge-record-numbers} MRN-D3): a
+     * primary, keyed, child or RELREC part steps to {@code (partSource(tableIndex),
+     * partRowOf(p, aRow))} — the primary unlabelled, a RELREC partner labelled {@code RELREC}, any
+     * other part with its qualifier; a SUPP part steps into its {@link SuppPart}, which answers one
+     * record per {@code QNAM} column (MRN-R2; its {@code partRowOf} is {@code -1}, FMV-R10); a
+     * {@code _matched_} flag part steps into its flag table, which reads no record.
+     * </p>
+     */
+    @Override
+    public boolean forEachSource(long aRow, RowSourceSink aSink)
+    {
+        ensureValidRow(aRow);
+        for (int p = 0; p < parts.size(); p++)
+        {
+            MergedPart part = parts.get(p);
+            int t = part.tableIndex();
+            IDataTable table = part(t);
+            @Nullable
+            String label = switch (part.kind())
+            {
+            case PRIMARY -> null;
+            case RELREC -> MergeKind.RELREC.name();
+            default -> part.qualifier();
+            };
+            if (table instanceof SuppPart || table instanceof MatchedFlagTable)
+            {
+                aSink.accept(table, aRow, label, null);
+            }
+            else
+            {
+                aSink.accept(partSource(t), partRowOf(p, aRow), label, null);
+            }
+        }
+        return true;
     }
 
 

@@ -3,6 +3,7 @@ package net.cumba.datatable.merge;
 // OSS-IDENTITY datatable-merge: byte-identical in cumba-datatable and cumba-oss-datatable.
 // Edit in cumba-datatable, then copy; check_oss_identity.py fails on any divergence.
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -17,11 +18,13 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
+import net.cumba.datatable.DataTableColumnMeta;
 import net.cumba.datatable.IDataTable;
 import net.cumba.datatable.manager.RelrecMergeSpec;
 import net.cumba.datatable.metadata.ICodeList;
 import net.cumba.datatable.metadata.IDataTableMetadata;
 import net.cumba.datatable.metadata.IMetadataLibrary;
+import net.cumba.datatable.values.DataValueType;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
@@ -83,6 +86,42 @@ class MergeApiTypesTest
         assertEquals("MERGE_ERROR", MergeMeta.MERGE_ERROR);
         assertEquals("_matched_", MergeMeta.MATCHED_FLAG);
         assertEquals(5, MergeKind.values().length);
+    }
+
+
+    /**
+     * {@code PLAN-feature-merge-record-numbers} MRN-D14: a derived table's copy of a merged column
+     * drops the four merge annotations and keeps every other key in its order; a column without any
+     * is returned as it is.
+     */
+    @Test
+    void mergeMeta_withoutMergeAnnotations_dropsTheFourKeysOnly()
+    {
+        DataTableColumnMeta merged = DataTableColumnMeta.builder().index(3).name("DM.AGE")
+                .type(DataValueType.DOUBLE).label("Age").length(8)
+                .addMetaData(MergeMeta.MERGED_FROM, "DM").addMetaData(MergeMeta.MERGE_KEYS, "K")
+                .addMetaData("Origin", "CRF").addMetaData(MergeMeta.MERGED_SOURCE_COLUMN, "AGE")
+                .addMetaData(MergeMeta.MERGE_JOIN_AS_STRING, "false")
+                .addMetaData(MergeMeta.MERGED_SOURCE_URI, "file:/dm.xpt")
+                .addMetaData(MergeMeta.MERGE_KIND, "KEYED").build();
+        DataTableColumnMeta derived = MergeMeta.withoutMergeAnnotations(merged);
+        assertArrayEquals(new Object[]
+        {
+                MergeMeta.MERGED_FROM, "DM", "Origin", "CRF", MergeMeta.MERGE_KIND, "KEYED"
+        }, derived.getMetaTable());
+        assertEquals(DataTableColumnMeta.builderFrom(merged).metaTable(null).build(),
+                DataTableColumnMeta.builderFrom(derived).metaTable(null).build(),
+                "every other field is kept");
+        DataTableColumnMeta own = DataTableColumnMeta.builder().index(0).name("AETERM")
+                .type(DataValueType.STRING).addMetaData("Origin", "CRF").build();
+        assertSame(own, MergeMeta.withoutMergeAnnotations(own));
+        DataTableColumnMeta bare = DataTableColumnMeta.builder().index(0).name("X")
+                .type(DataValueType.STRING).build();
+        assertSame(bare, MergeMeta.withoutMergeAnnotations(bare));
+        DataTableColumnMeta onlyKeys = DataTableColumnMeta.builder().index(0).name("Y")
+                .type(DataValueType.STRING).addMetaData(MergeMeta.MERGE_KEYS, "K").build();
+        assertArrayEquals(new Object[0],
+                MergeMeta.withoutMergeAnnotations(onlyKeys).getMetaTable());
     }
 
 

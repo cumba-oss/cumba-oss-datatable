@@ -419,7 +419,10 @@ final class SuppMatcher
                     }
                 }
             }
-            IDataBufferNumeric map = DataBufferFactory.get().createForRange(-1,
+            // -1: no SUPP row; -2: a duplicate or conflicting match, recorded per row so the row
+            // source walk tells the two apart (PLAN-feature-merge-record-numbers MRN-D4); every
+            // reader treats a negative row as unsupplied
+            IDataBufferNumeric map = DataBufferFactory.get().createForRange(-2,
                     Math.max(0, supp.getRowCount() - 1));
             map.setExpectedSize(baseRows);
             List<Keyed> hits = new ArrayList<>(2);
@@ -429,7 +432,7 @@ final class SuppMatcher
                 int fid = fullIdOfRow[r];
                 if (anyConflict && conflicted.contains(fid))
                 {
-                    map.addValue(-1);
+                    map.addValue(-2);
                     continue;
                 }
                 hits.clear();
@@ -440,15 +443,16 @@ final class SuppMatcher
                 {
                     map.addValue(hits.get(0).entry().row());
                 }
-                else
+                else if (hits.isEmpty())
                 {
                     map.addValue(-1);
-                    if (hits.size() > 1)
+                }
+                else
+                {
+                    map.addValue(-2);
+                    for (Keyed k : hits)
                     {
-                        for (Keyed k : hits)
-                        {
-                            problems.duplicates.add(k.entry().row());
-                        }
+                        problems.duplicates.add(k.entry().row());
                     }
                 }
             }

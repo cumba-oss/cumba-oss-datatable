@@ -15,6 +15,7 @@ import net.cumba.datatable.values.DataValueType;
 import net.cumba.datatable.values.IDataValue;
 import net.cumba.datatable.values.MissingValue;
 import net.cumba.datatable.view.IDataTableView;
+import net.cumba.datatable.view.RowSourced;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -30,7 +31,7 @@ import org.jspecify.annotations.Nullable;
  * twins, which is all the shared matching uses.
  * </p>
  */
-public class ViewDataTable extends AbstractDataTable
+public class ViewDataTable extends AbstractDataTable implements RowSourced
 {
 
     /**
@@ -295,6 +296,24 @@ public class ViewDataTable extends AbstractDataTable
     public long getBaseRowIndex(long aRowId)
     {
         return view.getRealRow(table, aRowId);
+    }
+
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>
+     * The underlying table at the base row, {@code -1} where the view maps none
+     * ({@code PLAN-feature-merge-record-numbers}).
+     * </p>
+     */
+    @Override
+    public boolean forEachSource(long aRow, RowSourceSink aSink)
+    {
+        ensureValidRow(aRow);
+        long base = getBaseRowIndex(aRow);
+        aSink.accept(table, base < 0 ? -1 : base, null, null);
+        return true;
     }
 
 

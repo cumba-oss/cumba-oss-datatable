@@ -3,7 +3,10 @@ package net.cumba.datatable.merge;
 // OSS-IDENTITY datatable-merge: byte-identical in cumba-datatable and cumba-oss-datatable.
 // Edit in cumba-datatable, then copy; check_oss_identity.py fails on any divergence.
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import net.cumba.datatable.DataTableColumnMeta;
 
 /**
  * The custom column-metadata keys a {@link MergedTable} publishes on every merged column
@@ -88,8 +91,54 @@ public final class MergeMeta
      */
     public static final String MERGED_SOURCE_URI = "MERGED_SOURCE_URI";
 
+    /**
+     * The keys {@link #withoutMergeAnnotations} drops: what makes a column read as a merged one to
+     * the row header's tooltip gate and to the finding merge view.
+     */
+    private static final Set<String> DERIVED_DROPS = Set.of(MERGE_KEYS, MERGED_SOURCE_URI,
+            MERGE_JOIN_AS_STRING, MERGED_SOURCE_COLUMN);
+
     private MergeMeta()
     {
+    }
+
+
+    /**
+     * The column without the merge annotations {@link #MERGE_KEYS}, {@link #MERGED_SOURCE_URI},
+     * {@link #MERGE_JOIN_AS_STRING} and {@link #MERGED_SOURCE_COLUMN}
+     * ({@code PLAN-feature-merge-record-numbers} MRN-D14): a <b>derived</b> table — a frequency,
+     * statistics, compare, SQL or transposed table — copies a merged column's metadata but is a new
+     * table, not a merge, so it drops them where it copies the column. A view or a merge of a
+     * merged table keeps them (a filtered merged tab is still a merge). Every other key stays, in
+     * its order.
+     *
+     * @param aColumn
+     *            the column a derived table copies.
+     * @return the column itself when it carries none of the keys, else a copy without them.
+     */
+    public static DataTableColumnMeta withoutMergeAnnotations(DataTableColumnMeta aColumn)
+    {
+        Object[] table = aColumn.getMetaTable();
+        if (table == null)
+        {
+            return aColumn;
+        }
+        List<Object> kept = new ArrayList<>(table.length);
+        int pairs = table.length / 2;
+        for (int p = 0; p < pairs; p++)
+        {
+            Object key = table[2 * p];
+            if (!DERIVED_DROPS.contains(key))
+            {
+                kept.add(key);
+                kept.add(table[2 * p + 1]);
+            }
+        }
+        if (kept.size() == 2 * pairs)
+        {
+            return aColumn;
+        }
+        return aColumn.toBuilder().metaTable(kept.toArray()).build();
     }
 
 

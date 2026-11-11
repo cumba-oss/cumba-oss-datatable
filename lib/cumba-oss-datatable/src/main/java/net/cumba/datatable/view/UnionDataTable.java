@@ -81,7 +81,7 @@ import org.jspecify.annotations.Nullable;
  * (owner ruling {@code ECT-Q7} ⓐ, {@link UnionColumnTypes}).
  * </p>
  */
-public final class UnionDataTable extends AbstractDataTable
+public final class UnionDataTable extends AbstractDataTable implements RowSourced
 {
 
     /**
@@ -458,6 +458,25 @@ public final class UnionDataTable extends AbstractDataTable
     public long memberRowStart(int aMember) throws IndexOutOfBoundsException
     {
         return rowOffsets[checkMember(aMember)];
+    }
+
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>
+     * The member holding the row, at the member's own row, labelled with the member's name — a
+     * split SUPP names the member a qualifier came from ({@code PLAN-feature-merge-record-numbers}
+     * MRN-R2).
+     * </p>
+     */
+    @Override
+    public boolean forEachSource(long aRow, RowSourceSink aSink)
+    {
+        int m = memberOf(aRow);
+        IDataTable member = member(m);
+        aSink.accept(member, aRow - memberRowStart(m), nameOf(member), null);
+        return true;
     }
 
 

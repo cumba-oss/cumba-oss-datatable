@@ -10,8 +10,10 @@ import net.cumba.datatable.DataTableMeta;
 import net.cumba.datatable.ExMsgs;
 import net.cumba.datatable.IDataTable;
 import net.cumba.datatable.impl.databuffer.IDataBufferNumeric;
+import net.cumba.datatable.merge.MergeMeta;
 import net.cumba.datatable.values.DataValueSupport;
 import net.cumba.datatable.values.IDataValue;
+import net.cumba.datatable.view.RowSourced;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -21,7 +23,7 @@ import org.jspecify.annotations.Nullable;
  * map says {@code -1} is <b>not supplied</b> and reads the type default; a column nothing can
  * supply (flagged {@code MERGE_ERROR}) has no map at all.
  */
-final class SuppPart extends AbstractDataTable
+final class SuppPart extends AbstractDataTable implements RowSourced
 {
 
     private final IDataTable supp;
@@ -129,6 +131,32 @@ final class SuppPart extends AbstractDataTable
     public boolean isSupplied(long aRow, int aColumn) throws IndexOutOfBoundsException
     {
         return suppRowOf(aRow, aColumn) >= 0;
+    }
+
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>
+     * One record per {@code QNAM} column, in column order
+     * ({@code PLAN-feature-merge-record-numbers} MRN-R2): the supplemental row serving the cell,
+     * named by the column's {@code QNAM}, or the per-row code — {@code -1} no SUPP row, {@code -2}
+     * a duplicate or conflicting match ({@link SuppMatcher}, MRN-D4); a column nothing can supply
+     * answers {@code -1} on every row.
+     * </p>
+     */
+    @Override
+    public boolean forEachSource(long aRow, RowSourceSink aSink)
+    {
+        DataTableMeta meta = getMetaData();
+        for (int i = 0; i < maps.length; i++)
+        {
+            DataTableColumnMeta column = meta.getColumn(i);
+            Object qnam = column.getMetaData(MergeMeta.MERGED_SOURCE_COLUMN);
+            aSink.accept(supp, suppRowOf(aRow, i), null,
+                    qnam != null ? qnam.toString() : column.getName());
+        }
+        return true;
     }
 
 

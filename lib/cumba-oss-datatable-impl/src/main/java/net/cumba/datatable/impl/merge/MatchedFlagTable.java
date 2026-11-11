@@ -13,6 +13,7 @@ import net.cumba.datatable.merge.MergeMeta;
 import net.cumba.datatable.values.DataValueBoolean;
 import net.cumba.datatable.values.DataValueType;
 import net.cumba.datatable.values.IDataValue;
+import net.cumba.datatable.view.RowSourced;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -22,7 +23,7 @@ import org.jspecify.annotations.Nullable;
  * not supplied. Always supplied itself. One single-column table per flag, so the merged table's
  * column dispatch stays uniform.
  */
-final class MatchedFlagTable extends AbstractDataTable
+final class MatchedFlagTable extends AbstractDataTable implements RowSourced
 {
 
     private static final IDataValue TRUE = new DataValueBoolean(true);
@@ -71,6 +72,22 @@ final class MatchedFlagTable extends AbstractDataTable
     public long getRowCount()
     {
         return rowCount;
+    }
+
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>
+     * A flag reads no record of any data set: nothing ({@code PLAN-feature-merge-record-numbers}
+     * MRN-D3).
+     * </p>
+     */
+    @Override
+    public boolean forEachSource(long aRow, RowSourceSink aSink)
+    {
+        ensureValidRow(aRow);
+        return true;
     }
 
 

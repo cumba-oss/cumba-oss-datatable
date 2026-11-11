@@ -36,7 +36,7 @@ import org.jspecify.annotations.Nullable;
  * returned.
  * </p>
  */
-public class OverlayDataTable extends AbstractDataTable
+public class OverlayDataTable extends AbstractDataTable implements RowSourced
 {
 
     private final IDataTable delegate;
@@ -465,6 +465,22 @@ public class OverlayDataTable extends AbstractDataTable
     public long getRowCount()
     {
         return delegate.getRowCount();
+    }
+
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>
+     * Row-transparent: the delegate's same row ({@code PLAN-feature-merge-record-numbers}).
+     * </p>
+     */
+    @Override
+    public boolean forEachSource(long aRow, RowSourceSink aSink)
+    {
+        ensureValidRow(aRow);
+        aSink.accept(delegate, aRow, null, null);
+        return true;
     }
 
 
