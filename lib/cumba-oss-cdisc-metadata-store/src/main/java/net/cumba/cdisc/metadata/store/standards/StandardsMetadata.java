@@ -52,9 +52,6 @@ public final class StandardsMetadata
         }
     }
 
-    /** The product family of a CDASH IG key ({@code standards/cdashig/<v>}). */
-    private static final String CDASH_IG_FAMILY = "cdashig";
-
     private StandardsMetadata()
     {
     }
@@ -88,8 +85,18 @@ public final class StandardsMetadata
      * answers {@code null} — a CDASH IG, a TIG CDASH or ADaM leg, a model — binds nothing, so the
      * store never serves such a product as if it were an SDTM IG (probe 9907-ref fired through that
      * route). Which key counts as SDTM-family is the loader's one answer, so the loader and the
-     * bind cannot drift. Its twin: CDASH binds <b>only a {@code standards/cdashig/<v>} key</b>, so
-     * no other family's product is served in the CDASH slot.
+     * bind cannot drift. Its twin: CDASH binds <b>only a CDASH-family key</b>
+     * ({@link MetadataProductKeys#isCdashFamily}), so no other family's product is served in the
+     * CDASH slot.
+     * </p>
+     *
+     * <p>
+     * A TIG leg binds through its own family's binding, from its own product
+     * {@code standards/tig/<v>/<leg>} with the leg-qualified version {@code <v>/<leg>}
+     * ({@code PLAN-engine-tig-standard-runs} TX-D4 / TX-D5): the SDTM and SEND legs as SDTM-family
+     * products (the SEND leg exactly as a SENDIG, with no base-IG composition — it is its own
+     * product), the CDASH leg in the CDASH mode, the ADaM leg as a declared or fallback ADaM
+     * product. No leg is ever served as SDTMIG, SENDIG, CDASHIG or ADaMIG.
      * </p>
      */
     public static Optional<Binding> bind(MetadataStore aStore, StandardsRequest aRequest)
@@ -108,8 +115,8 @@ public final class StandardsMetadata
         String igKey = MetadataProductKeys.standardsKey(aRequest.standard(), aRequest.version());
         if (MetadataProductKeys.sdtmLoaderOf(igKey) == null)
         {
-            // C-3b: not an SDTM-family product — never bound as one (a CDASH IG, a TIG non-SDTM
-            // leg); the caller sees the unserved product, as for a key the store lacks
+            // C-3b: not an SDTM-family product — never bound as one (a CDASH IG, the TIG CDASH
+            // or ADaM leg); the caller sees the unserved product, as for a key the store lacks
             LOGGER.log(System.Logger.Level.DEBUG,
                     "{0} is not an SDTM-family product key; the SDTM binding refuses it", igKey);
             return Optional.empty();
@@ -184,8 +191,9 @@ public final class StandardsMetadata
 
 
     /**
-     * {@code PLAN-corej-engine-cdash-metadata} CE-D3 / CE-D5 — a CDASH IG ({@code cdashig/<v>}) in
-     * the CDASH mode of the view: never {@link #withBaseIgView} (a SEND composition) and never
+     * {@code PLAN-corej-engine-cdash-metadata} CE-D3 / CE-D5 — a CDASH IG ({@code cdashig/<v>}) or
+     * the TIG CDASH leg ({@code tig/<v>/cdash}, {@code PLAN-engine-tig-standard-runs} X-3) in the
+     * CDASH mode of the view: never {@link #withBaseIgView} (a SEND composition) and never
      * {@link #modelFor} (its {@code modelHref} names the CDASH model, which would land where the
      * SDTM model is served). The {@code cdashct} list keeps the ADaM CT's disposition (a missing
      * package substituted empty, none kept as one anonymous empty package), the {@code sdtmct} list
@@ -195,13 +203,13 @@ public final class StandardsMetadata
     private static Optional<Binding> bindCdash(MetadataStore store, StandardsRequest aRequest)
     {
         String igKey = MetadataProductKeys.standardsKey(aRequest.standard(), aRequest.version());
-        if (!isCdashIgKey(igKey))
+        if (!MetadataProductKeys.isCdashFamily(igKey))
         {
             // the twin of bindSdtm's C-3b (E9 T2 review L5): a CDASH request naming another
-            // family's product (an SDTM IG, a model, a TIG leg) binds nothing, so the store never
-            // serves such a product in the CDASH slot
+            // family's product (an SDTM IG, a model, the TIG SDTM / SEND / ADaM leg) binds
+            // nothing, so the store never serves such a product in the CDASH slot
             LOGGER.log(System.Logger.Level.DEBUG,
-                    "{0} is not a CDASH IG product key; the CDASH binding refuses it", igKey);
+                    "{0} is not a CDASH-family product key; the CDASH binding refuses it", igKey);
             return Optional.empty();
         }
         return store.product(igKey).map(product ->
@@ -227,19 +235,6 @@ public final class StandardsMetadata
                     aRequest.version(), product, head.id(), head, id -> loadCtPackage(store, id));
             return new Binding(view, cdashPackages, sdtmPackages, store.publishedCtPackages());
         });
-    }
-
-
-    /**
-     * Whether {@code aKey} is a CDASH IG product key — {@code standards/cdashig/<v>}, the family
-     * read ignoring case as {@link MetadataProductKeys#standardsKey} keeps the request's spelling.
-     */
-    private static boolean isCdashIgKey(String aKey)
-    {
-        return MetadataProductKeys.segmentsOf(aKey)
-                .filter(s -> s.kind() == MetadataProductKeys.ProductKind.IG
-                        && CDASH_IG_FAMILY.equalsIgnoreCase(s.family()))
-                .isPresent();
     }
 
 

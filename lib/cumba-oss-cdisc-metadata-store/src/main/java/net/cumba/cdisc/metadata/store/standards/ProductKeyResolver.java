@@ -132,9 +132,9 @@ public final class ProductKeyResolver
     /**
      * Resolves every token in order against {@code catalogue}, or throws with <b>all</b> failures
      * listed at once. A not-found token's message explains why it did not resolve — no catalogue
-     * available, a TIG token the store does not hold (TIG enters a store only via pickle seeding),
-     * or otherwise the nearest candidate keys; an ambiguous token's message names its matches. No
-     * message names the source that was consulted.
+     * available, a TIG token the store does not hold (the store was seeded without the TIG
+     * products), or otherwise the nearest candidate keys; an ambiguous token's message names its
+     * matches. No message names the source that was consulted.
      *
      * @param tokens
      *            the user tokens, in precedence order
@@ -192,9 +192,8 @@ public final class ProductKeyResolver
         if (MetadataProductKeys.isTig(normalise(nf.token())))
         {
             return "'" + nf.token() + "' names a TIG product, which this metadata store does not "
-                    + "hold — TIG products enter the store only when it is seeded from the Python "
-                    + "engine's pickle cache (the CDISC Library API does not serve them); re-seed "
-                    + "the store from a pickle source";
+                    + "hold — re-seed the store: both seed sources (the CDISC Library API and a "
+                    + "pickle cache) load the TIG products";
         }
         return "'" + nf.token() + "' matches no known product key; nearest candidates: "
                 + nf.candidates();

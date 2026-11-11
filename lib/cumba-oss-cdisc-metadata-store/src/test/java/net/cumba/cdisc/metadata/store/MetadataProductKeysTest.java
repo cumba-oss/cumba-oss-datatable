@@ -42,6 +42,8 @@ class MetadataProductKeysTest
     {
         assertEquals("adam", MetadataProductKeys.tigLegOf("standards/tig/1-0/adam"));
         assertEquals("sdtm", MetadataProductKeys.tigLegOf("standards/tig/1-0/sdtm"));
+        assertEquals("send", MetadataProductKeys.tigLegOf("standards/tig/1-0/send"));
+        assertEquals("cdash", MetadataProductKeys.tigLegOf("standards/tig/1-0/cdash"));
         assertNull(MetadataProductKeys.tigLegOf("standards/adam/adamig-1-3"));
         assertNull(MetadataProductKeys.tigLegOf("standards/tig/1-0"));
         assertTrue(MetadataProductKeys.isTigAdamLeg("standards/tig/1-0/adam"));
@@ -57,6 +59,8 @@ class MetadataProductKeysTest
         assertTrue(MetadataProductKeys.isAdamFamily("standards/adam/adamig-1-3"));
         assertTrue(MetadataProductKeys.isAdamFamily("standards/tig/1-0/adam"));
         assertFalse(MetadataProductKeys.isAdamFamily("standards/tig/1-0/sdtm"));
+        assertFalse(MetadataProductKeys.isAdamFamily("standards/tig/1-0/send"));
+        assertFalse(MetadataProductKeys.isAdamFamily("standards/tig/1-0/cdash"));
         assertFalse(MetadataProductKeys.isAdamFamily("standards/sdtmig/3-4"));
         assertFalse(MetadataProductKeys.isAdamFamily("standards/sendig/dart-1-1"));
     }
@@ -73,11 +77,40 @@ class MetadataProductKeysTest
         // The TIG SDTM leg reassembles through the compound version, verbatim key form.
         assertEquals(new SdtmLoader("tig", "1-0/sdtm"),
                 MetadataProductKeys.sdtmLoaderOf("standards/tig/1-0/sdtm"));
+        // PLAN-engine-tig-standard-runs X-1: the SEND leg is SDTM-family exactly as a SENDIG is.
+        assertEquals(new SdtmLoader("tig", "1-0/send"),
+                MetadataProductKeys.sdtmLoaderOf("standards/tig/1-0/send"));
+        assertEquals(new SdtmLoader("tig", "1-0/send"),
+                MetadataProductKeys.sdtmLoaderOf(" Standards/TIG/1-0/SEND "));
         assertNull(MetadataProductKeys.sdtmLoaderOf("standards/tig/1-0/adam"));
+        assertNull(MetadataProductKeys.sdtmLoaderOf("standards/tig/1-0/cdash"),
+                "the CDASH leg is CDASH-family, never an SDTM-family loader");
+        assertNull(MetadataProductKeys.sdtmLoaderOf("standards/tig/1-0/other"),
+                "an unknown leg is no family's (fail closed)");
         assertNull(MetadataProductKeys.sdtmLoaderOf("standards/adam/adamig-1-3"));
         // "sdtm" is the MODEL family, not an IG — deliberately not SDTM-family here, so a
         // -s sdtm run keeps its -s/-v pair (behaviour-preserving fallback).
         assertNull(MetadataProductKeys.sdtmLoaderOf("standards/sdtm/2-0"));
+    }
+
+
+    @Test
+    void isCdashFamilyCoversTheCdashIgAndTheTigCdashLeg()
+    {
+        // PLAN-engine-tig-standard-runs X-2 — the one answer the store's CDASH binding gates on
+        assertTrue(MetadataProductKeys.isCdashFamily("standards/cdashig/2-3"));
+        assertTrue(MetadataProductKeys.isCdashFamily("standards/tig/1-0/cdash"));
+        assertTrue(MetadataProductKeys.isCdashFamily(" Standards/CDASHIG/2-3 "),
+                "the family is read ignoring case, as standardsKey keeps the request's spelling");
+        assertFalse(MetadataProductKeys.isCdashFamily("standards/tig/1-0/sdtm"));
+        assertFalse(MetadataProductKeys.isCdashFamily("standards/tig/1-0/send"));
+        assertFalse(MetadataProductKeys.isCdashFamily("standards/tig/1-0/adam"));
+        assertFalse(MetadataProductKeys.isCdashFamily("standards/sdtmig/3-4"));
+        assertFalse(MetadataProductKeys.isCdashFamily("standards/adam/adamig-1-3"));
+        assertFalse(MetadataProductKeys.isCdashFamily("models/cdash/1-2"),
+                "the CDASH model is no CDASH IG");
+        assertFalse(MetadataProductKeys.isCdashFamily("standards/cdashig/2-3/x"));
+        assertFalse(MetadataProductKeys.isCdashFamily("standards/tig/1-0"));
     }
 
 
@@ -88,6 +121,10 @@ class MetadataProductKeysTest
                 "standards/sdtmig/3-4", "standards/tig/1-0/adam");
         assertEquals(new SdtmLoader("sendig", "3-1-1"), MetadataProductKeys.firstSdtmLoader(keys));
         assertNull(MetadataProductKeys.firstSdtmLoader(List.of("standards/adam/adamig-1-3")));
+        // a TIG run naming its SEND leg first takes the SEND leg (X-1), the CDASH leg never counts
+        assertEquals(new SdtmLoader("tig", "1-0/send"),
+                MetadataProductKeys.firstSdtmLoader(List.of("standards/tig/1-0/cdash",
+                        "standards/tig/1-0/send", "standards/tig/1-0/sdtm")));
     }
 
 

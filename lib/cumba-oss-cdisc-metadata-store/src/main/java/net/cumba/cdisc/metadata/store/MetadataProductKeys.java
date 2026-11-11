@@ -23,8 +23,10 @@ import org.jspecify.annotations.Nullable;
  * <li>{@code standards/adam/<productId>} — an ADaM-family product;</li>
  * <li>{@code standards/sdtmig/<v>} / {@code standards/sendig/<v>} — SDTM-family (the version
  * segment stays unparsed: {@code 3-4}, {@code ap-1-0}, {@code dart-1-1} are all real);</li>
- * <li>{@code standards/tig/<v>/<leg>} — a TIG leg, whose family is the leg's ({@code adam} leg ⇒
- * ADaM family, {@code sdtm} leg ⇒ SDTM family).</li>
+ * <li>{@code standards/tig/<v>/<leg>} — a TIG leg, whose family is the leg's ({@code sdtm} and
+ * {@code send} legs ⇒ SDTM family, the SEND leg exactly as a SENDIG; {@code cdash} leg ⇒ CDASH
+ * family; {@code adam} leg ⇒ ADaM family; any other leg ⇒ no family —
+ * {@code PLAN-engine-tig-standard-runs} TX-D2 / TX-D4).</li>
  * </ul>
  *
  * <p>
@@ -61,6 +63,15 @@ public final class MetadataProductKeys
 
     /** The TIG leg that is itself an SDTM product. */
     private static final String TIG_SDTM_LEG = "sdtm";
+
+    /** The TIG leg that is itself a SEND product — SDTM-family, as a SENDIG is. */
+    private static final String TIG_SEND_LEG = "send";
+
+    /** The TIG leg that is itself a CDASH product. */
+    private static final String TIG_CDASH_LEG = "cdash";
+
+    /** The product family of a CDASH IG key ({@code standards/cdashig/<v>}). */
+    private static final String CDASH_IG_FAMILY = "cdashig";
 
     /** The TIG leg that is itself an ADaM product. */
     private static final String TIG_ADAM_LEG = "adam";
@@ -364,8 +375,9 @@ public final class MetadataProductKeys
 
 
     /**
-     * Whether {@code aKey} is the TIG ADaM leg ({@code standards/tig/<v>/adam}) — ADaM-family, but
-     * loadable only from the pickle cache (§7-1: the API has no TIG).
+     * Whether {@code aKey} is the TIG ADaM leg ({@code standards/tig/<v>/adam}) — ADaM-family. Both
+     * seeders load the TIG legs (the CDISC Library API seeder from {@code /mdr/integrated/tig/…},
+     * the pickle seeder from the pickle's TIG entries), so the leg is no pickle-only product.
      *
      * @param aKey
      *            a {@code standards/...} cache key
@@ -393,9 +405,29 @@ public final class MetadataProductKeys
 
 
     /**
-     * Whether {@code aKey} names a TIG product ({@code standards/tig/...}, any leg). TIG is
-     * pickle-only — the CDISC Library API path can neither enumerate nor fetch it — so callers use
-     * this to state that reason instead of failing mysteriously.
+     * Whether {@code aKey} names a CDASH-family product: a CDASH IG ({@code standards/cdashig/<v>},
+     * the family read ignoring case) <b>or</b> the TIG CDASH leg ({@code standards/tig/<v>/cdash})
+     * — the one answer the store's CDASH binding gates on ({@code PLAN-engine-tig-standard-runs}
+     * X-2), the twin of {@link #sdtmLoaderOf} for the SDTM binding. A CDASH model
+     * ({@code models/cdash/<v>}) is not one.
+     *
+     * @param aKey
+     *            a {@code standards/...} cache key
+     * @return {@code true} for a CDASH-family key
+     */
+    public static boolean isCdashFamily(String aKey)
+    {
+        return segmentsOf(canonical(aKey))
+                .filter(s -> (s.kind() == ProductKind.IG && CDASH_IG_FAMILY.equals(s.family()))
+                        || (s.kind() == ProductKind.TIG_LEG && TIG_CDASH_LEG.equals(s.leg())))
+                .isPresent();
+    }
+
+
+    /**
+     * Whether {@code aKey} names a TIG product ({@code standards/tig/...}, any leg) — the product
+     * resolver uses it to say that a store lacking the token holds no TIG product at all, instead
+     * of offering near-miss candidates from other families.
      *
      * @param aKey
      *            a {@code standards/...} cache key (or a bare {@code tig/...} token)
@@ -410,8 +442,12 @@ public final class MetadataProductKeys
 
     /**
      * The loader pair for an SDTM-family key ({@code standards/sdtmig/<v>},
-     * {@code standards/sendig/<v>} or the {@code standards/tig/<v>/sdtm} leg), or {@code null} for
-     * any other family — a {@code standards/tig/<v>/adam} leg is deliberately <b>not</b> one.
+     * {@code standards/sendig/<v>}, or the {@code standards/tig/<v>/sdtm} or
+     * {@code standards/tig/<v>/send} leg), or {@code null} for any other family — the
+     * {@code standards/tig/<v>/cdash} and {@code standards/tig/<v>/adam} legs are deliberately
+     * <b>not</b> ones. The SEND leg is SDTM-family exactly as a SENDIG is
+     * ({@code PLAN-engine-tig-standard-runs} X-1): its loader pair is {@code ("tig", "<v>/send")},
+     * which {@link #standardsKey} reassembles into the verbatim product key.
      *
      * @param aKey
      *            a {@code standards/...} cache key
@@ -421,9 +457,12 @@ public final class MetadataProductKeys
     {
         String key = canonical(aKey);
         Matcher tig = TIG_LEG_KEY.matcher(key);
-        if (tig.matches() && TIG_SDTM_LEG.equals(tig.group(2)))
+        if (tig.matches())
         {
-            return new SdtmLoader("tig", tig.group(1) + "/" + TIG_SDTM_LEG);
+            String leg = tig.group(2);
+            return TIG_SDTM_LEG.equals(leg) || TIG_SEND_LEG.equals(leg)
+                    ? new SdtmLoader(TIG_FAMILY, tig.group(1) + "/" + leg)
+                    : null;
         }
         Matcher sdtm = SDTM_FAMILY_KEY.matcher(key);
         if (sdtm.matches())

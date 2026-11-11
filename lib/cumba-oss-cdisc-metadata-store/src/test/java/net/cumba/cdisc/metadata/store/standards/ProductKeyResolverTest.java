@@ -195,13 +195,16 @@ class ProductKeyResolverTest
     @Test
     void aTigTokenAgainstAStoreWithoutTigFailsWithTheSeedingReason()
     {
-        // TIG enters the store only via pickle seeding; a store seeded from the API alone lacks
-        // it. The failure must state that reason, not present a mysterious not-found.
-        MetadataProductCatalogue apiSeeded = MetadataProductCatalogue
+        // A store without TIG products must say so and how to get them, not present a
+        // mysterious not-found. Both seeders load the TIG legs (the CDISC Library API seeder from
+        // /mdr/integrated/tig/..., PLAN-engine-tig-standard-runs X-4), so the message no longer
+        // sends the user to a pickle source only.
+        MetadataProductCatalogue withoutTig = MetadataProductCatalogue
                 .of(Set.of("standards/sdtmig/3-4"));
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
-                () -> ProductKeyResolver.resolveAll(List.of("tig/1-0/adam"), apiSeeded));
-        assertTrue(e.getMessage().contains("TIG"), e.getMessage());
-        assertTrue(e.getMessage().contains("pickle"), e.getMessage());
+                () -> ProductKeyResolver.resolveAll(List.of("tig/1-0/adam"), withoutTig));
+        assertTrue(e.getMessage().contains("names a TIG product"), e.getMessage());
+        assertTrue(e.getMessage().contains("re-seed the store"), e.getMessage());
+        assertFalse(e.getMessage().contains("only when it is seeded from"), e.getMessage());
     }
 }

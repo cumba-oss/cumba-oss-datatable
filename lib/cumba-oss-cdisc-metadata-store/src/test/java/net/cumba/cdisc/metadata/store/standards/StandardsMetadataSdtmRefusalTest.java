@@ -24,8 +24,10 @@ import org.junit.jupiter.api.io.TempDir;
  * the binding took <em>any</em> {@code standards/<std>/<ver>} key the store holds, so a CDASH IG
  * (and a TIG CDASH leg) was served as if it were an SDTM IG — the route by which catalog probe
  * 9907-ref fired. Every key a production caller passes stays bound: the SDTM and SEND IGs, a SEND
- * variant, and the TIG SDTM leg ({@code ("tig", "1-0/sdtm")}, which {@code tryStoreProvider}, the
- * ADaM companion and the Define enrichment pass).
+ * variant, the TIG SDTM leg ({@code ("tig", "1-0/sdtm")}, which {@code tryStoreProvider}, the ADaM
+ * companion and the Define enrichment pass) and, since {@code PLAN-engine-tig-standard-runs} X-1,
+ * the TIG SEND leg ({@code ("tig", "1-0/send")}, SDTM-family exactly as a SENDIG). The TIG CDASH
+ * and ADaM legs stay refused.
  */
 class StandardsMetadataSdtmRefusalTest
 {
@@ -40,7 +42,8 @@ class StandardsMetadataSdtmRefusalTest
     {
         Path file = temp.resolve("store.zip");
         MetadataStoreFixtures.populatedWriterWithCdash().addProduct(ig("standards/tig/1-0/sdtm"))
-                .addProduct(ig("standards/tig/1-0/cdash")).addProduct(ig("standards/tig/1-0/adam"))
+                .addProduct(ig("standards/tig/1-0/send")).addProduct(ig("standards/tig/1-0/cdash"))
+                .addProduct(ig("standards/tig/1-0/adam"))
                 .addProduct(ig("standards/sendig/dart-1-2")).write(file);
         store = MetadataStore.open(file);
     }
@@ -86,7 +89,7 @@ class StandardsMetadataSdtmRefusalTest
 
 
     @Test
-    void aTigLegOtherThanSdtmIsNeverBoundAsAnSdtmIg()
+    void theTigCdashAndAdamLegsAreNeverBoundAsAnSdtmIg()
     {
         assertTrue(store.product("standards/tig/1-0/cdash").isPresent());
         assertFalse(bindsAsSdtm("tig", "1-0/cdash"), "the TIG CDASH leg is not SDTM-family");
@@ -102,6 +105,7 @@ class StandardsMetadataSdtmRefusalTest
         assertTrue(bindsAsSdtm("sendig", "dart-1-2"), "a SEND variant");
         assertTrue(bindsAsSdtm("tig", "1-0/sdtm"), "the TIG SDTM leg (tryStoreProvider, the "
                 + "ADaM companion and StoreDefineEnrichment pass it)");
+        assertTrue(bindsAsSdtm("tig", "1-0/send"), "the TIG SEND leg (X-1)");
         assertEquals("sdtmig",
                 StandardsMetadata.bind(store, StandardsRequest.sdtm("sdtmig", "3-4", List.of()))
                         .orElseThrow().view().standard());

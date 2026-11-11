@@ -65,11 +65,10 @@ public final class DeclaredAdamProducts
     /**
      * One cache source's way of materialising an ADaM-family product for a declared
      * {@code standards/...} key, as the engine's own {@link StoredProduct} (cache plan §4.3.1, P3 —
-     * api-model sources project through {@code ApiModelProjection} at this boundary).
-     * Implementations: the CDISC Library API ({@code client.getAdamProduct(id, true)} — which must
-     * <b>refuse a TIG leg with a stated reason</b>, the API has no TIG), the pickle cache
-     * ({@code cache.get(key)}), and the unified metadata store
-     * ({@code StoreMetadataProviderFactory}).
+     * api-model sources project through {@code ApiModelProjection} at this boundary). Since cache
+     * 8g the unified metadata store is the only implementation ({@link StandardsMetadata}'s ADaM
+     * binding reads {@code store.product(key)}); the CDISC Library API and pickle-cache fetchers
+     * are gone, and the store holds the TIG legs from either seed source.
      */
     @FunctionalInterface
     public interface AdamProductFetcher
@@ -248,11 +247,15 @@ public final class DeclaredAdamProducts
      * ({@link AdamStructures#structureTokenOf}), WARN when only some do, stay silent when all map.
      *
      * <p>
-     * ⚠⚠ The asymmetry is the point. A blanket "fail if any structure is unmapped" would reject
-     * {@code tig/1-0/adam} — a currently-working run — over {@code REFERENDS} alone. A blanket
-     * "warn only" would let a wholly unaddressable product through as the silent no-op ruling 1
-     * forbids. A product publishing <em>no</em> structures at all is neither: there is nothing
-     * unmapped, so it is left to the loud SKIP the token chain already emits.
+     * ⚠⚠ The asymmetry is the point. A blanket "fail if any structure is unmapped" would reject a
+     * working product over one structure it publishes beyond the known tokens — the case that
+     * motivated it was {@code tig/1-0/adam}'s {@code REFERENDS}, which maps to
+     * {@code REFERENCE DATA STRUCTURE} since 2026-08-27
+     * ({@link AdamDataStructureDetector#REFERENCE_DATA_STRUCTURE}), so the TIG ADaM leg maps
+     * completely today; the asymmetry stays for the next product that publishes an unmapped
+     * structure. A blanket "warn only" would let a wholly unaddressable product through as the
+     * silent no-op ruling 1 forbids. A product publishing <em>no</em> structures at all is neither:
+     * there is nothing unmapped, so it is left to the loud SKIP the token chain already emits.
      * </p>
      *
      * @param aDeclared
