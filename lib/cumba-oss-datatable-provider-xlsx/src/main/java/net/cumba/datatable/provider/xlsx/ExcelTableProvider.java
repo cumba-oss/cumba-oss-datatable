@@ -10,10 +10,13 @@ import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoField;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicIntegerArray;
 import lombok.CustomLog;
@@ -31,6 +34,7 @@ import net.cumba.datatable.impl.provider.AbstractTableDataParser;
 import net.cumba.datatable.impl.provider.DataTableMetaSupport;
 import net.cumba.datatable.io.FileInfo;
 import net.cumba.datatable.provider.IDataTableProvider;
+import net.cumba.datatable.provider.xlsx.ExcelFormatMapping.ValueKind;
 import net.cumba.datatable.values.DataValueType;
 import net.cumba.datatable.values.MissingValue;
 import net.cumba.datatable.values.TemporalOrigin;
@@ -50,8 +54,13 @@ import org.jspecify.annotations.Nullable;
  * Reads one sheet of an {@code .xlsx} workbook as a data table through a streaming reader. The URI
  * fragment names the sheet (without one, the first sheet is read); the first row is the header, the
  * column types are guessed from the first data rows ({@link #DEFAULT_GUESS_ROW_COUNT} unless
- * configured otherwise), and a column with a date-formatted cell among those rows gets a datetime
- * display format.
+ * configured otherwise), and so is each numeric column's display format (PLAN-xlsx-format-catalog):
+ * when every sampled data cell of the column carries the same Excel number format (F3) and
+ * {@link ExcelFormatMapping} maps it, the column gets that SAS format and its values are converted
+ * to the ones the format expects - SAS days under a date format, seconds under a time format, SAS
+ * seconds under a date-time format, the number itself under a numeric format. A date column whose
+ * format is unmapped, or whose cells disagree, gets {@code E8601DT.} with SAS seconds; any other
+ * column gets no format and keeps its numbers.
  */
 @CustomLog
 public class ExcelTableProvider extends AbstractDataTableProvider
@@ -63,11 +72,12 @@ public class ExcelTableProvider extends AbstractDataTableProvider
     public static final int DEFAULT_GUESS_ROW_COUNT = 10_240;
 
     /**
-     * The displayFormat token that marks a column as a date/datetime column (Excel-serial values
-     * converted to SAS-datetime-seconds). Shared between {@link #inferDateFormats} (which decides
-     * the column) and {@link ExcelTableDataParser#addData2Column} (which must then convert EVERY
-     * numeric cell in that column the same way, not just the ones that happen to carry a
-     * date-formatted cell style themselves — see {@link ExcelRow#dateCell}).
+     * The display format of a date column whose Excel format is unmapped or not the same in every
+     * sampled cell (X2's fallback, XC3): its values are SAS-datetime-seconds. Which value kind a
+     * column's cells are converted to is decided by {@link #decideFormats} and handed to
+     * {@link ExcelTableDataParser} - never read back from the meta's display format, which a define
+     * may have filled (CL M1) - and EVERY numeric cell of the column is converted the same way, not
+     * just the ones that carry a date-formatted style themselves (see {@link ExcelRow#dateCell}).
      */
     private static final String DATE_DISPLAY_FORMAT = "E8601DT.";
 
@@ -189,12 +199,13 @@ public class ExcelTableProvider extends AbstractDataTableProvider
             throw noHeaderColumns(aSheet);
         }
         BlankNumericProbe probe = new BlankNumericProbe();
-        ExcelRow headRow = new ExcelRow(row, columnIndices, probe);
+        ExcelRow headRow = new ExcelRow(row, columnIndices, probe, null);
+        FormatVotes votes = new FormatVotes(columnIndices.length);
 
         List<ExcelRow> guessRows = new ArrayList<>();
         while (rows.hasNext())
         {
-            guessRows.add(new ExcelRow(rows.next(), columnIndices, probe));
+            guessRows.add(new ExcelRow(rows.next(), columnIndices, probe, votes));
             if (guessRows.size() >= guessingRowCount)
             {
                 break;
@@ -210,7 +221,7 @@ public class ExcelTableProvider extends AbstractDataTableProvider
 
         int colCount = headRow.getColumnCount();
         DataValueType[] dataTypes = determineTypes(guessRows, colCount);
-        String[] dateFormats = inferDateFormats(guessRows, colCount);
+        ColumnFormat[] formats = decideFormats(guessRows, dataTypes, votes);
 
         String[] names = headerNames(row, headRow, columnIndices, aSheet.getSheetName(), aUri);
         for (int i = 0; i < colCount; i++)
@@ -218,9 +229,9 @@ public class ExcelTableProvider extends AbstractDataTableProvider
             String name = names[i];
             DataValueType type = dataTypes[i];
             DataTableColumnMeta.DataTableColumnMetaBuilder b = dtms.addColumn(name, type);
-            if (dateFormats[i] != null)
+            if (formats[i].displayFormat() != null)
             {
-                b.displayFormat(dateFormats[i]);
+                b.displayFormat(formats[i].displayFormat());
             }
         }
 
@@ -264,13 +275,14 @@ public class ExcelTableProvider extends AbstractDataTableProvider
         }
 
         BlankNumericProbe probe = new BlankNumericProbe();
-        ExcelRow headRow = new ExcelRow(row, columnIndices, probe);
+        ExcelRow headRow = new ExcelRow(row, columnIndices, probe, null);
+        FormatVotes votes = new FormatVotes(columnIndices.length);
 
         List<ExcelRow> guessRows = new ArrayList<>();
 
         while (rows.hasNext())
         {
-            guessRows.add(new ExcelRow(rows.next(), columnIndices, probe));
+            guessRows.add(new ExcelRow(rows.next(), columnIndices, probe, votes));
             if (guessRows.size() >= guessingRowCount)
             {
                 break;
@@ -287,7 +299,7 @@ public class ExcelTableProvider extends AbstractDataTableProvider
         int colCount = headRow.getColumnCount();
 
         DataValueType[] dataTypes = determineTypes(guessRows, colCount);
-        String[] dateFormats = inferDateFormats(guessRows, colCount);
+        ColumnFormat[] formats = decideFormats(guessRows, dataTypes, votes);
 
         String[] names = headerNames(row, headRow, columnIndices, aSheet.getSheetName(), aUri);
         for (int i = 0; i < colCount; i++)
@@ -295,14 +307,14 @@ public class ExcelTableProvider extends AbstractDataTableProvider
             String name = names[i];
             DataValueType type = dataTypes[i];
             DataTableColumnMeta.DataTableColumnMetaBuilder b = dtms.addColumn(name, type);
-            if (dateFormats[i] != null)
+            if (formats[i].displayFormat() != null)
             {
-                b.displayFormat(dateFormats[i]);
+                b.displayFormat(formats[i].displayFormat());
             }
         }
 
         ExcelTableDataParser tp = new ExcelTableDataParser(this, dtms.getTableMeta().build(),
-                aSheet.getSheetName(), columnIndices, aUri);
+                aSheet.getSheetName(), columnIndices, aUri, kindsOf(formats));
 
         for (ExcelRow er : guessRows)
         {
@@ -310,7 +322,7 @@ public class ExcelTableProvider extends AbstractDataTableProvider
         }
         while (rows.hasNext())
         {
-            tp.addDataRow(new ExcelRow(rows.next(), columnIndices, probe));
+            tp.addDataRow(new ExcelRow(rows.next(), columnIndices, probe, null));
         }
 
         return tp.completeTable();
@@ -352,17 +364,18 @@ public class ExcelTableProvider extends AbstractDataTableProvider
             return new DataTableColumnMeta[0];
         }
         BlankNumericProbe probe = new BlankNumericProbe();
-        ExcelRow headRow = new ExcelRow(headerRow, columnIndices, probe);
+        ExcelRow headRow = new ExcelRow(headerRow, columnIndices, probe, null);
+        FormatVotes votes = new FormatVotes(columnIndices.length);
 
         List<ExcelRow> guessRows = new ArrayList<>();
         while (rows.hasNext() && guessRows.size() < aSampleRowCount)
         {
-            guessRows.add(new ExcelRow(rows.next(), columnIndices, probe));
+            guessRows.add(new ExcelRow(rows.next(), columnIndices, probe, votes));
         }
 
         int colCount = headRow.getColumnCount();
         DataValueType[] dataTypes = determineTypes(guessRows, colCount);
-        String[] dateFormats = inferDateFormats(guessRows, colCount);
+        ColumnFormat[] formats = decideFormats(guessRows, dataTypes, votes);
 
         DataTableColumnMeta[] out = new DataTableColumnMeta[colCount];
         String[] names = headerNames(headerRow, headRow, columnIndices, aSheet.getSheetName(),
@@ -371,7 +384,7 @@ public class ExcelTableProvider extends AbstractDataTableProvider
         {
             String name = names[i];
             out[i] = DataTableColumnMeta.builder().index(i).name(name).label("").type(dataTypes[i])
-                    .displayFormat(dateFormats[i]).build();
+                    .displayFormat(formats[i].displayFormat()).build();
         }
         return out;
     }
@@ -748,30 +761,155 @@ public class ExcelTableProvider extends AbstractDataTableProvider
     }
 
     /**
-     * F-B15: per-column displayFormat hint inferred from whether any sample cell in the column was
-     * date-formatted in the source workbook. Excel cells store dates as numeric serials with a cell
-     * style; we convert them to SAS-datetime-seconds at extraction time so the column stays numeric
-     * (DOUBLE) and attach {@code E8601DT.} so the format catalog renders them as ISO datetimes.
+     * The display format and value kind of each column (PLAN-xlsx-format-catalog XF-1): a
+     * {@link DataValueType#DOUBLE} column whose sampled data cells all carry the same number format
+     * (F3, compared by {@link ExcelFormatMapping#comparisonKey}, XC2) takes the SAS format and
+     * value kind {@link ExcelFormatMapping} maps that format to - a date / time / date-time row
+     * only for a date column, a numeric row only for one that is not. A date column (any sampled
+     * cell date-formatted, F-B15) without such a row - an unmapped code, cells that disagree, a
+     * straggler General cell - gets {@code E8601DT.} with SAS seconds (X2's fallback, XC3); every
+     * other column gets no format and keeps its numbers. A {@code STRING} column never gets a
+     * format: its cells are text, whatever their style.
      * <p>
-     * Returns {@code null} per column where no date-formatted cell was observed. Non-date columns
-     * are unaffected.
+     * Decided from the sample only, like the types (XC1): a cell after it never revokes the format,
+     * and its value is converted like the column's.
      */
-    private static String[] inferDateFormats(List<ExcelRow> aRowBlock, int aColumnCount)
+    private static ColumnFormat[] decideFormats(List<ExcelRow> aRowBlock, DataValueType[] aTypes,
+            FormatVotes aVotes)
     {
-        String[] res = new String[aColumnCount];
-        for (int i = 0; i < aColumnCount; i++)
+        ColumnFormat[] res = new ColumnFormat[aTypes.length];
+        for (int i = 0; i < aTypes.length; i++)
         {
-            for (ExcelRow r : aRowBlock)
-            {
-                if (r.isDate(i))
-                {
-                    res[i] = DATE_DISPLAY_FORMAT;
-                    break;
-                }
-            }
+            res[i] = aTypes[i] == DataValueType.DOUBLE ? decideFormat(aRowBlock, i, aVotes)
+                    : ColumnFormat.NONE;
         }
         return res;
     }
+
+
+    private static ColumnFormat decideFormat(List<ExcelRow> aRowBlock, int aColumn,
+            FormatVotes aVotes)
+    {
+        boolean dateColumn = false;
+        for (ExcelRow r : aRowBlock)
+        {
+            if (r.isDate(aColumn))
+            {
+                dateColumn = true;
+                break;
+            }
+        }
+        Optional<ExcelFormatMapping.Row> row = aVotes.uniformRow(aColumn);
+        if (row.isPresent())
+        {
+            ValueKind kind = row.get().kind();
+            boolean temporal = kind != ValueKind.IDENTITY;
+            if (temporal == dateColumn)
+            {
+                return new ColumnFormat(row.get().sasFormat(), kind);
+            }
+        }
+        return dateColumn ? ColumnFormat.DATE_FALLBACK : ColumnFormat.NONE;
+    }
+
+
+    /** The value kind of each column, for the parser. */
+    private static ValueKind[] kindsOf(ColumnFormat[] aFormats)
+    {
+        ValueKind[] kinds = new ValueKind[aFormats.length];
+        for (int i = 0; i < kinds.length; i++)
+        {
+            kinds[i] = aFormats[i].kind();
+        }
+        return kinds;
+    }
+
+    /**
+     * A column's display format ({@code null} for none) and the value kind its numeric cells are
+     * converted to.
+     *
+     * @param displayFormat
+     *            the SAS display format, {@code null} for none.
+     * @param kind
+     *            the value the format expects.
+     */
+    private record ColumnFormat(@Nullable String displayFormat, ValueKind kind)
+    {
+
+        /** No format: the number as Excel stores it. */
+        static final ColumnFormat NONE = new ColumnFormat(null, ValueKind.IDENTITY);
+
+        /** A date column without an exact format: SAS seconds under {@code E8601DT.}. */
+        static final ColumnFormat DATE_FALLBACK = new ColumnFormat(DATE_DISPLAY_FORMAT,
+                ValueKind.DATETIME);
+    }
+
+
+    /**
+     * F3's ballot (XC2): per column, whether every sampled data cell holding a number carries the
+     * same number format, compared by its {@link ExcelFormatMapping#comparisonKey}. Only such a
+     * cell votes - a missing cell (blank, blank text, {@code NA}, {@code #N/A}, a numeric cell
+     * whose stored value is blank), an error cell and an unreadable one do not (CX-D48), nor does
+     * the header row; text makes the column {@code STRING}, which takes no format. The key of a
+     * format is computed once per load and number format id (owner: performance first), in the type
+     * pass that reads the cells anyway.
+     */
+    private static final class FormatVotes
+    {
+
+        private final @Nullable String[] keys;
+
+        private final boolean[] mixed;
+
+        private final Map<Integer, String> keyByFormatId = new HashMap<>();
+
+        FormatVotes(int aColumnCount)
+        {
+            keys = new String[aColumnCount];
+            mixed = new boolean[aColumnCount];
+        }
+
+
+        /** Records the vote of a data cell holding a number. */
+        void vote(int aColumn, @Nullable CellStyle aStyle)
+        {
+            if (mixed[aColumn])
+            {
+                return;
+            }
+            String key = keyOf(aStyle);
+            String first = keys[aColumn];
+            if (first == null)
+            {
+                keys[aColumn] = key;
+            }
+            else if (!first.equals(key))
+            {
+                mixed[aColumn] = true;
+            }
+        }
+
+
+        private String keyOf(@Nullable CellStyle aStyle)
+        {
+            if (aStyle == null)
+            {
+                return ExcelFormatMapping.comparisonKey(0, null);
+            }
+            return keyByFormatId.computeIfAbsent((int) aStyle.getDataFormat(),
+                    id -> ExcelFormatMapping.comparisonKey(id, aStyle.getDataFormatString()));
+        }
+
+
+        /** The table row of a column whose voters all agree; empty for none or a mix. */
+        Optional<ExcelFormatMapping.Row> uniformRow(int aColumn)
+        {
+            String key = keys[aColumn];
+            return key == null || mixed[aColumn] ? Optional.empty()
+                    : ExcelFormatMapping.forKey(key);
+        }
+    }
+
 
     /**
      * An Excel error cell - a literal error or a formula whose cached result is one - carrying the
@@ -853,6 +991,12 @@ public class ExcelTableProvider extends AbstractDataTableProvider
          */
         private static final double FIRST_SERIAL_PAST_EXCEL_MAX_DATE = 2_958_466.0;
 
+        /** Seconds in a day, the unit step from SAS seconds to SAS days. */
+        private static final double SECONDS_PER_DAY = 86_400d;
+
+        /** Milliseconds in a day: an Excel serial is in days. */
+        private static final double MILLIS_PER_DAY = 86_400_000d;
+
         private final @Nullable Object[] values;
 
         /** The sheet row this row was read from, 0-based - for the {@link Unreadable} warning. */
@@ -868,7 +1012,7 @@ public class ExcelTableProvider extends AbstractDataTableProvider
          * could not convert.
          * <p>
          * Bug fix (H3, clinical-path hardening wave 3): a column is declared a date column when
-         * {@code inferDateFormats} sees ANY sampled cell date-formatted, but the OLD code only
+         * {@code decideFormats} sees ANY sampled cell date-formatted, but the OLD code only
          * converted a cell to SAS-seconds when THAT cell's own style was date-formatted — a column
          * with inconsistent per-cell styling (a common real shape: some header/data cells lose
          * their date format after a copy/paste or a partial re-format) silently mixed raw Excel
@@ -882,7 +1026,21 @@ public class ExcelTableProvider extends AbstractDataTableProvider
          */
         private final double[] dateSasSeconds;
 
-        ExcelRow(Row aRow, int[] aColumnIndices, BlankNumericProbe aProbe)
+        /**
+         * Reads one row.
+         *
+         * @param aRow
+         *            the sheet row.
+         * @param aColumnIndices
+         *            per column, the sheet column it is read from.
+         * @param aProbe
+         *            the load's blank-value probe.
+         * @param aVotes
+         *            the load's format ballot for a row of the type-guessing sample, {@code null}
+         *            for the header row and a row after the sample.
+         */
+        ExcelRow(Row aRow, int[] aColumnIndices, BlankNumericProbe aProbe,
+                @Nullable FormatVotes aVotes)
         {
             values = new Object[aColumnIndices.length];
             rowNum = aRow.getRowNum();
@@ -909,6 +1067,10 @@ public class ExcelTableProvider extends AbstractDataTableProvider
                         if (DateUtil.isCellDateFormatted(c))
                         {
                             isDate[i] = true;
+                        }
+                        if (aVotes != null)
+                        {
+                            aVotes.vote(i, c.getCellStyle());
                         }
                         dateSasSeconds[i] = dateSecondsOf(c);
                     }
@@ -940,8 +1102,9 @@ public class ExcelTableProvider extends AbstractDataTableProvider
          * ones, so {@link ExcelTableDataParser#addData2Column} took the (NaN) converted value for
          * the computed rows and reported a present, correct date as MISSING;</li>
          * <li>an all-computed date column had no date-flagged cell at all, so
-         * {@link ExcelTableProvider#inferDateFormats} gave it no {@code E8601DT.} and the raw
-         * serial (~45274) was handed to the user as a plain number instead of a date.</li>
+         * {@code inferDateFormats} (now {@link ExcelTableProvider#decideFormats}) gave it no
+         * {@code E8601DT.} and the raw serial (~45274) was handed to the user as a plain number
+         * instead of a date.</li>
          * </ul>
          * POI answers {@link DateUtil#isCellDateFormatted} and
          * {@link Cell#getLocalDateTimeCellValue()} correctly for such a cell; the provider simply
@@ -1211,15 +1374,69 @@ public class ExcelTableProvider extends AbstractDataTableProvider
 
 
         /**
-         * The value this cell stores in a DATE column ({@code E8601DT.}, see
-         * {@link #dateSasSeconds}): the converted SAS-datetime-seconds, {@link MissingValue#MIS}
-         * for a blank cell, the text {@code NA} and the error cell {@code #N/A} (CX-D48), and
-         * {@link MissingValue#MIS_ERROR} for a present cell with no date - an {@link Unreadable}
-         * cell, any other error cell, text, a serial past Excel's last date, a negative serial, a
-         * failed conversion (BNM-F7). The split is decided on the RAW cell: the converted value is
-         * {@code NaN} for all of them, the blank one included.
+         * The value this cell stores in a DATETIME column ({@code E8601DT.} and the other date-time
+         * formats, see {@link #dateSasSeconds}): the converted SAS-datetime-seconds,
+         * {@link MissingValue#MIS} for a blank cell, the text {@code NA} and the error cell
+         * {@code #N/A} (CX-D48), and {@link MissingValue#MIS_ERROR} for a present cell with no date
+         * - an {@link Unreadable} cell, any other error cell, text, a serial past Excel's last
+         * date, a negative serial, a failed conversion (BNM-F7). The split is decided on the RAW
+         * cell: the converted value is {@code NaN} for all of them, the blank one included.
          */
         Object dateCell(int aColumn)
+        {
+            MissingValue missing = temporalMissing(aColumn);
+            if (missing != null)
+            {
+                return missing;
+            }
+            double d = dateSasSeconds[aColumn];
+            return Double.isNaN(d) ? MissingValue.MIS_ERROR : d;
+        }
+
+
+        /**
+         * The value this cell stores in a DATE column ({@code E8601DA10.}, {@code DDMMYYP10.}, ...;
+         * XF-1b): SAS days, the {@link #dateCell} seconds divided by 86 400, so the time of day is
+         * kept as the fraction - the SAS date formats floor it on display, and no time is lost.
+         * Missing and unreadable cells as {@link #dateCell}.
+         */
+        Object dayCell(int aColumn)
+        {
+            Object seconds = dateCell(aColumn);
+            return seconds instanceof Double d ? d / SECONDS_PER_DAY : seconds;
+        }
+
+
+        /**
+         * The value this cell stores in a TIME column ({@code TOD8.}, {@code TIME20.}; XF-1b):
+         * seconds, the raw Excel serial (days) times 86 400 rounded to the millisecond as
+         * {@link #dateSecondsOf} rounds - never the serial's time of day, so a {@code [h]:mm:ss}
+         * duration past 24 h survives. Missing and unreadable cells as {@link #dateCell}; a
+         * negative serial, one past Excel's last date and text are {@link MissingValue#MIS_ERROR}.
+         */
+        Object timeCell(int aColumn)
+        {
+            MissingValue missing = temporalMissing(aColumn);
+            if (missing != null)
+            {
+                return missing;
+            }
+            if (values[aColumn] instanceof Double serial && serial >= 0
+                    && serial < FIRST_SERIAL_PAST_EXCEL_MAX_DATE)
+            {
+                return Math.round(serial * MILLIS_PER_DAY) / 1000d;
+            }
+            return MissingValue.MIS_ERROR;
+        }
+
+
+        /**
+         * The missing value a date, date-time or time cell reads as before any conversion:
+         * {@link MissingValue#MIS_ERROR} for an {@link Unreadable} cell and an error cell other
+         * than {@code #N/A}, {@link MissingValue#MIS} for {@code #N/A}, a blank cell and the text
+         * {@code NA} (CX-D48); {@code null} for a cell that holds something to convert.
+         */
+        private @Nullable MissingValue temporalMissing(int aColumn)
         {
             @Nullable
             Object val = values[aColumn];
@@ -1235,8 +1452,7 @@ public class ExcelTableProvider extends AbstractDataTableProvider
             {
                 return MissingValue.MIS;
             }
-            double d = dateSasSeconds[aColumn];
-            return Double.isNaN(d) ? MissingValue.MIS_ERROR : d;
+            return null;
         }
 
 
@@ -1433,7 +1649,7 @@ public class ExcelTableProvider extends AbstractDataTableProvider
          * COLUMN's values inconsistent whenever not every cell in it carried the date cell style (a
          * common real shape — a copy/paste or partial re-format loses the style on some cells while
          * the data stays numeric): the column-level {@code E8601DT.} displayFormat is decided from
-         * "ANY sampled cell is date-formatted" ({@link ExcelTableProvider#inferDateFormats}), so a
+         * "ANY sampled cell is date-formatted" ({@link ExcelTableProvider#decideFormats}), so a
          * non-date-styled straggler cell's RAW serial was read back by the format catalog as if it
          * WERE SAS-seconds — silently up to ~63 years wrong. The conversion now happens uniformly
          * at the column level instead: see {@link #dateSasSeconds} /
@@ -1466,14 +1682,23 @@ public class ExcelTableProvider extends AbstractDataTableProvider
         /** Per table column, 1 once its {@link Unreadable} warning was logged. */
         private final AtomicIntegerArray warned;
 
+        /**
+         * Per table column, the value kind its numeric cells are converted to - the provider's own
+         * decision ({@link ExcelTableProvider#decideFormats}), taken before a define fills a blank
+         * format: a define-filled {@code E8601DT.} on a General column must not turn its numbers
+         * into dates (CL M1).
+         */
+        private final ValueKind[] kinds;
+
         ExcelTableDataParser(@NonNull IDataTableProvider aProvider, @NonNull DataTableMeta aMeta,
-                String aSheetName, int[] aSheetColumns, URI aUri)
+                String aSheetName, int[] aSheetColumns, URI aUri, ValueKind[] aKinds)
         {
             super(aProvider, aMeta);
             sheetName = aSheetName;
             sheetColumns = aSheetColumns.clone();
             uri = aUri;
             warned = new AtomicIntegerArray(aSheetColumns.length);
+            kinds = aKinds.clone();
         }
 
 
@@ -1511,16 +1736,17 @@ public class ExcelTableProvider extends AbstractDataTableProvider
                 switch (aMetaColumn.getType())
                 {
                 case DOUBLE:
-                {
-                    // Bug fix (H3): once the COLUMN is decided to be a date column, every numeric
-                    // cell in it must be converted the same way — not just the ones whose own cell
-                    // style happens to be date-formatted. See ExcelRow#dateSasSeconds.
-                    boolean isDateColumn = DATE_DISPLAY_FORMAT
-                            .equals(aMetaColumn.getDisplayFormat());
-                    aDataColumn.addElement(isDateColumn ? row.dateCell(aColumnIndex)
-                            : row.numericCell(aColumnIndex));
+                    // Bug fix (H3): once the COLUMN's value kind is decided, every numeric cell in
+                    // it is converted the same way - not just the ones whose own cell style happens
+                    // to be date-formatted. See ExcelRow#dateSasSeconds.
+                    aDataColumn.addElement(switch (kinds[aColumnIndex])
+                    {
+                    case DATETIME -> row.dateCell(aColumnIndex);
+                    case DATE -> row.dayCell(aColumnIndex);
+                    case TIME -> row.timeCell(aColumnIndex);
+                    case IDENTITY -> row.numericCell(aColumnIndex);
+                    });
                     break;
-                }
                 case STRING:
                 default:
                     // Q37(i): an Unreadable cell reads MIS_ERROR in every column type.

@@ -482,11 +482,12 @@ class ExcelTableProviderTest
 
 
     /**
-     * F-B15: a date-formatted numeric cell stays numeric ({@code DOUBLE}) but acquires an
-     * {@code E8601DT.} displayFormat so the SAS format catalog renders the underlying SAS-
-     * datetime-seconds value as ISO at display time. The numeric value itself is the SAS second
-     * count of the cell's local date-time, in SAS's calendar ({@code TemporalOrigin.toSasSecond},
-     * plus its milliseconds) — convertible back to a calendar date via the format catalog.
+     * F-B15: a date-formatted numeric cell stays numeric ({@code DOUBLE}) but acquires a date
+     * displayFormat so the SAS format catalog renders the value as ISO at display time: a
+     * {@code yyyy-mm-dd} column gets {@code E8601DA10.} and holds SAS days
+     * (PLAN-xlsx-format-catalog X2 / XF-1b; it held SAS seconds under {@code E8601DT.} before), the
+     * cell's local date-time counted in SAS's calendar ({@code TemporalOrigin.toSasSecond}) and
+     * divided by 86 400.
      */
     @Test
     void testProvideDateFormattedNumericIsDoubleWithIsoDisplayFormat() throws Exception
@@ -513,17 +514,15 @@ class ExcelTableProviderTest
         assertEquals(1, table.getRowCount());
         assertEquals(DataValueType.DOUBLE, table.getMetaData().getColumn(0).getType(),
                 "date-formatted cells stay numeric — they're Excel-style serial dates");
-        assertEquals("E8601DT.", table.getMetaData().getColumn(0).getDisplayFormat(),
-                "date-formatted column must carry E8601DT. so the format catalog renders ISO");
-        // SAS-datetime-seconds for 2024-01-15 00:00:00 UTC =
-        // (epoch_2024_01_15 - epoch_1960_01_01) seconds
-        // epoch_2024_01_15 = 1705276800
-        // epoch_1960_01_01 = -315619200
-        // diff = 2020896000 seconds
+        // PLAN-xlsx-format-catalog X2 / XF-1b: yyyy-mm-dd maps to E8601DA10., a SAS DATE in days
+        assertEquals("E8601DA10.", table.getMetaData().getColumn(0).getDisplayFormat(),
+                "a yyyy-mm-dd column must carry E8601DA10. so the format catalog renders ISO");
+        // SAS days for 2024-01-15 = (epoch_2024_01_15 - epoch_1960_01_01) / 86400
+        // = (1705276800 + 315619200) / 86400 = 23390
         Object v = table.getValue(0, 0);
         assertNotNull(v, "date-formatted numeric must not be dropped to null");
-        assertEquals(2020896000.0, ((Number) v).doubleValue(), 0.5,
-                "value must equal SAS-datetime-seconds of 2024-01-15 UTC");
+        assertEquals(23_390.0, ((Number) v).doubleValue(), 0.0,
+                "value must equal the SAS day of 2024-01-15");
     }
 
 
@@ -557,8 +556,9 @@ class ExcelTableProviderTest
 
         IDataTable table = provider.provide(uri, ExcelProviderSupplier.FI_XLSX);
         assertEquals(3, table.getRowCount(), "the unholdable date does not fail the load");
-        assertEquals(2_936_547.0 * 86_400, ((Number) table.getValue(0, 0)).doubleValue());
-        assertEquals(745_154.0 * 86_400, ((Number) table.getValue(1, 0)).doubleValue());
+        // a yyyy-mm-dd column holds SAS days (PLAN-xlsx-format-catalog XF-1b)
+        assertEquals(2_936_547.0, ((Number) table.getValue(0, 0)).doubleValue());
+        assertEquals(745_154.0, ((Number) table.getValue(1, 0)).doubleValue());
         assertEquals(MissingValue.MIS_ERROR, table.getValue(2, 0));
     }
 
@@ -960,7 +960,7 @@ class ExcelTableProviderTest
 
         IDataTable table = provider.provide(uri, ExcelProviderSupplier.FI_XLSX);
 
-        assertEquals("E8601DT.", table.getMetaData().getColumn(0).getDisplayFormat());
+        assertEquals("E8601DA10.", table.getMetaData().getColumn(0).getDisplayFormat());
         assertSame(MissingValue.MIS, table.getValue(1, 0),
                 "a missing cell in a date column must read as missing, not as SAS-epoch-zero");
     }
@@ -2105,18 +2105,19 @@ class ExcelTableProviderTest
 
         for (int col = 0; col < 3; col++)
         {
-            assertEquals("E8601DT.", table.getMetaData().getColumn(col).getDisplayFormat(),
+            assertEquals("E8601DA10.", table.getMetaData().getColumn(col).getDisplayFormat(),
                     table.getMetaData().getColumn(col).getName()
                             + ": a date-styled column must be a date column whether its cells are"
                             + " literal or computed");
         }
-        assertEquals(1_994_457_600.0, (double) table.getValue(0, 0), 0.5);
-        assertEquals(1_994_544_000.0, (double) table.getValue(1, 0), 0.5);
-        assertEquals(1_995_062_400.0, (double) table.getValue(0, 1), 0.5,
+        // SAS days (yyyy-mm-dd is E8601DA10., PLAN-xlsx-format-catalog XF-1b): 2023-03-15 is 23084
+        assertEquals(23_084.0, (double) table.getValue(0, 0), 0.0);
+        assertEquals(23_085.0, (double) table.getValue(1, 0), 0.0);
+        assertEquals(23_091.0, (double) table.getValue(0, 1), 0.0,
                 "a computed date must be converted, not left as a raw Excel serial");
-        assertEquals(1_995_148_800.0, (double) table.getValue(1, 1), 0.5);
-        assertEquals(1_994_457_600.0, (double) table.getValue(0, 2), 0.5);
-        assertEquals(1_994_544_000.0, (double) table.getValue(1, 2), 0.5,
+        assertEquals(23_092.0, (double) table.getValue(1, 1), 0.0);
+        assertEquals(23_084.0, (double) table.getValue(0, 2), 0.0);
+        assertEquals(23_085.0, (double) table.getValue(1, 2), 0.0,
                 "the computed row of a mixed date column must be its date, not MISSING");
         for (int row = 0; row < 2; row++)
         {
@@ -2407,8 +2408,9 @@ class ExcelTableProviderTest
 
         IDataTable table = provider.provide(uri, ExcelProviderSupplier.FI_XLSX);
 
-        // SAS day 2936547 (FC1-Q3, SAS's calendar; plain epoch arithmetic made it 2936549)
-        assertEquals(253_717_660_800.0, (double) table.getValue(0, 0), 0.5,
+        // SAS day 2936547 (FC1-Q3, SAS's calendar; plain epoch arithmetic made it 2936549); a
+        // yyyy-mm-dd column holds days (PLAN-xlsx-format-catalog XF-1b)
+        assertEquals(2_936_547.0, (double) table.getValue(0, 0), 0.0,
                 "Excel's last date, 9999-12-31, is still a date");
         assertSame(MissingValue.MIS_ERROR, table.getValue(1, 0),
                 "one day past Excel's last date is not a date: a present value, unreadable");
@@ -2744,13 +2746,13 @@ class ExcelTableProviderTest
     /**
      * The same blank shapes, DATE-styled: a blank cell never makes a column a date column and is
      * never converted to a date - serial {@code 0} would be 1899-12-31, a present, plausible and
-     * wrong date. In a column whose literal dates make it a date column, the blank row is missing;
-     * a column made only of date-styled blank cells has no evidence of a type, so it is a
-     * {@code STRING} column (owner, 2026-10-16, Char default) with NO {@code E8601DT.}, through
-     * every entry point: a blank cell reads {@code ""}, an uncalculated formula {@code MIS_ERROR}.
-     * Characterised on excel-streaming-reader 5.3.0 (see
+     * wrong date. In a column whose literal dates make it a date column ({@code E8601DA10.}, SAS
+     * days), the blank row is missing; a column made only of date-styled blank cells has no
+     * evidence of a type, so it is a {@code STRING} column (owner, 2026-10-16, Char default) with
+     * NO date format, through every entry point: a blank cell reads {@code ""}, an uncalculated
+     * formula {@code MIS_ERROR}. Characterised on excel-streaming-reader 5.3.0 (see
      * {@link #testBlankNumericDataCellsLoadAsMissingNotZeroInEveryShape}). Expected date: 45000 is
-     * 2023-03-15, 1994457600 seconds after 1960-01-01 (Python {@code datetime}).
+     * 2023-03-15, SAS day 23084 (1994457600 seconds after 1960-01-01, Python {@code datetime}).
      */
     @Test
     void testDateStyledBlankNumericCellsAreMissingAndNeverMakeADateColumn() throws Exception
@@ -2790,7 +2792,7 @@ class ExcelTableProviderTest
         assertEquals(2, table.getRowCount());
         for (int c = 0; c < names.length; c++)
         {
-            String expectedFormat = c < 3 ? "E8601DT." : null;
+            String expectedFormat = c < 3 ? "E8601DA10." : null;
             for (DataTableColumnMeta col : List.of(table.getMetaData().getColumn(c),
                     meta.getColumn(c), inferred[c]))
             {
@@ -2802,7 +2804,7 @@ class ExcelTableProviderTest
         }
         for (int c = 0; c < 3; c++)
         {
-            assertEquals(1_994_457_600.0, (double) table.getValue(0, c), 0.5, names[c]);
+            assertEquals(23_084.0, (double) table.getValue(0, c), 0.0, names[c]);
             assertSame(c == 0 ? MissingValue.MIS_ERROR : MissingValue.MIS, table.getValue(1, c),
                     names[c] + ": a blank cell in a date column is MIS (an uncalculated formula"
                             + " MIS_ERROR), not 1899-12-31");
@@ -2882,10 +2884,10 @@ class ExcelTableProviderTest
 
 
     /**
-     * The same split in a DATE column (one {@code inferDateFormats} gives {@code E8601DT.}): the
-     * blank / non-blank decision is made from the raw cell, not from the converted value - a blank
-     * cell is {@code MIS}, a present cell whose date conversion fails is {@code MIS_ERROR}: text
-     * past the sample, a serial past Excel's last date, a negative serial, an uncalculated formula.
+     * The same split in a DATE column ({@code decideFormats} gives {@code E8601DA10.}): the blank /
+     * non-blank decision is made from the raw cell, not from the converted value - a blank cell is
+     * {@code MIS}, a present cell whose date conversion fails is {@code MIS_ERROR}: text past the
+     * sample, a serial past Excel's last date, a negative serial, an uncalculated formula.
      */
     @Test
     void testDateColumnSplitsBlankFromUnreadableOnTheRawCell() throws Exception
@@ -2912,8 +2914,8 @@ class ExcelTableProviderTest
 
         IDataTable table = provider.provide(uri, ExcelProviderSupplier.FI_XLSX);
 
-        assertEquals("E8601DT.", table.getMetaData().getColumn(0).getDisplayFormat());
-        assertAll(() -> assertEquals(1_994_457_600.0, (double) table.getValue(0, 0), 0.5),
+        assertEquals("E8601DA10.", table.getMetaData().getColumn(0).getDisplayFormat());
+        assertAll(() -> assertEquals(23_084.0, (double) table.getValue(0, 0), 0.0),
                 () -> assertSame(MissingValue.MIS_ERROR, table.getValue(2, 0), "past max"),
                 () -> assertSame(MissingValue.MIS_ERROR, table.getValue(3, 0), "negative serial"),
                 () -> assertSame(MissingValue.MIS_ERROR, table.getValue(4, 0),

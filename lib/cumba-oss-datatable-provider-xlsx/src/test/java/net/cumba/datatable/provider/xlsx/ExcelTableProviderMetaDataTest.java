@@ -208,9 +208,9 @@ class ExcelTableProviderMetaDataTest
 
 
     /**
-     * The metadata-only path must also carry the {@code E8601DT.} displayFormat for a
-     * date-formatted column — {@code buildMeta}'s own {@code inferDateFormats} call, exercised
-     * separately from {@code provide()}'s.
+     * The metadata-only path must also carry the date display format of a date-formatted column -
+     * {@code E8601DA10.} for {@code yyyy-mm-dd} (PLAN-xlsx-format-catalog X2) - {@code buildMeta}'s
+     * own {@code decideFormats} call, exercised separately from {@code provide()}'s.
      */
     @Test
     void provideMetaData_dateFormattedColumnGetsIsoDisplayFormat() throws Exception
@@ -236,7 +236,7 @@ class ExcelTableProviderMetaDataTest
         DataTableMeta meta = provider.provideMetaData(uri, ExcelProviderSupplier.FI_XLSX);
 
         assertEquals(DataValueType.DOUBLE, meta.getColumn(0).getType());
-        assertEquals("E8601DT.", meta.getColumn(0).getDisplayFormat());
+        assertEquals("E8601DA10.", meta.getColumn(0).getDisplayFormat());
     }
 
 

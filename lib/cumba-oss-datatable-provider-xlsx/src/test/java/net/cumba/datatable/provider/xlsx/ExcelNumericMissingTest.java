@@ -164,7 +164,8 @@ class ExcelNumericMissingTest
         IDataTable table = provider.provide(uri, ExcelProviderSupplier.FI_XLSX);
 
         assertEquals(DataValueType.DOUBLE, table.getMetaData().getColumn(0).getType());
-        assertEquals("E8601DT.", table.getMetaData().getColumn(0).getDisplayFormat());
+        // a yyyy-mm-dd column is an E8601DA10. date column (PLAN-xlsx-format-catalog X2)
+        assertEquals("E8601DA10.", table.getMetaData().getColumn(0).getDisplayFormat());
         assertAll(() -> assertSame(MissingValue.MIS, table.getValue(1, 0), "#N/A"),
                 () -> assertSame(MissingValue.MIS, table.getValue(2, 0), "text NA"),
                 () -> assertSame(MissingValue.MIS_ERROR, table.getValue(3, 0), "#REF!"));
