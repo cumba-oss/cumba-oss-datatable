@@ -11,7 +11,7 @@ import org.jspecify.annotations.Nullable;
  * {@link WebApiStoreSeeder#seed(StoreSeedOptions)}).
  *
  * @param target
- *            the store file to (re)build, e.g. {@code ~/.cumbaDataBrowser/metadata-cache.zip}. An
+ *            the store file to (re)build, e.g. the application's {@code metadata-cache.zip}. An
  *            existing store here is the re-seed baseline (plan §5.2): content the source already
  *            provided is carried forward instead of re-fetched, and the file is only ever replaced
  *            atomically as a whole.

@@ -24,9 +24,7 @@ import org.jspecify.annotations.Nullable;
  * ⭐ The default tier is an <b>input</b>, the system property {@link #SP_METADATA_STORE_DEFAULT}
  * ({@code cdisc.metadata.store.default}), read by {@link #configuredDefaultStore()}: the
  * application that ships this library sets it to its own location; a library names no application
- * directory (PLAN-feature-profile-directory rule (A)). Unset, there is no default store. ⚠
- * Transitional (that plan's phases 1-4): the deprecated {@link #defaultStore()} still answers the
- * former home default while the input is unset; phase 5 removes it.
+ * directory (PLAN-feature-profile-directory rule (A)). Unset, there is no default store.
  * </p>
  *
  * <p>
@@ -52,11 +50,11 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>
  * ⚠ The retired per-request web-api cache surface ({@code ENV_API_CACHE} / {@code SP_API_CACHE} /
- * {@code defaultCache()} / {@code configuredCache()}, naming
- * {@code ~/.cumbaDataBrowser/library-cache}) was removed by the 8b-2 GUI migration: the unified
- * store replaced that cache, and nothing read the surface any more. The CDISC Library client's own
- * {@code CDISC_API_CACHE} / {@code cdisc.library.api.cache} channels still exist <em>on the
- * client</em> for live API browsing — this locator just no longer fronts them.
+ * {@code defaultCache()} / {@code configuredCache()}, naming a per-user library cache directory)
+ * was removed by the 8b-2 GUI migration: the unified store replaced that cache, and nothing read
+ * the surface any more. The CDISC Library client's own {@code CDISC_API_CACHE} /
+ * {@code cdisc.library.api.cache} channels still exist <em>on the client</em> for live API browsing
+ * — this locator just no longer fronts them.
  * </p>
  */
 public final class MetadataCacheLocator
@@ -123,12 +121,6 @@ public final class MetadataCacheLocator
     private static final System.Logger LOGGER = System
             .getLogger(MetadataCacheLocator.class.getName());
 
-    /** The per-user application directory the cache lives under. */
-    private static final String APP_DIR_NAME = ".cumbaDataBrowser";
-
-    /** The unified metadata store's file name — one zip, versioned and replaced as a unit. */
-    private static final String STORE_FILE_NAME = "metadata-cache.zip";
-
     private MetadataCacheLocator()
     {
     }
@@ -152,24 +144,6 @@ public final class MetadataCacheLocator
     {
         return Optional.ofNullable(parseTier(System.getProperty(SP_METADATA_STORE_DEFAULT),
                 SP_METADATA_STORE_DEFAULT));
-    }
-
-
-    /**
-     * The default tier with the former home fallback: {@link #configuredDefaultStore()} when set,
-     * else {@code ~/.cumbaDataBrowser/metadata-cache.zip}, whether or not it exists — the answer
-     * before PLAN-feature-profile-directory.
-     *
-     * @return the default store, never {@code null}.
-     * @deprecated a library names no application directory (PLAN-feature-profile-directory rule
-     *             (A)): use {@link #configuredDefaultStore()}; the application sets
-     *             {@link #SP_METADATA_STORE_DEFAULT}. Removed in that plan's phase 5.
-     */
-    @Deprecated
-    public static Path defaultStore()
-    {
-        return configuredDefaultStore()
-                .orElseGet(() -> userHome().resolve(APP_DIR_NAME).resolve(STORE_FILE_NAME));
     }
 
 
@@ -290,31 +264,6 @@ public final class MetadataCacheLocator
     {
         Path locked = lockedStore();
         return locked != null ? locked : configuredStore(aEnv);
-    }
-
-
-    /**
-     * The user's home directory, falling back to the working directory when {@code user.home} is
-     * absent <b>or unparseable</b>. Mirrors {@code DictionaryStoreLocator.userHome()}, whose
-     * javadoc records which processes this actually protects — the headless backend and CLI, where
-     * {@code AppConfig} never initialises, plus {@code -Duser.home}; <b>not</b> the desktop, where
-     * {@code AppConfig.initialize()} dies on the same value first.
-     *
-     * @return the home directory, never {@code null}.
-     */
-    private static Path userHome()
-    {
-        String home = System.getProperty("user.home", ".");
-        try
-        {
-            return Path.of(home);
-        }
-        catch (InvalidPathException ex)
-        {
-            LOGGER.log(System.Logger.Level.WARNING, "Ignoring unusable user.home \"" + home + "\": "
-                    + ex.getMessage() + " Falling back to the working directory.");
-            return Path.of(".");
-        }
     }
 
 

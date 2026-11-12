@@ -5,7 +5,6 @@ package net.cumba.datatable.metadatacache;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -42,36 +41,6 @@ class MetadataCacheLocatorTest
     private static @Nullable String noEnv(String aName)
     {
         return null;
-    }
-
-
-    @Test
-    void defaultStore_isTheStoreZipUnderTheUserHomeApplicationDirectory()
-    {
-        Path store = MetadataCacheLocator.defaultStore();
-        assertEquals("metadata-cache.zip", store.getFileName().toString());
-        Path parent = store.getParent();
-        assertNotNull(parent);
-        assertEquals(".cumbaDataBrowser", parent.getFileName().toString());
-        assertEquals(Path.of(System.getProperty("user.home", ".")), parent.getParent());
-    }
-
-
-    @Test
-    void defaultStore_doesNotConsultTheSystemProperty()
-    {
-        // The app's own default is the LAST tier, nothing more.
-        String saved = System.getProperty(MetadataCacheLocator.SP_METADATA_STORE);
-        try
-        {
-            System.setProperty(MetadataCacheLocator.SP_METADATA_STORE, "/nowhere/at/all.zip");
-            Path store = MetadataCacheLocator.defaultStore();
-            assertEquals("metadata-cache.zip", store.getFileName().toString());
-        }
-        finally
-        {
-            restoreStore(saved);
-        }
     }
 
 
@@ -205,31 +174,24 @@ class MetadataCacheLocatorTest
 
 
     /**
-     * ⚠ The sibling of {@code DictionaryStoreLocatorTest.userStore_unusableUserHome…}:
-     * {@code user.home} is operator-settable through the data browser's {@code databrowser.conf},
-     * which its launcher applies before {@code ViewerMain.main} reaches the startup call that lands
-     * here, so an unparseable value must degrade rather than throw.
+     * PLAN-feature-profile-directory rule (A): the locator reads no home. With the default tier
+     * unset there is no default store, whatever {@code user.home} says - a usable home or an
+     * unparseable one (operator-settable through a launcher config) alike, and never a throw.
      */
     @Test
-    void defaultStore_unusableUserHomeFallsBackToTheWorkingDirectory()
+    void configuredDefaultStore_unset_readsNoHome(@TempDir Path aTmp)
     {
-        String saved = System.getProperty("user.home");
-        try
+        for (String home : new String[]
         {
-            System.setProperty("user.home", "bad\0home");
-            assertEquals(Path.of(".").resolve(".cumbaDataBrowser").resolve("metadata-cache.zip"),
-                    MetadataCacheLocator.defaultStore());
-        }
-        finally
+                aTmp.toString(), "bad\0home"
+        })
         {
-            if (saved == null)
-            {
-                System.clearProperty("user.home");
-            }
-            else
-            {
-                System.setProperty("user.home", saved);
-            }
+            java.util.Map<String, @Nullable String> props = new java.util.HashMap<>();
+            props.put(MetadataCacheLocator.SP_METADATA_STORE_DEFAULT, null);
+            props.put("user.home", home);
+            withProperties(props,
+                    () -> assertTrue(MetadataCacheLocator.configuredDefaultStore().isEmpty(),
+                            "home " + home));
         }
     }
 
@@ -556,21 +518,6 @@ class MetadataCacheLocatorTest
             assertNull(MetadataCacheLocator.configuredStore(MetadataCacheLocatorTest::noEnv));
             assertNull(MetadataCacheLocator.effectiveStore(MetadataCacheLocatorTest::noEnv));
         });
-    }
-
-
-    /**
-     * ⚠ Transitional (phases 1-4): the deprecated accessor answers the configured default when one
-     * is set, and the former home default only while it is unset.
-     */
-    @Test
-    @SuppressWarnings("deprecation")
-    void defaultStore_deprecated_answersTheConfiguredDefaultWhenSet(@TempDir Path aTmp)
-    {
-        Path store = aTmp.resolve("profile").resolve("metadata-cache.zip");
-        java.util.Map<String, @Nullable String> props = new java.util.HashMap<>();
-        props.put("cdisc.metadata.store.default", store.toString());
-        withProperties(props, () -> assertEquals(store, MetadataCacheLocator.defaultStore()));
     }
 
 }
