@@ -1,5 +1,9 @@
 package net.cumba.datatable.provider.cdt;
 
+// OSS-IDENTITY datatable-cdt-attached-metadata: byte-identical in cumba-datatable and
+// cumba-oss-datatable. Edit in cumba-datatable, then copy; check_oss_identity.py fails on any
+// divergence.
+
 import static net.cumba.datatable.impl.provider.DataTableMetaSupport.ENCODING_SOURCE_DECLARED;
 import static net.cumba.datatable.impl.provider.DataTableMetaSupport.ENCODING_SOURCE_FORMAT;
 import static net.cumba.datatable.impl.provider.DataTableMetaSupport.META_KEY_ENCODING;

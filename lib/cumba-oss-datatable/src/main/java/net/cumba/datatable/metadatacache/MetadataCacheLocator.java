@@ -53,8 +53,8 @@ import org.jspecify.annotations.Nullable;
  * {@code defaultCache()} / {@code configuredCache()}, naming a per-user library cache directory)
  * was removed by the 8b-2 GUI migration: the unified store replaced that cache, and nothing read
  * the surface any more. The CDISC Library client's own {@code CDISC_API_CACHE} /
- * {@code cdisc.library.api.cache} channels still exist <em>on the client</em> for live API browsing
- * — this locator just no longer fronts them.
+ * {@code cdisc.library.api.cache} channels were retired with the live API browser
+ * ({@code PLAN-retire-cdisc-api-browser} RA-C5); this locator never fronted them.
  * </p>
  */
 public final class MetadataCacheLocator

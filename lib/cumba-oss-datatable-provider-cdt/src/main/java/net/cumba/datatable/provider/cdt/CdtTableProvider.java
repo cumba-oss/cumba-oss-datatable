@@ -1,5 +1,9 @@
 package net.cumba.datatable.provider.cdt;
 
+// OSS-IDENTITY datatable-cdt-attached-metadata: byte-identical in cumba-datatable and
+// cumba-oss-datatable. Edit in cumba-datatable, then copy; check_oss_identity.py fails on any
+// divergence.
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
