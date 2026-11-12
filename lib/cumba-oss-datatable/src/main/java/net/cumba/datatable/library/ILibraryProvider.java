@@ -268,4 +268,25 @@ public interface ILibraryProvider extends IGenericProvider<IDataTableLibrary>
         }
         return null;
     }
+
+
+    /**
+     * How deep the groups of the given library go (PLAN-library-member-groups LG-D6, LG-D16):
+     * {@code 0} (the default) for a library whose members all sit at its root, as every library did
+     * before groups; {@link GroupPath#UNLIMITED} for a provider that does not bound the depth (a
+     * folder library with sub-folders as groups, an R or Python environment). A member this
+     * provider lists with a longer {@link ILibraryMember#getGroupPath() group path} than declared
+     * has its path cut to the declared depth by the manager, with a warning.
+     * <p>
+     * The managers ask it through {@code IDataTableManager.maxGroupDepth(IDataTableLibraryRef)}; a
+     * path is spelled with quoting only in a library that declares groups (LG-C4).
+     *
+     * @param aLibrary
+     *            the library this provider lists members of.
+     * @return the depth, not negative.
+     */
+    default int maxGroupDepth(IDataTableLibrary aLibrary)
+    {
+        return 0;
+    }
 }

@@ -1,6 +1,7 @@
 package net.cumba.datatable.library;
 
 import java.net.URI;
+import java.util.List;
 
 import net.cumba.datatable.io.FileInfo;
 import org.jspecify.annotations.Nullable;
@@ -55,4 +56,19 @@ public interface ILibraryMember
      * @return the library, this member is from.
      */
     IDataTableLibrary getLibrary();
+
+
+    /**
+     * The groups the member sits in inside its library, outermost first (PLAN-library-member-groups
+     * LG-D1, LG-D16): a folder library's sub-folders, an R or Python environment's containers.
+     * Empty (the default) for a member at the library's root, which is every member of a library
+     * without groups. The member's {@link #getName() name} stays its own name; two members of one
+     * name in different groups are two members, each with its own {@link #getUri() URI}.
+     *
+     * @return the group path, immutable, never {@code null}.
+     */
+    default List<String> getGroupPath()
+    {
+        return List.of();
+    }
 }

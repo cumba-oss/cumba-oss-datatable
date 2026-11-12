@@ -163,4 +163,95 @@ class LibraryMemberComparatorTest
         assertEquals("beta", members.get(1).getName());
         assertNull(members.get(2));
     }
+
+    // ==================== Groups (PLAN-library-member-groups LG-D19) ====================
+
+
+    private ILibraryMember createMember(String name, String... path)
+    {
+        List<String> groupPath = List.of(path);
+        return new ILibraryMember()
+        {
+
+            @Override
+            public String getName()
+            {
+                return name;
+            }
+
+
+            @Override
+            public String getLabel()
+            {
+                return null;
+            }
+
+
+            @Override
+            public URI getUri()
+            {
+                return URI.create("file:///test");
+            }
+
+
+            @Override
+            public IDataTableLibrary getLibrary()
+            {
+                return null;
+            }
+
+
+            @Override
+            public List<String> getGroupPath()
+            {
+                return groupPath;
+            }
+        };
+    }
+
+
+    private static String shown(ILibraryMember aMember)
+    {
+        return String.join("/", aMember.getGroupPath()) + ":" + aMember.getName();
+    }
+
+
+    @Test
+    void groupsComeBeforeMembersAtEveryLevelEachByNameIgnoringCase()
+    {
+        List<ILibraryMember> members = Arrays.asList(createMember("zz"), createMember("AE", "sdtm"),
+                createMember("ADSL", "ADAM"), createMember("aa"), createMember("LB", "sdtm", "sub"),
+                createMember("DM", "sdtm"), createMember("XX", "ADAM", "b", "c"),
+                createMember("AE", "RAW"));
+
+        members.sort(comparator);
+
+        assertEquals(
+                List.of("ADAM/b/c:XX", "ADAM:ADSL", "RAW:AE", "sdtm/sub:LB", "sdtm:AE", "sdtm:DM",
+                        ":aa", ":zz"),
+                members.stream().map(LibraryMemberComparatorTest::shown).toList());
+    }
+
+
+    @Test
+    void twoGroupsThatDifferOnlyInCaseNeverTie()
+    {
+        ILibraryMember upper = createMember("AE", "SDTM");
+        ILibraryMember lower = createMember("AE", "sdtm");
+        assertTrue(comparator.compare(upper, lower) < 0);
+        assertTrue(comparator.compare(lower, upper) > 0);
+        // members of one group still tie on names equal ignoring case, as without groups
+        assertEquals(0, comparator.compare(createMember("ae", "SDTM"), upper));
+    }
+
+
+    @Test
+    void comparePathsOrdersTheDeeperPathFirst()
+    {
+        assertEquals(0, LibraryMemberComparator.comparePaths(List.of(), List.of()));
+        assertTrue(LibraryMemberComparator.comparePaths(List.of("A"), List.of()) < 0);
+        assertTrue(LibraryMemberComparator.comparePaths(List.of(), List.of("A")) > 0);
+        assertTrue(LibraryMemberComparator.comparePaths(List.of("A", "B"), List.of("A")) < 0);
+        assertTrue(LibraryMemberComparator.comparePaths(List.of("a"), List.of("B")) < 0);
+    }
 }

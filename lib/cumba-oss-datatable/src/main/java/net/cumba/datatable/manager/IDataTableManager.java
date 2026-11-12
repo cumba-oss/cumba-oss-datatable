@@ -8,6 +8,7 @@ import java.util.stream.Stream;
 import lombok.NonNull;
 import net.cumba.datatable.IDataTable;
 import net.cumba.datatable.io.FileInfo;
+import net.cumba.datatable.library.GroupPath;
 import net.cumba.datatable.library.IDataTableLibrary;
 import net.cumba.datatable.metadata.IMetadataLibrary;
 import org.jspecify.annotations.Nullable;
@@ -184,7 +185,40 @@ public interface IDataTableManager
 
 
     /**
-     * Retrieve all library members from the given library.
+     * How deep the groups of the given library go ({@code PLAN-library-member-groups} LG-D6,
+     * LG-D16): {@code 0} (the default) for a library whose members all sit at its root, as every
+     * library did before groups; {@link GroupPath#UNLIMITED} when the depth is not bounded. The
+     * library's providers declare it ({@code ILibraryProvider.maxGroupDepth}); a manager answers
+     * the deepest declaration, and no member of {@link #getLibraryMembers} has a longer
+     * {@link ILibraryMemberRef#getGroupPath() group path}.
+     * <p>
+     * <b>What a positive depth changes for a caller</b> (LG-D8, LG-C4): a member is named by its
+     * group path and its name everywhere it is named - a reopen, a title, a picker, SQL - in the
+     * spelling of {@link net.cumba.datatable.library.MemberNames}; at depth {@code 0} every name
+     * stays the bare member name, byte for byte.
+     * <p>
+     * A manager that cannot tell answers {@code 0}: a remote manager whose server predates groups.
+     *
+     * @param aLibrary
+     *            the library to ask about.
+     * @return the depth, not negative.
+     * @throws IOException
+     *             when the manager cannot be asked (a remote manager whose server is unreachable).
+     */
+    default int maxGroupDepth(@NonNull IDataTableLibraryRef aLibrary) throws IOException
+    {
+        return 0;
+    }
+
+
+    /**
+     * Retrieve all library members from the given library. The listing is <b>flat</b>
+     * ({@code PLAN-library-member-groups} LG-D16): every member of the library at every depth, each
+     * with the {@link ILibraryMemberRef#getGroupPath() path of the groups} it sits in (empty at the
+     * library's root); a group is not listed, it exists through the members below it, and the paths
+     * go no deeper than {@link #maxGroupDepth}. Member <b>URIs are unique</b> within a listing;
+     * member <b>names may repeat</b> - in different groups, and inside one group as they always
+     * could (a folder holding {@code ae.xpt} and {@code ae.sas7bdat} lists two {@code AE}).
      *
      * @param aLibrary
      *            the library to retrieve the members from.
