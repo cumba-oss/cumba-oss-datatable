@@ -17,8 +17,9 @@ import org.jspecify.annotations.Nullable;
  * ⛔ A seed from a key uses <b>no response cache</b> (owner, PLAN-feature-seed-from-cdisc-api SC-Q4
  * / SC-Q7): every request goes to the Library and nothing is written to disk. Within one seed every
  * endpoint is requested at most once, so a cache would only ever be written, never read — and a
- * persistent one made every later seed re-read its first answers forever (finding F1). The library
- * browser's own response cache ({@code CdiscLibraryClient.getCache()}) is not a seed's.
+ * persistent one made every later seed re-read its first answers forever (finding F1). The retired
+ * library browser's response-cache setting ({@code CDISC_API_CACHE} /
+ * {@code cdisc.library.api.cache}) is read by nothing (PLAN-retire-cdisc-api-browser RA-C5).
  * </p>
  *
  * <p>

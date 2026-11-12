@@ -24,8 +24,8 @@ import org.jspecify.annotations.Nullable;
  * ({@code sdtm} / {@code send} / {@code adam}), each a flat {@code domain -> class} object. The map
  * is extended/overridden at runtime by a JSON file of the same shape pointed at by the
  * {@value #ENV_OVERRIDE} environment variable or the {@value #SP_OVERRIDE} system property
- * (env-first, mirroring the {@code COREJ_RULES_DIR} / {@code CDISC_API_CACHE} convention). External
- * entries merge over the bundled defaults per key.
+ * (env-first, mirroring the {@code COREJ_RULES_DIR} convention). External entries merge over the
+ * bundled defaults per key.
  *
  * <h2>Lookup</h2> {@link #classFor(String, String)} uses the run's own standard family when it is
  * known (that family is authoritative — a domain absent there returns {@code null} so the caller's

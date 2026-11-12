@@ -37,6 +37,14 @@ class CdiscLibraryAccessTest
 
     private static final String SP_KEY = CdiscLibraryClient.SP_CDISC_API_KEY;
 
+    /**
+     * The retired response-cache setting, spelled out: the client no longer declares it
+     * (PLAN-retire-cdisc-api-browser RA-C5), and a user's old value must still feed no seed.
+     */
+    private static final String ENV_RETIRED_CACHE = "CDISC_API_CACHE";
+
+    private static final String SP_RETIRED_CACHE = "cdisc.library.api.cache";
+
     private String savedSysprop;
 
     @BeforeEach
@@ -88,20 +96,20 @@ class CdiscLibraryAccessTest
 
     /**
      * ⭐ F1 (PLAN-feature-seed-from-cdisc-api SC-Q7, the red-first of SD-8): a configured response
-     * cache directory ({@code cdisc.library.api.cache}) no longer feeds a seed. Before the fix the
-     * CLI / REST access read and wrote it forever, so a re-seed fetched nothing new.
+     * cache directory ({@code cdisc.library.api.cache}, retired) no longer feeds a seed. Before the
+     * fix the CLI / REST access read and wrote it forever, so a re-seed fetched nothing new.
      */
     @Test
     void openIfConfigured_usesNoCache_evenWithAConfiguredCacheDirectory(@TempDir Path cacheDir)
         throws IOException
     {
         Assumptions.assumeTrue(
-                System.getenv(CdiscLibraryClient.ENV_CDISC_API_CACHE) == null
-                        || System.getenv(CdiscLibraryClient.ENV_CDISC_API_CACHE).isBlank(),
+                System.getenv(ENV_RETIRED_CACHE) == null
+                        || System.getenv(ENV_RETIRED_CACHE).isBlank(),
                 "Test requires CDISC_API_CACHE env var to be unset");
-        String saved = System.getProperty(CdiscLibraryClient.SP_CDISC_API_CACHE);
+        String saved = System.getProperty(SP_RETIRED_CACHE);
         System.setProperty(SP_KEY, "test-key-abc");
-        System.setProperty(CdiscLibraryClient.SP_CDISC_API_CACHE, cacheDir.toString());
+        System.setProperty(SP_RETIRED_CACHE, cacheDir.toString());
         try
         {
             CdiscLibraryAccess access = CdiscLibraryAccess.openIfConfigured().orElseThrow();
@@ -114,7 +122,7 @@ class CdiscLibraryAccessTest
         }
         finally
         {
-            restore(CdiscLibraryClient.SP_CDISC_API_CACHE, saved);
+            restore(SP_RETIRED_CACHE, saved);
         }
     }
 
