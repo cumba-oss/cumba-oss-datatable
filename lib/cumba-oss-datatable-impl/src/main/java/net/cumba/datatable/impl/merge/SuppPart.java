@@ -14,6 +14,7 @@ import net.cumba.datatable.merge.MergeMeta;
 import net.cumba.datatable.values.DataValueSupport;
 import net.cumba.datatable.values.IDataValue;
 import net.cumba.datatable.view.RowSourced;
+import net.cumba.datatable.view.UnionDataTable;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -144,17 +145,36 @@ final class SuppPart extends AbstractDataTable implements RowSourced
      * a duplicate or conflicting match ({@link SuppMatcher}, MRN-D4); a column nothing can supply
      * answers {@code -1} on every row.
      * </p>
+     * <p>
+     * A split domain's SUPP data sets are stacked ({@link UnionDataTable}): a supplied cell steps
+     * into the stack, which names the member; a code names <b>every member</b>, in member order,
+     * never the stack (R-MRN-a M1, MRN-R2 "a split SUPP names the member"): {@code -1} is true of
+     * each member, and a {@code -2} is the part's, its rows in one member or across them. The step
+     * hands no label, so every record of the part carries the part's own (outer) label.
+     * </p>
      */
     @Override
     public boolean forEachSource(long aRow, RowSourceSink aSink)
     {
         DataTableMeta meta = getMetaData();
+        UnionDataTable split = supp instanceof UnionDataTable union ? union : null;
         for (int i = 0; i < maps.length; i++)
         {
             DataTableColumnMeta column = meta.getColumn(i);
             Object qnam = column.getMetaData(MergeMeta.MERGED_SOURCE_COLUMN);
-            aSink.accept(supp, suppRowOf(aRow, i), null,
-                    qnam != null ? qnam.toString() : column.getName());
+            String name = qnam != null ? qnam.toString() : column.getName();
+            long suppRow = suppRowOf(aRow, i);
+            if (suppRow < 0 && split != null)
+            {
+                for (int m = 0; m < split.memberCount(); m++)
+                {
+                    aSink.accept(split.member(m), suppRow, null, name);
+                }
+            }
+            else
+            {
+                aSink.accept(supp, suppRow, null, name);
+            }
         }
         return true;
     }

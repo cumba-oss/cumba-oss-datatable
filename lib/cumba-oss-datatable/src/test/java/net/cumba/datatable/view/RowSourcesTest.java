@@ -19,10 +19,10 @@ import org.junit.jupiter.api.Test;
  * The row source walk ({@code PLAN-feature-merge-record-numbers} MRN-D2, 3.1) and the steps of the
  * contract module's own tables: a leaf records its real row; a step's sources are followed depth
  * first in order; a negative source row is recorded, named after its source, and not followed;
- * labels compose outer first, a step's {@code null} column inherits the outer one; a step answering
- * {@code false} makes the row a leaf of that table; a step that cycles trips the depth bound; the
- * {@link UnionDataTable} names its member and the member's row, the {@link OverlayDataTable} its
- * delegate's same row.
+ * labels compose outer first down to the step that hands on a column, a step's {@code null} column
+ * inherits the outer one and adds no label; a step answering {@code false} makes the row a leaf of
+ * that table; a step that cycles trips the depth bound; the {@link UnionDataTable} names its member
+ * and the member's row, the {@link OverlayDataTable} its delegate's same row.
  */
 class RowSourcesTest
 {
@@ -175,11 +175,11 @@ class RowSourcesTest
             sink.accept(same, row, null, "QY");
             return true;
         });
-        assertEquals(
-                List.of(rec("SUPPQS36", "QS / SUPPQS36", 1, "QX"),
-                        rec("SUPPQS36", "SUPPQS36", 1, "QX")),
+        assertEquals(List.of(rec("SUPPQS36", "QS", 1, "QX"), rec("SUPPQS36", "SUPPQS36", 1, "QX")),
                 RowSources.of(merge, 1),
-                "an equal inner label is not repeated; an inner column wins over the outer one");
+                "the step handing on a column fixes the label (a SUPP part's own), deeper steps"
+                        + " serving that column add none; an equal inner label is not repeated;"
+                        + " an inner column wins over the outer one");
     }
 
 

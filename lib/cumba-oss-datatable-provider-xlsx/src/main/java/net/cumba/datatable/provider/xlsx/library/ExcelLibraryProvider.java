@@ -36,9 +36,12 @@ public class ExcelLibraryProvider implements ILibraryProvider
     private static final Logger LOGGER = System.getLogger(ExcelLibraryProvider.class.getName());
 
     /**
-     * Number of data rows sampled per sheet during library open to infer column types. Kept low
-     * (50) so opening a large multi-sheet workbook stays cheap; the full sheet is re-scanned with
-     * {@link ExcelTableProvider#getGuessingRowCount()} when the user opens the sheet. F-B16.
+     * Number of data rows sampled per sheet during library open to infer column types and display
+     * formats. Kept low (50) so opening a large multi-sheet workbook stays cheap; the full sheet is
+     * re-scanned with {@link ExcelTableProvider#getGuessingRowCount()} when the user opens the
+     * sheet. F-B16. So the tree is a best guess: a column whose number formats or date codes change
+     * after row 50 can show another format, value kind or type in the tree than in the opened table
+     * (R-N10 L2; the opened table decides).
      */
     private static final int LIBRARY_TYPE_SAMPLE_ROWS = 50;
 

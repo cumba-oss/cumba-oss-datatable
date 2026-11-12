@@ -134,12 +134,13 @@ class MergedTableRowSourcesTest
                 }
                 String column = record.column();
                 String cell = text(aTable, r, column);
+                // every SUPP record names a loaded data set, never a split part's stacked union
+                IDataTable supp = suppSource(aTable, record.dataset());
                 if (record.record() < 0)
                 {
                     assertEquals(UNSUPPLIED, cell, column + " row " + r);
                     continue;
                 }
-                IDataTable supp = suppSource(aTable, record.dataset());
                 assertEquals(column, text(supp, record.record(), "QNAM"), record.toString());
                 assertEquals(cell, text(supp, record.record(), "QVAL"), record.toString());
             }
@@ -147,7 +148,10 @@ class MergedTableRowSourcesTest
     }
 
 
-    /** The loaded SUPP data set of the given name (a split SUPP's member). */
+    /**
+     * The loaded SUPP data set of the given name (a split SUPP's member); a split part's stacked
+     * union is not one.
+     */
     private static IDataTable suppSource(MergedTable aTable, String aName)
     {
         MergeDataTable merge = (MergeDataTable) aTable;
@@ -157,22 +161,25 @@ class MergedTableRowSourcesTest
             {
                 continue;
             }
+            // the step hands the stack for a supplied cell, each member for a code
             List<IDataTable> found = new ArrayList<>();
             ((RowSourced) merge.part(part.tableIndex())).forEachSource(0,
                     (source, row, label, column) -> found.add(source));
-            IDataTable supp = found.get(0);
-            if (aName.equals(supp.getMetaData().getName()))
+            for (IDataTable supp : found)
             {
-                return supp;
-            }
-            if (supp instanceof net.cumba.datatable.view.UnionDataTable union)
-            {
-                for (int m = 0; m < union.memberCount(); m++)
+                if (supp instanceof net.cumba.datatable.view.UnionDataTable union)
                 {
-                    if (aName.equals(union.member(m).getMetaData().getName()))
+                    for (int m = 0; m < union.memberCount(); m++)
                     {
-                        return union.member(m);
+                        if (aName.equals(union.member(m).getMetaData().getName()))
+                        {
+                            return union.member(m);
+                        }
                     }
+                }
+                else if (aName.equals(supp.getMetaData().getName()))
+                {
+                    return supp;
                 }
             }
         }
@@ -276,9 +283,10 @@ class MergedTableRowSourcesTest
 
 
     /**
-     * MRN-T3, a split SUPP: the record names the member and the member's row, and keeps the QNAM of
-     * the column it serves (confirmation look L2); a QNAM no row qualifies names the stacked
-     * source.
+     * MRN-T3, a split SUPP (R-MRN-a M1, MRN-R2, MRN-D12): a supplied record names the member and
+     * the member's row, and keeps the QNAM of the column it serves (confirmation look L2); a
+     * negative code names every member, never the stacked union; every record of the part carries
+     * the part's label, so a reader groups the part's records into one line.
      */
     @Test
     void splitSupp_namesTheMemberAndItsRow_andKeepsTheQnam()
@@ -291,12 +299,27 @@ class MergedTableRowSourcesTest
         MergedTable t = MergedTables.build(
                 request(qs36, suppqs36, suppqs).supp(SuppMergeSpec.builder().build()).build());
         assertEquals(List.of(
-                List.of(rec("QS36", null, 0), rec("SUPPQS", "QS36 / SUPPQS", 0, "QX"),
-                        rec("SUPPQS36+SUPPQS", "QS36", -1, "QSSTRF")),
-                List.of(rec("QS36", null, 1), rec("SUPPQS36", "QS36 / SUPPQS36", 0, "QX"),
-                        rec("SUPPQS36", "QS36 / SUPPQS36", 1, "QSSTRF"))),
+                List.of(rec("QS36", null, 0), rec("SUPPQS", "QS36", 0, "QX"),
+                        rec("SUPPQS36", "QS36", -1, "QSSTRF"), rec("SUPPQS", "QS36", -1, "QSSTRF")),
+                List.of(rec("QS36", null, 1), rec("SUPPQS36", "QS36", 0, "QX"),
+                        rec("SUPPQS36", "QS36", 1, "QSSTRF"))),
                 allRows(t));
         assertStepAgreesWithPartRows(t);
+
+        // a QNAM qualified by a row in each member is a duplicate of the part: -2 on every member
+        IDataTable twice = table("SUPPQS36", SUPP_HEADER, "S1,QS,01-001,QSSEQ,1,QX,x,split",
+                "S1,QS,01-001,QSSEQ,2,QSSTRF,Start,BEFORE");
+        MergedTable d = MergedTables
+                .build(request(qs36, twice, suppqs).supp(SuppMergeSpec.builder().build()).build());
+        assertEquals(
+                List.of(List.of(rec("QS36", null, 0), rec("SUPPQS36", "QS36", -2, "QX"),
+                        rec("SUPPQS", "QS36", -2, "QX"), rec("SUPPQS36", "QS36", -1, "QSSTRF"),
+                        rec("SUPPQS", "QS36", -1, "QSSTRF")),
+                        List.of(rec("QS36", null, 1), rec("SUPPQS36", "QS36", -1, "QX"),
+                                rec("SUPPQS", "QS36", -1, "QX"),
+                                rec("SUPPQS36", "QS36", 1, "QSSTRF"))),
+                allRows(d));
+        assertStepAgreesWithPartRows(d);
     }
 
 

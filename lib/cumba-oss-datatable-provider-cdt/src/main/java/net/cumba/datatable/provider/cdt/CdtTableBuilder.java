@@ -42,17 +42,21 @@ import org.jspecify.annotations.Nullable;
  * define opened as a library, a {@code .dblib}), the header is built through the
  * {@link DataTableMetaSupport} every other file provider uses, so a CDT member is filled as an XPT
  * or SAS7BDAT member is: the library's label and display format fill a <em>blank</em> one, flagged
- * as filled; its length stands in for a length the CDT does not state; its keys are added. What the
- * CDT states wins (data set &gt; define, R12): a non-blank label or format, a stated length, and a
- * {@code key=value} / {@code codelist} / data set attribute — the library's entry under the same
- * key is dropped, so the writer never writes the define's value back into the file.
+ * as filled where the shared support flags a fill; its length stands in for a length the CDT does
+ * not state; its keys are added. What the CDT states wins (data set &gt; define, R12): a non-blank
+ * label or format, a stated length, and a {@code key=value} / {@code codelist} / data set attribute
+ * — the library's entry under the same key is dropped, so the writer never writes the define's
+ * value back into the file.
  * </p>
  * <p>
  * "Blank" is blank after the CDT format's own defaults: an omitted {@code label=} <em>is</em> the
- * name and is never filled; {@code label=""}, an omitted {@code format=} and an empty data set
- * label are blank and filled, and stay {@code ""} when nothing fills them. The library's data set
- * is found by the file's URI (without the fragment) before the data set name, as for XPT: a library
- * data set whose URI is the file matches every data set of a multi-data-set file.
+ * name and is never filled, and so is an omitted {@code format=} on a {@code Date} / {@code Time} /
+ * {@code DateTime} column, whose type's default ({@code DATE9.} / {@code TIME5.} /
+ * {@code DATETIME20.}) is the CDT's own; {@code label=""}, an omitted {@code format=} on a
+ * {@code Char} / {@code Num} column and an empty data set label are blank and filled, and stay as
+ * the file states them when nothing fills them. The library's data set is found by the file's URI
+ * (without the fragment) before the data set name, as for XPT: a library data set whose URI is the
+ * file matches every data set of a multi-data-set file.
  * </p>
  * <p>
  * Without a library, or when two column names collide ignoring case (which the shared support

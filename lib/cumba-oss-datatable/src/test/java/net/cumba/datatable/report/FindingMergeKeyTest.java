@@ -1,5 +1,8 @@
 package net.cumba.datatable.report;
 
+// OSS-IDENTITY datatable-merge: byte-identical in cumba-datatable and cumba-oss-datatable.
+// Edit in cumba-datatable, then copy; check_oss_identity.py fails on any divergence.
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -149,6 +152,8 @@ class FindingMergeKeyTest
                 .stage(List.of(suppPart())).build();
         assertEquals(List.of(dmPart(), suppPart()), two.getParts());
         assertEquals(merge().getParts(), two.getParts());
+        assertEquals(2, two.partCount(), "the part count sums the stages without a copy");
+        assertEquals(1, two.toBuilder().clearStages().stage(List.of(dmPart())).build().partCount());
         assertEquals("STUDYID=STUDYID, USUBJID=USUBJID", dmPart().renderedKeys());
         assertEquals(net.cumba.datatable.merge.MergeMeta.renderKeys(SuppMergeSpec.DEFAULT_KEYS),
                 suppPart().renderedKeys(), "a SUPP part without authored keys: the IG's");

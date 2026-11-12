@@ -420,6 +420,51 @@ class CdtAttachedMetadataTest
         assertEquals("Own Vitals", vs.getLabel());
     }
 
+
+    /**
+     * C2 pin (R-N8-N9 L1): an omitted {@code format=} on a {@code Date} / {@code Time} /
+     * {@code DateTime} column is the type's default ({@code DATE9.} / {@code TIME5.} /
+     * {@code DATETIME20.}), the CDT's own, and is never filled from the define; an omitted one on a
+     * {@code Num} column is blank and is.
+     */
+    @Test
+    void anOmittedTemporalFormat_isTheTypesDefault_neverFilled() throws IOException
+    {
+        Tab adsl = new Tab("ADSL", "Subject-Level (define)", null,
+                List.of(new Col("TRTSDT", null, "E8601DA.", null, 0),
+                        new Col("TRTSTM", null, "E8601TM.", null, 0),
+                        new Col("TRTSDTM", null, "E8601DT.", null, 0),
+                        new Col("AGE", null, "3.", null, 0)),
+                Map.of());
+        DataTableMeta meta = load(write("adsl.cdt", """
+                dataset ADSL
+                col TRTSDT type=Date
+                col TRTSTM type=Time
+                col TRTSDTM type=DateTime
+                col AGE type=Num
+                ---
+                2024-01-02 | 08:30:00 | 2024-01-02T08:30:00 | 40
+                ---
+                """).toUri(), defineOf(adsl)).getMetaData();
+        for (String[] own : List.of(new String[]
+        {
+                "TRTSDT", "DATE9."
+        }, new String[]
+        {
+                "TRTSTM", "TIME5."
+        }, new String[]
+        {
+                "TRTSDTM", "DATETIME20."
+        }))
+        {
+            String name = own[0];
+            DataTableColumnMeta c = meta.getColumn(name);
+            assertEquals(own[1], c.getDisplayFormat(), name);
+        }
+        DataTableColumnMeta age = meta.getColumn("AGE");
+        assertEquals("3.", age.getDisplayFormat(), "a Num column's omitted format is filled");
+    }
+
     // ---------------------------------------------------------------- cases 7 and 9: no-ops
 
     /**

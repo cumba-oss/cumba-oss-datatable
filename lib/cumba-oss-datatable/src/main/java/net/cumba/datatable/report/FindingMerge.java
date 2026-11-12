@@ -1,5 +1,8 @@
 package net.cumba.datatable.report;
 
+// OSS-IDENTITY datatable-merge: byte-identical in cumba-datatable and cumba-oss-datatable.
+// Edit in cumba-datatable, then copy; check_oss_identity.py fails on any divergence.
+
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import java.util.ArrayList;
@@ -83,6 +86,23 @@ public class FindingMerge
             out.addAll(stage);
         }
         return List.copyOf(out);
+    }
+
+
+    /**
+     * The number of {@link #getParts()}, without copying them (a per-row reader asks it).
+     *
+     * @return every stage's part count, summed.
+     */
+    @JsonIgnore
+    public int partCount()
+    {
+        int count = 0;
+        for (List<FindingMergePart> stage : stages)
+        {
+            count += stage.size();
+        }
+        return count;
     }
 
 

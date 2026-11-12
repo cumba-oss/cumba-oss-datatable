@@ -10,10 +10,15 @@ import org.jspecify.annotations.Nullable;
  * {@link RowSources#of(net.cumba.datatable.IDataTable, long)} lists them.
  *
  * @param dataset
- *            the data set's name as its metadata spells it ({@code ""} when it has none).
+ *            the data set's name as its metadata spells it ({@code ""} when it has none); a loaded
+ *            data set, never a split SUPP's stack of members ({@code "SUPPQS36+SUPPQS"}): a split
+ *            part's supplied record names its member, a code ({@code -1} / {@code -2}) is listed
+ *            once per member, in member order (R-MRN-a M1).
  * @param label
  *            the name it was merged under, outer merges first ({@code "DM"}, {@code "RELREC"}), or
- *            {@code null} for the primary.
+ *            {@code null} for the primary. A SUPP record ({@code column} set) carries its SUPP
+ *            part's label — the same on every record of the part, split or not ({@code "QS36"}) —
+ *            so a reader groups one part's records by it; the member is the {@code dataset}.
  * @param record
  *            the 0-based real record of the data set as loaded; below zero none: {@code -1} the
  *            part supplied no record, {@code -2} a duplicate or conflicting SUPP match. An

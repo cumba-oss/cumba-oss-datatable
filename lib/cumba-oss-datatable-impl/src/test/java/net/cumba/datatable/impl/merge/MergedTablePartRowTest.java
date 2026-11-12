@@ -352,4 +352,62 @@ class MergedTablePartRowTest
         assertEquals("false", noUri.getMetaData().getColumn("DM.AGE")
                 .getMetaData(MergeMeta.MERGE_JOIN_AS_STRING));
     }
+
+
+    /** A table with a URI, as a loaded data set has. */
+    static IDataTable withUri(IDataTable aTable, String aUri)
+    {
+        ColumnCachedDataTable plain = (ColumnCachedDataTable) aTable;
+        return plain.withMetadata(
+                DataTableMeta.builderFrom(plain.getMetaData()).tableURI(URI.create(aUri)).build());
+    }
+
+
+    /** How often a column's metadata carries a key (a reader sees only the first). */
+    static int entries(DataTableColumnMeta aColumn, String aKey)
+    {
+        Object[] table = aColumn.getMetaTable();
+        int n = 0;
+        for (int i = 0; table != null && i < table.length; i += 2)
+        {
+            n += aKey.equals(table[i]) ? 1 : 0;
+        }
+        return n;
+    }
+
+
+    /**
+     * R-FMV-a L2: DM merged with SUPPDM, then used as AE's key table: a copied SUPPDM column
+     * records the outer part's merge identity once, never the inner SUPP merge's (a reader takes
+     * the first).
+     */
+    @Test
+    void aMergedKeyTable_recordsTheOuterPartsIdentity_once()
+    {
+        IDataTable dm = withUri(dm("S1,01-001,54,M"), "file:/study/dm.xpt");
+        IDataTable suppdm = withUri(
+                table("SUPPDM", "STUDYID,RDOMAIN,USUBJID,IDVAR,IDVARVAL,QNAM,QLABEL,QVAL",
+                        "S1,DM,01-001,,,RACEOTH,Other race,ASIAN"),
+                "file:/study/suppdm.xpt");
+        MergedTable dmSupp = MergedTables
+                .build(request(dm, suppdm).supp(SuppMergeSpec.builder().build()).build());
+        DataTableColumnMeta inner = dmSupp.getMetaData().getColumn("RACEOTH");
+        assertEquals("file:/study/suppdm.xpt", inner.getMetaData(MergeMeta.MERGED_SOURCE_URI));
+        URI keyUri = dmSupp.getMetaData().getTableURI();
+        MergedTable t = MergedTables.build(net.cumba.datatable.merge.MergeRequest.builder()
+                .primary(ae("S1,AE,01-001,1,HEADACHE"))
+                .resolver(n -> "DM".equalsIgnoreCase(n) ? dmSupp : null)
+                .keyed(dmJoin().joinAsString(true).build()).build());
+        DataTableColumnMeta outer = t.getMetaData().getColumn("DM.RACEOTH");
+        assertEquals("ASIAN", text(t, 0, "DM.RACEOTH"));
+        assertEquals("STUDYID=STUDYID, USUBJID=USUBJID", outer.getMetaData(MergeMeta.MERGE_KEYS));
+        assertEquals("true", outer.getMetaData(MergeMeta.MERGE_JOIN_AS_STRING));
+        assertEquals(keyUri == null ? null : keyUri.toString(),
+                outer.getMetaData(MergeMeta.MERGED_SOURCE_URI));
+        for (String key : List.of(MergeMeta.MERGE_KEYS, MergeMeta.MERGE_JOIN_AS_STRING,
+                MergeMeta.MERGED_SOURCE_URI))
+        {
+            assertEquals(1, entries(outer, key), key);
+        }
+    }
 }

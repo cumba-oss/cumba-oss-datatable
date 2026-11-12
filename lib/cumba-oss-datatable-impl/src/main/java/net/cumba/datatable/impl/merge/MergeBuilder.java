@@ -950,8 +950,10 @@ final class MergeBuilder
                 continue;
             }
             String name = claim(aKind, aQualifier, proposed);
-            DataTableColumnMeta.DataTableColumnMetaBuilder b = DataTableColumnMeta.builderFrom(cm)
-                    .name(name).addMetaData(MergeMeta.MERGE_KIND, aKind.name())
+            // the part's own identity replaces a merged source's (R-FMV-a L2)
+            DataTableColumnMeta.DataTableColumnMetaBuilder b = DataTableColumnMeta
+                    .builderFrom(MergeMeta.withoutMergeIdentity(cm)).name(name)
+                    .addMetaData(MergeMeta.MERGE_KIND, aKind.name())
                     .addMetaData(MergeMeta.MERGED_SOURCE_COLUMN, cm.getName());
             identity.tag(b);
             if (aIssue != null)
@@ -1082,7 +1084,7 @@ final class MergeBuilder
             DataTableColumnMeta.DataTableColumnMetaBuilder b = qval == null
                     ? DataTableColumnMeta.builder()
                             .type(net.cumba.datatable.values.DataValueType.STRING)
-                    : DataTableColumnMeta.builderFrom(qval);
+                    : DataTableColumnMeta.builderFrom(MergeMeta.withoutMergeIdentity(qval));
             b.index(i).name(name).label(qc.label())
                     .addMetaData(MergeMeta.MERGE_KIND, MergeKind.SUPP.name())
                     .addMetaData(MergeMeta.MERGED_SOURCE_COLUMN, qc.qnam());

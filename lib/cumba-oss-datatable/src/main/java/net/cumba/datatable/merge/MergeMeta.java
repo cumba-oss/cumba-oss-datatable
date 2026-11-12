@@ -98,6 +98,10 @@ public final class MergeMeta
     private static final Set<String> DERIVED_DROPS = Set.of(MERGE_KEYS, MERGED_SOURCE_URI,
             MERGE_JOIN_AS_STRING, MERGED_SOURCE_COLUMN);
 
+    /** The keys {@link #withoutMergeIdentity} drops: the merge identity a part records. */
+    private static final Set<String> IDENTITY_DROPS = Set.of(MERGE_KEYS, MERGED_SOURCE_URI,
+            MERGE_JOIN_AS_STRING);
+
     private MergeMeta()
     {
     }
@@ -118,6 +122,29 @@ public final class MergeMeta
      */
     public static DataTableColumnMeta withoutMergeAnnotations(DataTableColumnMeta aColumn)
     {
+        return without(aColumn, DERIVED_DROPS);
+    }
+
+
+    /**
+     * The column without the merge identity {@link #MERGE_KEYS}, {@link #MERGE_JOIN_AS_STRING} and
+     * {@link #MERGED_SOURCE_URI} ({@code PLAN-feature-finding-merge-view} FMV-D9, R-FMV-a L2): a
+     * merge part that copies a column of an already merged table records its own identity, and a
+     * reader takes a key's first value, so the inner merge's identity is dropped before the part
+     * tags the column. Every other key stays, in its order.
+     *
+     * @param aColumn
+     *            the column a merge part copies.
+     * @return the column itself when it carries none of the keys, else a copy without them.
+     */
+    public static DataTableColumnMeta withoutMergeIdentity(DataTableColumnMeta aColumn)
+    {
+        return without(aColumn, IDENTITY_DROPS);
+    }
+
+
+    private static DataTableColumnMeta without(DataTableColumnMeta aColumn, Set<String> aDrops)
+    {
         Object[] table = aColumn.getMetaTable();
         if (table == null)
         {
@@ -128,7 +155,7 @@ public final class MergeMeta
         for (int p = 0; p < pairs; p++)
         {
             Object key = table[2 * p];
-            if (!DERIVED_DROPS.contains(key))
+            if (!aDrops.contains(key))
             {
                 kept.add(key);
                 kept.add(table[2 * p + 1]);

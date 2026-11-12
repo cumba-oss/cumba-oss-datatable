@@ -58,7 +58,12 @@ and Apache POI.
   seconds; any other column gets no format and keeps its numbers (thousands
   separators, percent, zero-hiding codes are unmapped). The file's own format
   wins over a define's, and a define-filled date format never converts a
-  General column. The sample decides, like the column types.
+  General column. The sample decides, like the column types: an opened sheet
+  samples `getGuessingRowCount()` rows (10 240 by default), the library tree
+  only the first 50 (`ExcelLibraryProvider`, to keep a large workbook cheap to
+  list). A column whose formats or date codes change after row 50 can therefore
+  show another format, value kind or type in the tree than in the opened
+  table; the tree is a best guess, the opened table decides.
 - Streaming reader: a workbook is read sheet by sheet without loading the
   whole file into memory.
 

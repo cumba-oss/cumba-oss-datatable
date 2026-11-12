@@ -43,8 +43,11 @@ is (the shared `DataTableMetaSupport`):
   label alike. (This module's `DataTableMetaSupport` fills values only; it
   sets no "filled from the define" flags.)
 - "Blank" is blank after the CDT's own defaults: an omitted `label=` *is*
-  the name and is never filled; `label=""`, an omitted `format=` and an
-  empty data set label are blank. A blank nothing fills stays `""`.
+  the name and is never filled, and so is an omitted `format=` on a `Date` /
+  `Time` / `DateTime` column (its type's default, `DATE9.` / `TIME5.` /
+  `DATETIME20.`, is the CDT's own); `label=""`, an omitted `format=` on a
+  `Char` / `Num` column and an empty data set label are blank. A blank
+  nothing fills stays as the file states it.
 - What the CDT states wins (data set > define): a non-blank label or format,
   a stated `length=` (an omitted one takes the library's), and every
   `key=value`, `codelist=` and data set attribute — the library's entry under
