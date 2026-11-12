@@ -33,8 +33,11 @@ import org.junit.jupiter.api.Test;
  * <p>
  * Re-pinned 2026-11-11 (PLAN-bugfix-ct-quoted-values, {@code ct.1} / {@code #493}): the new
  * {@code ct-unquote} entry is the change. Format 5 stays (owner requirement: older stores stay
- * readable) — the CT pass corrects the carried package on the next seed of every surface, and the
- * provenance digest tells a store seeded before the entry from one seeded after.
+ * readable) — the CT pass corrects the carried package on the next seed: the data browser and the
+ * CLI on their next seed, while the rule editor and coreJ REST re-seed automatically at start-up
+ * when the store's recorded digest differs ({@code StoreErrata.isCurrent}). The provenance digest
+ * tells a store seeded before the entry from one seeded after; whether {@code ct.1} applied is in
+ * the seed report.
  * </p>
  */
 class StoreErrataDigestPinTest

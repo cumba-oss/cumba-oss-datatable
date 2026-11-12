@@ -46,14 +46,19 @@ import org.jspecify.annotations.Nullable;
  * @param normalisations
  *            how many product text fields {@link StoreTextNormaliser} changed, by kind
  * @param errataApplied
- *            the ids of the register entries applied to this run's source products
+ *            the ids of the register entries applied to this run's source products, or, for a
+ *            {@code ct-unquote} entry, to the held copy of its CT package (fetched or carried from
+ *            the existing store)
  * @param errataStale
  *            {@code <id>: <reason>} for every entry whose product this source holds but whose
  *            target is gone or no longer carries the expected value — reported, NOT applied (D4);
- *            retire the entry
+ *            retire the entry; for a {@code ct-unquote} entry, a held CT package (fetched or
+ *            carried) whose census of CSV-wrapped values is neither the entry's nor zero (a package
+ *            without any is clean, in no list)
  * @param errataUnreached
  *            {@code <id>: <reason>} for every entry whose product this source does not hold at all
- *            (a partial source, a dropped product)
+ *            (a partial source, a dropped product); for a {@code ct-unquote} entry, a CT package
+ *            held by neither this source nor the existing store
  * @param errataNotApplicable
  *            {@code <id>: <reason>} for every entry scoped to another seed source (the register's
  *            {@code sources} member) — left alone by this run

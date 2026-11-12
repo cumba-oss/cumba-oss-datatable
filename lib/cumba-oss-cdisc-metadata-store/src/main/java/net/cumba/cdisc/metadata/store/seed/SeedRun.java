@@ -925,9 +925,7 @@ final class SeedRun
     private boolean errataDigestCurrent(MetadataStore aStore)
     {
         String current = StoreErrata.DIGEST_PREFIX + errata.digest();
-        boolean same = aStore.manifest().provenance().stream()
-                .anyMatch(line -> StoreErrata.PROVENANCE_SOURCE.equals(line.source())
-                        && current.equals(line.ref()));
+        boolean same = StoreErrata.records(aStore, current);
         if (!same)
         {
             LOGGER.log(System.Logger.Level.INFO,

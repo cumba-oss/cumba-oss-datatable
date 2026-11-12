@@ -16,6 +16,8 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
+import net.cumba.cdisc.metadata.store.MetadataStore;
+import net.cumba.cdisc.metadata.store.StoreProvenance;
 import net.cumba.cdisc.metadata.store.StoredClass;
 import net.cumba.cdisc.metadata.store.StoredCodelist;
 import net.cumba.cdisc.metadata.store.StoredCtPackage;
@@ -93,8 +95,17 @@ import org.jspecify.annotations.Nullable;
  * <h2>Digest</h2> {@link #digest()} is the sha256 of the register resource. The seed records it in
  * the store manifest's provenance ({@link #PROVENANCE_SOURCE}), and a re-seed never carries a
  * baseline product corrected under a different register (see {@link SeedRun}).
+ *
+ * <p>
+ * The class is public for its three static accessors alone (R-N19 N19-M1, the owner's "API by
+ * responsibility"): {@link #shippedDigest()}, {@link #recordedDigest(MetadataStore)} and
+ * {@link #isCurrent(MetadataStore)} tell a surface that opens an existing store whether the store
+ * was corrected under this build's register — a register change reaches a store only through a
+ * seed, so a surface that would otherwise keep the store (the rule editor, coreJ REST) re-seeds it
+ * when it was not. The register itself, its entries and outcomes stay package-private.
+ * </p>
  */
-final class StoreErrata
+public final class StoreErrata
 {
 
     /** The register resource on the class path. */
@@ -288,6 +299,71 @@ final class StoreErrata
     {
         entries = List.copyOf(aEntries);
         digest = aDigest;
+    }
+
+
+    /**
+     * This build's errata register as a seed records it in the store manifest's provenance: the ref
+     * {@code sha256:<lower-case hex>} of the provenance line {@value #PROVENANCE_SOURCE}, over the
+     * bytes of the shipped resource {@value #RESOURCE}.
+     *
+     * @return the digest ref, never {@code null}
+     * @throws IllegalStateException
+     *             when the shipped register is missing or malformed — a build defect, as
+     *             {@link #load()}
+     */
+    public static String shippedDigest()
+    {
+        return Shipped.DIGEST;
+    }
+
+
+    /**
+     * The errata register digest {@code aStore} records — the ref of its first
+     * {@value #PROVENANCE_SOURCE} provenance line, in the form {@link #shippedDigest()} returns.
+     *
+     * @param aStore
+     *            an open store
+     * @return the recorded ref, or {@code null} when the store records none (seeded before the
+     *         register existed, or written by hand)
+     */
+    public static @Nullable String recordedDigest(MetadataStore aStore)
+    {
+        for (StoreProvenance line : aStore.manifest().provenance())
+        {
+            if (PROVENANCE_SOURCE.equals(line.source()))
+            {
+                return line.ref();
+            }
+        }
+        return null;
+    }
+
+
+    /**
+     * Whether {@code aStore} was corrected under this build's errata register: it records
+     * {@link #shippedDigest()}, which every seed of this build writes. {@code false} for a store
+     * seeded under another register or before the register existed — its products and CT packages
+     * miss this build's corrections until a seed replaces it.
+     *
+     * @param aStore
+     *            an open store
+     * @return whether the store records this build's register
+     */
+    public static boolean isCurrent(MetadataStore aStore)
+    {
+        return records(aStore, shippedDigest());
+    }
+
+
+    /**
+     * Whether any {@value #PROVENANCE_SOURCE} provenance line of {@code aStore} has the ref
+     * {@code aRef} — the one comparison {@link #isCurrent} and the seed's baseline check share.
+     */
+    static boolean records(MetadataStore aStore, String aRef)
+    {
+        return aStore.manifest().provenance().stream().anyMatch(
+                line -> PROVENANCE_SOURCE.equals(line.source()) && aRef.equals(line.ref()));
     }
 
 
@@ -1728,5 +1804,12 @@ final class StoreErrata
     private static String describe(@Nullable Object aValue)
     {
         return aValue == null ? "<absent>" : "'" + aValue + "'";
+    }
+
+    /** This build's register digest, computed once on first use (a holder, as the supplements'). */
+    private static final class Shipped
+    {
+
+        static final String DIGEST = DIGEST_PREFIX + load().digest();
     }
 }
