@@ -55,12 +55,15 @@ real CDISC files runs in internal builds only (it is not part of this repository
 ## Tests that read the real pickle corpus
 
 The seeder tests (`PickleStoreSeederTest`, `WebApiStoreSeederTest`, `StoreSeederConformanceTest`,
-…) run over the synthetic fixtures (`SeedFixtures`) and need no corpus. Two tests read the REAL
-CDISC pickle corpus, both to check the seed input itself: `PickleIgModelLinkGuardTest` (every
-SDTM-family IG in the corpus still links its Model) and leg 5 of `StoreFieldManifestTest` (every
-key the corpus publishes is a stored field or a recorded exclusion; without the corpus it walks
-only the synthetic fixtures). Point `CDISC_PICKLE_CACHE_DIR` (or `-Dcdisc.pickle.cache.dir`) at
+…) run over the synthetic fixtures (`SeedFixtures`) and need no corpus. Three tests read the REAL
+CDISC pickle corpus: `PickleIgModelLinkGuardTest` (every SDTM-family IG in the corpus still links
+its Model) and leg 5 of `StoreFieldManifestTest` (every key the corpus publishes is a stored field
+or a recorded exclusion; without the corpus it walks only the synthetic fixtures) check the seed
+input itself; `StoreSeederRealDataConformanceTest` (moved here from the engine in PACK N) pins the
+seed over it - the two seeders byte-identical, the product and CT counts, the E14 supplement
+applied, every field the format bumps admitted. Its byte-identity leg also needs the recorded web
+cache at `/data/cdisc.metadata.library-cache` and skips, by name, without it. Point `CDISC_PICKLE_CACHE_DIR` (or `-Dcdisc.pickle.cache.dir`) at
 one; the corpus is not part of this repository and has no location it can be assumed to occupy.
-Without it they skip (`assumeTrue`). The real-corpus seed conformance and errata tests
-(`StoreSeederRealDataConformanceTest`, `StoreErrataRealCorpusTest`) live in
+Without it they skip (`assumeTrue`). The real-corpus errata test (`StoreErrataRealCorpusTest`)
+and the engine's reads of the real seed (`Dart12SupplementRealStoreTest`, …) live in
 `cumba-oss-corej-core` (repository `cumba-oss-corej`).

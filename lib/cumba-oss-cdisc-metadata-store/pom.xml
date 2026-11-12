@@ -42,6 +42,14 @@
         <pitest.mutation.target>91</pitest.mutation.target>
         <pitest.coverage.target>91</pitest.coverage.target>
         <pitest.test.strength.target>93</pitest.test.strength.target>
+        <!--
+            StoreSeederRealDataConformanceTest (moved here from the engine, PACK N MOVE-STORE-TEST)
+            seeds the REAL pickle corpus - the full CT set - once per class, and pitest would re-run
+            it once per mutant it covers: seed passes, not assertions. Excluded as a mutant killer
+            only, as it was in the engine; it runs in every surefire pass. The root default is
+            empty, so this list is the whole list (a module value REPLACES it).
+        -->
+        <pitest.excludedTestClasses>net.cumba.cdisc.metadata.store.seed.StoreSeederRealDataConformanceTest</pitest.excludedTestClasses>
         <!-- JaCoCo line floor of this module (test-strength programme, TS-Q1): the measured
              line ratio minus 0.02, truncated to two decimals; never lowered. -->
         <jacoco.line.coverage>0.92</jacoco.line.coverage>
