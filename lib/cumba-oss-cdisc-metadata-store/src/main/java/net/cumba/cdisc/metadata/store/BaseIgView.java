@@ -2,7 +2,9 @@ package net.cumba.cdisc.metadata.store;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -38,6 +40,17 @@ import org.jspecify.annotations.Nullable;
  * the run's own model (SENDIG-AR §1.4 ties the document to the standard versions it names).</li>
  * <li><b>Scope</b> ({@code B-SCOPE}): exactly the three products of {@link #BASE_IG}. The store is
  * not changed ({@code B-WHERE}): the view is composed at run time, once per provider.</li>
+ * <li><b>Associated Persons</b> ({@code STORE-AP3}): an SDTMIG 3.2 / 3.3 / 3.4 run reads, the same
+ * way, the datasets SDTMIG-AP 1.0 defines and the run's IG does not print — {@code APDM} and
+ * {@code APRELSUB} ({@link #ASSOCIATED_PERSONS_IG}). SDTMIG-AP 1.0 is the guide for Associated
+ * Persons data in SDTM ("corresponding to version 1.4 of the CDISC Study Data Tabulation Model",
+ * Notes to Readers, p. 2); no SDTMIG prints those two datasets, so without the composition an
+ * {@code APDM} was judged against the {@code DM} walk (required {@code SUBJID}, {@code SITEID},
+ * {@code COUNTRY} on every conforming {@code APDM}). Each joins the IG class the guide puts it in
+ * ({@link #ASSOCIATED_PERSONS_CLASS}), not the library product's one {@code Associated Persons}
+ * class: {@code APDM} is an "Associated Persons Special Purpose Domain" (§3.3.1), {@code APRELSUB}
+ * a relationship dataset (§4.1.1; SDTM Model 2.0 lists it in the Relationship class). The other
+ * {@code AP--} datasets keep their parent's walk and class.</li>
  * <li><b>One seam, three readers</b> ({@code PLAN-bugfix-engine-define} SV, T1). Every reader of a
  * stored IG product composes through this class: the data side
  * ({@code StoreMetadataProviderFactory.withBaseIgView}, which calls {@link #compose} itself because
@@ -59,6 +72,28 @@ public final class BaseIgView
     static final Map<String, String> BASE_IG = Map.of("standards/sendig/ar-1-0",
             "standards/sendig/3-1", "standards/sendig/dart-1-1", "standards/sendig/3-1",
             "standards/sendig/dart-1-2", "standards/sendig/3-1-1");
+
+    /** The SDTMIG-AP 1.0 product key. */
+    static final String ASSOCIATED_PERSONS_KEY = "standards/sdtmig/ap-1-0";
+
+    /**
+     * Run IG key → the Associated Persons IG it reads {@code APDM} / {@code APRELSUB} from
+     * ({@code STORE-AP3}): the SDTMIG versions built on SDTM Model 1.4 or later, whose model has
+     * the Associated Persons class.
+     */
+    static final Map<String, String> ASSOCIATED_PERSONS_IG = Map.of("standards/sdtmig/3-2",
+            ASSOCIATED_PERSONS_KEY, "standards/sdtmig/3-3", ASSOCIATED_PERSONS_KEY,
+            "standards/sdtmig/3-4", ASSOCIATED_PERSONS_KEY);
+
+    /**
+     * The IG class each SDTMIG-AP 1.0 dataset joins in the composed product: {@code APDM} the
+     * Special-Purpose class (§3.3.1, "Associated Persons Special Purpose Domains"; §2.1: AP domains
+     * parallel the Demographics domain), {@code APRELSUB} the Relationship class (§4, "Representing
+     * Relationships"). The library product files both under one {@code Associated Persons} class;
+     * joined there, {@code APDM} left every rule scoped to the Special-Purpose class.
+     */
+    static final Map<String, String> ASSOCIATED_PERSONS_CLASS = Map.of("APDM", "Special-Purpose",
+            "APRELSUB", "Relationship");
 
     private BaseIgView()
     {
@@ -95,12 +130,23 @@ public final class BaseIgView
 
 
     /**
+     * The Associated Persons IG key the run's IG reads {@code APDM} / {@code APRELSUB} from, or
+     * {@code null} when the run is no SDTMIG 3.2 – 3.4 run ({@link #ASSOCIATED_PERSONS_IG}).
+     */
+    public static @Nullable String associatedPersonsKeyFor(@Nullable String aIgKey)
+    {
+        return aIgKey == null ? null : ASSOCIATED_PERSONS_IG.get(aIgKey);
+    }
+
+
+    /**
      * The stored product under {@code aKey}, composed with its base when {@code aKey} is a
-     * {@link #BASE_IG} run IG and the store holds the base; the stored product as is when the key
-     * is outside {@code B-SCOPE} or the base is missing (the data side logs that case; a reader
-     * that needs to record it asks {@link #baseKeyFor} itself); empty when the store lacks
-     * {@code aKey}. The one seam for readers that need only the product
-     * ({@code PLAN-bugfix-engine-define} SV).
+     * {@link #BASE_IG} run IG and the store holds the base, and with the Associated Persons IG when
+     * {@code aKey} is an {@link #ASSOCIATED_PERSONS_IG} run IG and the store holds it; the stored
+     * product as is when the key is outside both scopes or the product to compose is missing (the
+     * data side logs that case; a reader that needs to record it asks {@link #baseKeyFor} /
+     * {@link #associatedPersonsKeyFor} itself); empty when the store lacks {@code aKey}. The one
+     * seam for readers that need only the product ({@code PLAN-bugfix-engine-define} SV).
      *
      * @param aStore
      *            the metadata store
@@ -111,13 +157,70 @@ public final class BaseIgView
     public static Optional<StoredProduct> productOf(MetadataStore aStore, String aKey)
     {
         Optional<StoredProduct> stored = aStore.product(aKey);
-        String baseKey = baseKeyFor(aKey);
-        if (stored.isEmpty() || baseKey == null)
+        if (stored.isEmpty())
         {
             return stored;
         }
-        return Optional.of(aStore.product(baseKey)
-                .map(base -> compose(stored.get(), base).product()).orElse(stored.get()));
+        StoredProduct product = stored.get();
+        String baseKey = baseKeyFor(aKey);
+        if (baseKey != null)
+        {
+            StoredProduct ig = product;
+            product = aStore.product(baseKey).map(base -> compose(ig, base).product()).orElse(ig);
+        }
+        String apKey = associatedPersonsKeyFor(aKey);
+        if (apKey != null)
+        {
+            StoredProduct ig = product;
+            product = aStore.product(apKey).map(ap -> composeAssociatedPersons(ig, ap).product())
+                    .orElse(ig);
+        }
+        return Optional.of(product);
+    }
+
+
+    /**
+     * Composes an SDTMIG run's view with the Associated Persons IG: {@code aIg} plus every dataset
+     * of {@code aAp} it does not define, each in the IG class {@link #ASSOCIATED_PERSONS_CLASS}
+     * names (a dataset it does not name keeps its own class), re-ordinalled as {@link #compose}
+     * does.
+     *
+     * @param aIg
+     *            the run's SDTMIG product
+     * @param aAp
+     *            the SDTMIG-AP product
+     * @return the composition; its product is {@code aIg} itself when the guide adds nothing
+     */
+    public static Composition composeAssociatedPersons(StoredProduct aIg, StoredProduct aAp)
+    {
+        // target class name -> its datasets, in the guide's order; the class ordinal of the first
+        // dataset's library class (compose places a class the IG lacks by it)
+        Map<String, List<StoredDataset>> byClass = new LinkedHashMap<>();
+        Map<String, String> ordinalOf = new HashMap<>();
+        for (StoredClass klass : aAp.classes())
+        {
+            for (StoredDataset ds : klass.datasets())
+            {
+                String target = ASSOCIATED_PERSONS_CLASS.getOrDefault(upper(ds.name()),
+                        klass.name() == null ? "" : klass.name());
+                byClass.computeIfAbsent(target, _ -> new ArrayList<>()).add(ds);
+                if (klass.ordinal() != null)
+                {
+                    ordinalOf.putIfAbsent(target, klass.ordinal());
+                }
+            }
+        }
+        List<StoredClass> classes = new ArrayList<>();
+        for (Map.Entry<String, List<StoredDataset>> e : byClass.entrySet())
+        {
+            classes.add(new StoredClass(e.getKey(), e.getKey(), ordinalOf.get(e.getKey()),
+                    List.of(), e.getValue(), null, List.of(), List.of(), List.of()));
+        }
+        StoredProduct reclassed = new StoredProduct(aAp.key(), aAp.name(), aAp.label(),
+                aAp.version(), aAp.modelHref(), aAp.description(), aAp.effectiveDate(),
+                aAp.registrationStatus(), aAp.source(), classes, aAp.datasets(),
+                aAp.dataStructures(), aAp.domains());
+        return compose(aIg, reclassed);
     }
 
 
@@ -128,7 +231,7 @@ public final class BaseIgView
      * @param aIg
      *            the run's IG product
      * @param aBase
-     *            the base SENDIG product
+     *            the base SENDIG product, or the Associated Persons IG
      * @return the composition; its product is {@code aIg} itself when the base adds nothing
      */
     public static Composition compose(StoredProduct aIg, StoredProduct aBase)

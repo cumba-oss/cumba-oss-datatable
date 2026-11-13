@@ -1,6 +1,7 @@
 package net.cumba.cdisc.metadata.store.standards;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -140,6 +141,54 @@ class StoreStandardsViewApOrderTest
     {
         return new StoreStandardsView("sdtmig", "3-4", ig(), model(aApidIsAGeneralIdentifier),
                 List.of(), null, null, null);
+    }
+
+
+    private static StoredVariable v(String aName, String aOrdinal, String aRole, String aCore)
+    {
+        return StoredVariable.builder().name(aName).ordinal(aOrdinal).role(aRole).core(aCore)
+                .simpleDatatype("Char").label(aName + " label").build();
+    }
+
+
+    /**
+     * The fixture IG with SDTMIG-AP 1.0's APDM and APRELSUB in the classes the guide puts them in,
+     * as an SDTMIG 3.2–3.4 run reads them (BaseIgView's Associated Persons composition): APDM in
+     * Special-Purpose (§3.3.1), APRELSUB in Relationship (§4.1.1), with the library product's
+     * variables (APDM's APID the Topic, §2.1.1 "Except in APDM where it is the Topic variable").
+     */
+    private static StoreStandardsView viewWithApIg()
+    {
+        StoredProduct plain = ig();
+        StoredDataset apdm = ds("APDM", v("STUDYID", "1", "Identifier", "Req"),
+                v("DOMAIN", "2", "Identifier", "Req"), v("APID", "3", "Topic", "Req"),
+                v("RSUBJID", "4", "Record Qualifier", "Exp"),
+                v("RDEVID", "5", "Record Qualifier", "Perm"),
+                v("SREL", "6", "Record Qualifier", "Req"),
+                v("AGE", "7", "Record Qualifier", "Perm"),
+                v("SEX", "8", "Record Qualifier", "Perm"));
+        StoredDataset aprelsub = ds("APRELSUB", v("STUDYID", "1", "Identifier", "Req"),
+                v("APID", "2", "Identifier", "Req"), v("RSUBJID", "3", "Identifier", "Exp"),
+                v("RDEVID", "4", "Record Qualifier", "Perm"),
+                v("SREL", "5", "Record Qualifier", "Req"));
+        List<StoredClass> classes = new ArrayList<>();
+        for (StoredClass c : plain.classes())
+        {
+            List<StoredDataset> datasets = new ArrayList<>(c.datasets());
+            if ("Special-Purpose".equals(c.name()))
+            {
+                datasets.add(apdm);
+            }
+            if ("Relationship".equals(c.name()))
+            {
+                datasets.add(aprelsub);
+            }
+            classes.add(cls(c.name(), c.classVariables(), datasets));
+        }
+        StoredProduct composed = StoredProduct.builder().key(plain.key()).version(plain.version())
+                .modelHref(plain.modelHref()).classes(classes).build();
+        return new StoreStandardsView("sdtmig", "3-4", composed, model(false), List.of(), null,
+                null, null);
     }
 
 
@@ -332,6 +381,47 @@ class StoreStandardsViewApOrderTest
                 StoreStandardsViewApOrderTest::noClass);
         assertEquals("USUBJID", sqap.get(2).name(),
                 "an AP supplement keeps USUBJID (the sqapae example prints it, null)");
+    }
+
+
+    /**
+     * SDTMIG-AP 1.0 specifies APDM and APRELSUB in full (§3.3.1, §4.1.1). Once the run's IG holds
+     * them (an SDTMIG 3.2–3.4 run, BaseIgView's Associated Persons composition), the IG walk
+     * answers each from its own definition, not from the DM / RELSUB walk with the Associated
+     * Persons variables placed: no SUBJID / SITEID / SEX required of an APDM. The model walk keeps
+     * the parent's shape — the Model has no APDM of its own, and §2.1 parallels AP domains with
+     * their subject domains.
+     */
+    @Test
+    void anApDatasetTheIgDefinesIsAnsweredByItsOwnDefinition()
+    {
+        StoreStandardsView view = viewWithApIg();
+        List<StandardVariable> apdm = view.standardVariables("APDM",
+                StoreStandardsViewApOrderTest::noClass);
+        assertEquals(
+                List.of("STUDYID", "DOMAIN", "APID", "RSUBJID", "RDEVID", "SREL", "AGE", "SEX"),
+                names(apdm));
+        assertEquals("Topic", row(apdm, "APID").role(), "APDM's APID is its Topic (§2.1.1)");
+        assertEquals(Tier.IG_DATASET, row(apdm, "APID").provenance().tier());
+        assertEquals(List.of("STUDYID", "DOMAIN", "APID", "SREL"),
+                view.requiredVariables("APDM", StoreStandardsViewApOrderTest::noClass));
+        assertEquals(List.of("STUDYID", "APID", "RSUBJID", "RDEVID", "SREL"),
+                names(view.standardVariables("APRELSUB", StoreStandardsViewApOrderTest::noClass)));
+        assertTrue(view.igDefinesDomain("APDM"));
+        assertFalse(view.isDomainCustom("APRELSUB"));
+        assertEquals("Special-Purpose", view.productClass("APDM").value().orElseThrow());
+        assertEquals("Relationship", view.productClass("APRELSUB").value().orElseThrow());
+        assertEquals(
+                List.of("STUDYID", "DOMAIN", "APID", "RSUBJID", "RDEVID", "SREL", "SUBJID", "AGE"),
+                names(view.modelVariables("APDM", StoreStandardsViewApOrderTest::noClass)),
+                "the model walk: DM's with the Associated Persons variables placed");
+        // the other AP-- datasets and the subject domains are unchanged by the IG's AP datasets
+        for (var walk : walks())
+        {
+            assertEquals(APMH, names(walk.apply(view, "APMH")));
+            assertEquals(List.of("STUDYID", "DOMAIN", "USUBJID", "SUBJID", "AGE"),
+                    names(walk.apply(view, "DM")));
+        }
     }
 
 

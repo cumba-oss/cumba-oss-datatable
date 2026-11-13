@@ -1178,8 +1178,11 @@ public final class StoreStandardsView implements StandardsView
             Function<String, @Nullable String> aIgAbsentClass)
     {
         // Step 1 — Effective domain: SUPP/SQ → SUPPQUAL, AP* → strip prefix — the one shared
-        // ladder (F-corej-L2-06); `canonicalSdtmDomain` is its name-only projection.
-        SdtmDomainCanonicalisation canon = SdtmDomainCanonicalisation.of(aOriginalDomain);
+        // ladder (F-corej-L2-06); `canonicalSdtmDomain` is its name-only projection. An AP--
+        // dataset the IG defines under its own name (SDTMIG-AP's APDM / APRELSUB, composed into an
+        // SDTMIG 3.2-3.4 run by BaseIgView) is its own domain: the IG's definition answers it.
+        SdtmDomainCanonicalisation canon = SdtmDomainCanonicalisation.of(aOriginalDomain,
+                this::sdtmProductHasDomain);
         boolean addAP = canon.addAP();
         String effectiveDomain = canon.effectiveDomain();
         String wildcardDomain = canon.wildcardDomain();
@@ -1320,8 +1323,9 @@ public final class StoreStandardsView implements StandardsView
                 else
                 {
                     // Non-detectable, non-custom: just IG variables (with the AP identifiers for
-                    // an AP-- dataset, e.g. APDM). Mirrors Python sdtm_utilities.py:213-230,
-                    // except for the AP order (SAP-F11).
+                    // an AP-- dataset, e.g. APDM where the run reads no SDTMIG-AP definition of
+                    // it). Mirrors Python sdtm_utilities.py:213-230, except for the AP order
+                    // (SAP-F11).
                     return placeAssociatedPersonsIdentifiers(dedupeByNameKeepFirst(igList),
                             substituteAndResolve(apVars, wildcardDomain,
                                     apTag(tag(Tier.IG_DATASET, sdtmProduct))));
@@ -1381,7 +1385,10 @@ public final class StoreStandardsView implements StandardsView
             @Nullable String aForcedClass, Function<String, @Nullable String> aIgAbsentClass)
     {
         // Step 1 — Effective domain: SUPP/SQ → SUPPQUAL, AP* → strip prefix — the one shared
-        // ladder (F-corej-L2-06), identical to buildResolvedSdtm by construction.
+        // ladder (F-corej-L2-06). ⚑ The plain ladder, unlike buildResolvedSdtm's: an AP-- dataset
+        // the IG defines under its own name (SDTMIG-AP's APDM) has no Model class or dataset of
+        // its own to walk, and SDTMIG-AP 1.0 §2.1 parallels it with its subject domain, so its
+        // model side stays the parent's walk with the Associated Persons variables placed.
         SdtmDomainCanonicalisation canon = SdtmDomainCanonicalisation.of(aOriginalDomain);
         boolean addAP = canon.addAP();
         String effectiveDomain = canon.effectiveDomain();
@@ -2428,7 +2435,8 @@ public final class StoreStandardsView implements StandardsView
         {
             return Optional.empty();
         }
-        String effectiveDomain = SdtmDomainCanonicalisation.of(aDomain).effectiveDomain();
+        String effectiveDomain = SdtmDomainCanonicalisation.of(aDomain, this::sdtmProductHasDomain)
+                .effectiveDomain();
         if (DOMAIN_SUPPQUAL.equals(effectiveDomain))
         {
             return Optional.empty();

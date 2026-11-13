@@ -152,6 +152,111 @@ class BaseIgViewTest
 
 
     /**
+     * STORE-AP3: the SDTMIG versions whose model has the Associated Persons class (SDTM 1.4 and
+     * later; SDTMIG-AP 1.0 "corresponding to version 1.4") read SDTMIG-AP 1.0's datasets; no other
+     * product does, and no SENDIG.
+     */
+    @Test
+    void theAssociatedPersonsScopeIsSdtmig32To34()
+    {
+        assertEquals(Map.of("standards/sdtmig/3-2", "standards/sdtmig/ap-1-0",
+                "standards/sdtmig/3-3", "standards/sdtmig/ap-1-0", "standards/sdtmig/3-4",
+                "standards/sdtmig/ap-1-0"), BaseIgView.ASSOCIATED_PERSONS_IG);
+        assertNull(BaseIgView.associatedPersonsKeyFor("standards/sdtmig/3-1-3"));
+        assertNull(BaseIgView.associatedPersonsKeyFor("standards/sdtmig/ap-1-0"));
+        assertNull(BaseIgView.associatedPersonsKeyFor("standards/sendig/3-1"));
+        assertNull(BaseIgView.associatedPersonsKeyFor(null));
+        assertNull(BaseIgView.baseKeyFor("standards/sdtmig/ap-1-0"));
+    }
+
+
+    /**
+     * SDTMIG-AP 1.0's APDM joins the IG's Special-Purpose class (§3.3.1, "Associated Persons
+     * Special Purpose Domains") and APRELSUB its Relationship class (§4.1.1) — not the library
+     * product's one Associated Persons class, which would have taken APDM out of every rule scoped
+     * to the Special-Purpose class.
+     */
+    @Test
+    void theAssociatedPersonsDatasetsJoinTheClassesTheGuidePutsThemIn()
+    {
+        StoredProduct ig = product("standards/sdtmig/3-4", "/mdr/sdtm/2-0",
+                List.of(klass("Special-Purpose", "6", dataset("DM", "1", "STUDYID", "USUBJID")),
+                        klass("Events", "3", dataset("AE", "2", "AETERM")),
+                        klass("Relationship", "9", dataset("RELSUB", "3", "RSUBJID"))));
+        BaseIgView.Composition view = BaseIgView.composeAssociatedPersons(ig, apLike());
+
+        assertEquals(List.of("APDM", "APRELSUB"), view.addedDatasets());
+        assertEquals("standards/sdtmig/ap-1-0", view.baseKey());
+        assertEquals(List.of("DM", "APDM"), datasetsOf(view.product(), "Special-Purpose"));
+        assertEquals(List.of("RELSUB", "APRELSUB"), datasetsOf(view.product(), "Relationship"));
+        assertEquals(List.of("Special-Purpose", "Events", "Relationship"),
+                view.product().classes().stream().map(StoredClass::name).toList(),
+                "no Associated Persons class");
+        assertEquals(Map.of("APDM", "4", "APRELSUB", "5"), addedOrdinals(view));
+        assertEquals(dataset(apLike(), "APDM").variables(),
+                dataset(view.product(), "APDM").variables(), "the guide's definition, whole");
+        assertEquals(ig.key(), view.product().key());
+        assertEquals(ig.modelHref(), view.product().modelHref());
+    }
+
+
+    /** An IG without a Relationship class gets one, after its own classes (as compose does). */
+    @Test
+    void anAssociatedPersonsClassTheIgLacksIsAddedAfterItsClasses()
+    {
+        StoredProduct ig = product("standards/sdtmig/3-2", "/mdr/sdtm/1-4",
+                List.of(klass("Special-Purpose", "6", dataset("DM", "1", "STUDYID"))));
+        StoredProduct product = BaseIgView.composeAssociatedPersons(ig, apLike()).product();
+
+        assertEquals(List.of("Special-Purpose", "Relationship"),
+                product.classes().stream().map(StoredClass::name).toList());
+        assertEquals("7", classNamed(product, "Relationship").ordinal());
+        assertEquals(List.of("DM", "APDM"), datasetsOf(product, "Special-Purpose"));
+    }
+
+
+    /** A dataset the run's IG already prints keeps the IG's own definition. */
+    @Test
+    void anAssociatedPersonsDatasetTheIgPrintsKeepsTheIgs()
+    {
+        StoredProduct ig = product("standards/sdtmig/3-4", "/mdr/sdtm/2-0",
+                List.of(klass("Special-Purpose", "6", dataset("APDM", "1", "STUDYID", "OWN")),
+                        klass("Relationship", "9", dataset("APRELSUB", "2", "STUDYID"))));
+        BaseIgView.Composition view = BaseIgView.composeAssociatedPersons(ig, apLike());
+
+        assertSame(ig, view.product());
+        assertTrue(view.addedDatasets().isEmpty());
+    }
+
+
+    /**
+     * The SDTMIG-AP 1.0 library product's shape: one Associated Persons class holding APDM and
+     * APRELSUB, plus a dataset the class map does not name (it keeps its own class).
+     */
+    static StoredProduct apLike()
+    {
+        return product("standards/sdtmig/ap-1-0", "/mdr/sdtm/1-4",
+                List.of(klass("Associated Persons", "1",
+                        dataset("APDM", "1", "STUDYID", "DOMAIN", "APID", "RSUBJID", "SREL"),
+                        dataset("APRELSUB", "2", "STUDYID", "APID", "RSUBJID", "SREL"))));
+    }
+
+
+    @Test
+    void aDatasetTheClassMapDoesNotNameKeepsItsLibraryClass()
+    {
+        StoredProduct ap = product("standards/sdtmig/ap-1-0", "/mdr/sdtm/1-4",
+                List.of(klass("Associated Persons", "1", dataset("APXX", "1", "APID"))));
+        StoredProduct ig = product("standards/sdtmig/3-4", "/mdr/sdtm/2-0",
+                List.of(klass("Special-Purpose", "6", dataset("DM", "1", "STUDYID"))));
+        StoredProduct product = BaseIgView.composeAssociatedPersons(ig, ap).product();
+
+        assertEquals(List.of("APXX"), datasetsOf(product, "Associated Persons"));
+        assertEquals("7", classNamed(product, "Associated Persons").ordinal());
+    }
+
+
+    /**
      * CJ-2 W5 (SIDEFX / RETVAL): within one base class the missing datasets come in BASE ORDINAL
      * order, not in the order the class lists them.
      */

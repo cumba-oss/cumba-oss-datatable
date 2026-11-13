@@ -123,7 +123,7 @@ public final class StandardsMetadata
         }
         return store.product(igKey).map(stored ->
         {
-            StoredProduct ig = withBaseIgView(store, stored);
+            StoredProduct ig = withAssociatedPersonsIg(store, withBaseIgView(store, stored));
             StoredProduct model = modelFor(store, ig);
             List<StoredCtPackage> packages = new ArrayList<>();
             for (String id : aRequest.ctPackageIds())
@@ -295,6 +295,38 @@ public final class StandardsMetadata
         LOGGER.log(System.Logger.Level.DEBUG,
                 "Base-IG view: {0} reads {1} dataset(s) from {2}: {3}", aIg.key(),
                 view.addedDatasets().size(), baseKey, view.addedDatasets());
+        return view.product();
+    }
+
+
+    /**
+     * {@code STORE-AP3} — an SDTMIG 3.2 / 3.3 / 3.4 product gets the datasets SDTMIG-AP 1.0 defines
+     * and it does not print ({@code APDM}, {@code APRELSUB}; {@link BaseIgView}'s Associated
+     * Persons composition); every other product is returned as given. The data side of the same
+     * seam {@link BaseIgView#productOf} composes for the other readers. A store without the
+     * Associated Persons IG answers today's product (logged at DEBUG: the {@code AP--} datasets
+     * keep their parent's walk), never a failed run.
+     */
+    private static StoredProduct withAssociatedPersonsIg(MetadataStore store, StoredProduct aIg)
+    {
+        String apKey = BaseIgView.associatedPersonsKeyFor(aIg.key());
+        if (apKey == null)
+        {
+            return aIg;
+        }
+        Optional<StoredProduct> ap = store.product(apKey);
+        if (ap.isEmpty())
+        {
+            LOGGER.log(System.Logger.Level.DEBUG,
+                    "Metadata store does not hold {1}; {0} reads no SDTMIG-AP dataset definition "
+                            + "(APDM / APRELSUB keep their parent domain's walk).",
+                    aIg.key(), apKey);
+            return aIg;
+        }
+        BaseIgView.Composition view = BaseIgView.composeAssociatedPersons(aIg, ap.get());
+        LOGGER.log(System.Logger.Level.DEBUG,
+                "Associated Persons view: {0} reads {1} dataset(s) from {2}: {3}", aIg.key(),
+                view.addedDatasets().size(), apKey, view.addedDatasets());
         return view.product();
     }
 

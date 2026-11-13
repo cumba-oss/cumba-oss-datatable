@@ -1,6 +1,7 @@
 package net.cumba.cdisc.metadata.store.standards;
 
 import java.util.Locale;
+import java.util.function.Predicate;
 
 /**
  * F-corej-L2-06 — the ONE copy of the SDTM domain-canonicalisation ladder, step 1 of both model
@@ -53,5 +54,32 @@ public record SdtmDomainCanonicalisation(String effectiveDomain, String wildcard
             addAP = true;
         }
         return new SdtmDomainCanonicalisation(effectiveDomain, wildcardDomain, addAP);
+    }
+
+
+    /**
+     * Canonicalises a dataset's own name against the bound IG: as {@link #of(String)}, except that
+     * an {@code AP--} name the IG defines under that name is its own domain — not stripped to its
+     * parent, no {@code AP--} additions. That is SDTMIG-AP 1.0's {@code APDM} and {@code APRELSUB}
+     * once an SDTMIG run reads them ({@code BaseIgView}'s Associated Persons composition): the
+     * guide specifies both datasets in full, so neither is judged against the {@code DM} /
+     * {@code RELSUB} walk with the Associated Persons variables placed on it.
+     *
+     * @param aOriginalDomain
+     *            the dataset's own (possibly derived) name
+     * @param aIgDefines
+     *            whether the bound IG defines a dataset of that name
+     * @return its three step-1 facts
+     */
+    public static SdtmDomainCanonicalisation of(String aOriginalDomain,
+            Predicate<String> aIgDefines)
+    {
+        SdtmDomainCanonicalisation canon = of(aOriginalDomain);
+        if (canon.addAP() && !DOMAIN_SUPPQUAL.equals(canon.effectiveDomain())
+                && aIgDefines.test(aOriginalDomain))
+        {
+            return new SdtmDomainCanonicalisation(aOriginalDomain, aOriginalDomain, false);
+        }
+        return canon;
     }
 }

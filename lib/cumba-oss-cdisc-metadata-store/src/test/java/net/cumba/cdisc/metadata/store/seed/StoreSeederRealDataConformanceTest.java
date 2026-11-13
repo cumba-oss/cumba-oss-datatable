@@ -21,12 +21,14 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
+import net.cumba.cdisc.metadata.store.BaseIgView;
 import net.cumba.cdisc.metadata.store.MetadataStore;
 import net.cumba.cdisc.metadata.store.RealCorpusLocator;
 import net.cumba.cdisc.metadata.store.StoreProvenance;
 import net.cumba.cdisc.metadata.store.StoredClass;
 import net.cumba.cdisc.metadata.store.StoredDataset;
 import net.cumba.cdisc.metadata.store.StoredProduct;
+import net.cumba.cdisc.metadata.store.StoredVariable;
 import net.cumba.cdisc.metadata.store.pickle.LocalPickleSource;
 import net.cumba.cdisc.metadata.store.pickle.PickleCache;
 import net.cumba.cdisc.metadata.store.pickle.PickleCacheSeeder;
@@ -235,7 +237,10 @@ class StoreSeederRealDataConformanceTest
                         String what = key + (modelWalk ? " A " : " B ");
                         assertOneIdentifierBlock(walk(view, domain, modelWalk), what + domain);
                         List<StandardVariable> ap = walk(view, "AP" + domain, modelWalk);
-                        if (names(ap).contains("RSUBJID"))
+                        // an AP-- dataset the run's IG defines (SDTMIG-AP's APDM, STORE-AP3) is
+                        // answered by its own definition on the IG walk: nothing is placed there
+                        boolean placed = modelWalk || !view.igDefinesDomain("AP" + domain);
+                        if (placed && names(ap).contains("RSUBJID"))
                         {
                             assertTailAfterTheBlock(ap, what + "AP" + domain);
                             versionsWithTail.add(version);
@@ -248,6 +253,94 @@ class StoreSeederRealDataConformanceTest
         assertTrue(versionsWithTail.size() >= 3 && walks > 0,
                 "the real seed must give the AP tail on SDTMIG 3.2 and later: " + versionsWithTail
                         + ", " + walks + " walks");
+    }
+
+
+    /**
+     * STORE-AP3: an SDTMIG 3.2 / 3.3 / 3.4 run reads SDTMIG-AP 1.0's own {@code APDM} and
+     * {@code APRELSUB} definitions — through the data side ({@link StandardsMetadata#bind}) and the
+     * product seam the Define-XML side and the rule editor read ({@link BaseIgView#productOf}).
+     * Before, both were bound nowhere: {@code APDM} was walked as {@code DM} (minus the
+     * subject-only identifiers) and its conforming examples drew required-variable findings for
+     * {@code SUBJID}, {@code SITEID}, {@code SEX} and {@code COUNTRY}. {@code APDM} sits in the
+     * Special-Purpose class (SDTMIG-AP §3.3.1), {@code APRELSUB} in the Relationship class
+     * (§4.1.1). An SDTMIG 3.1.x run (SDTM Model 1.2 / 1.3, no Associated Persons class) reads
+     * neither.
+     */
+    @Test
+    void anSdtmig32To34RunReadsTheApIgsOwnApdmAndAprelsub() throws IOException
+    {
+        assumeTrue(RealCorpusLocator.locate().isPresent(), RealCorpusLocator.ABSENT_MESSAGE);
+        PickleSeed seed = pickleSeed(RealCorpusLocator.locate().orElseThrow());
+        Set<String> bound = new TreeSet<>();
+        try (MetadataStore store = MetadataStore.open(seed.store()))
+        {
+            StoredProduct ap = store.product("standards/sdtmig/ap-1-0").orElseThrow();
+            for (String key : store.productCatalogue())
+            {
+                if (!key.matches("standards/sdtmig/\\d+(-\\d+)+"))
+                {
+                    continue;
+                }
+                String version = key.substring(key.lastIndexOf('/') + 1);
+                StoreStandardsView view = StandardsMetadata
+                        .bind(store, StandardsRequest.sdtm("sdtmig", version, List.of()))
+                        .orElseThrow(() -> new AssertionError("no binding for " + key)).view();
+                StoredProduct seam = BaseIgView.productOf(store, key).orElseThrow();
+                boolean modelHasAp = !version.startsWith("3-1");
+                for (String name : List.of("APDM", "APRELSUB"))
+                {
+                    assertEquals(modelHasAp, view.igDefinesDomain(name), key + " " + name);
+                    assertEquals(modelHasAp, datasetNamed(seam, name) != null,
+                            key + " " + name + " through BaseIgView.productOf");
+                    if (!modelHasAp)
+                    {
+                        continue;
+                    }
+                    StoredDataset def = datasetNamed(ap, name);
+                    assertNotNull(def, name);
+                    assertEquals(
+                            StandardVariable.byOrdinal(def.variables()).stream()
+                                    .map(StoredVariable::name).toList(),
+                            names(view.standardVariables(name, _ -> null)),
+                            key + " " + name + ": the SDTMIG-AP definition");
+                    assertEquals(StandardVariable.byOrdinal(def.variables()).stream()
+                            .filter(v -> "Req".equals(v.core())).map(StoredVariable::name).toList(),
+                            view.requiredVariables(name, _ -> null), key + " " + name + " Req");
+                }
+                if (modelHasAp)
+                {
+                    assertEquals("Special-Purpose", view.productClass("APDM").value().orElseThrow(),
+                            key);
+                    assertEquals("Relationship",
+                            view.productClass("APRELSUB").value().orElseThrow(), key);
+                    List<String> required = view.requiredVariables("APDM", _ -> null);
+                    assertTrue(
+                            !required.contains("SUBJID") && !required.contains("SITEID")
+                                    && !required.contains("SEX") && !required.contains("COUNTRY"),
+                            key + " APDM required " + required);
+                    bound.add(version);
+                }
+            }
+        }
+        assertEquals(Set.of("3-2", "3-3", "3-4"), bound,
+                "the real seed carries SDTMIG 3.2, 3.3 and 3.4");
+    }
+
+
+    private static @Nullable StoredDataset datasetNamed(StoredProduct aProduct, String aName)
+    {
+        for (StoredClass c : aProduct.classes())
+        {
+            for (StoredDataset d : c.datasets())
+            {
+                if (aName.equals(d.name()))
+                {
+                    return d;
+                }
+            }
+        }
+        return null;
     }
 
 
