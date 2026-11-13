@@ -4,6 +4,7 @@ package net.cumba.datatable.impl.merge;
 // Edit in cumba-datatable, then copy; check_oss_identity.py fails on any divergence.
 
 import java.util.List;
+import java.util.Map;
 import net.cumba.datatable.AbstractDataTable;
 import net.cumba.datatable.DataTableColumnMeta;
 import net.cumba.datatable.DataTableMeta;
@@ -35,6 +36,9 @@ final class SuppPart extends AbstractDataTable implements RowSourced
 
     private final @Nullable IDataBufferNumeric[] maps;
 
+    /** Per column, base row → the members holding that row's {@code -2} (split SUPP only). */
+    private final List<Map<Integer, int[]>> heldBy;
+
     private final IDataValue[] unavailable;
 
     private final long rowCount;
@@ -57,15 +61,20 @@ final class SuppPart extends AbstractDataTable implements RowSourced
      * @param aMaps
      *            per column, base row → supplemental row ({@code -1} = none), or {@code null} for
      *            an all-unsupplied column.
+     * @param aHeldBy
+     *            per column, base row → the stacked members, ascending, whose rows make that row's
+     *            {@code -2} ({@link SuppMatcher.QnamColumn#heldBy}); empty maps when nothing is
+     *            stacked.
      */
     SuppPart(String aName, long aRowCount, IDataTable aSupp, int aQvalIdx,
             @Nullable IDataBufferNumeric aBaseMap, List<DataTableColumnMeta> aColumns,
-            @Nullable IDataBufferNumeric[] aMaps)
+            @Nullable IDataBufferNumeric[] aMaps, List<Map<Integer, int[]>> aHeldBy)
     {
         supp = aSupp;
         qvalIdx = aQvalIdx;
         baseMap = aBaseMap;
         maps = aMaps.clone();
+        heldBy = List.copyOf(aHeldBy);
         rowCount = aRowCount;
         unavailable = new IDataValue[aColumns.size()];
         for (int i = 0; i < unavailable.length; i++)
@@ -110,17 +119,20 @@ final class SuppPart extends AbstractDataTable implements RowSourced
     }
 
 
+    /** The base row of a merged row, {@code -1} when the row has no base record. */
+    private long baseRowOf(long aRow)
+    {
+        ensureValidRow(aRow);
+        return baseMap == null ? aRow : baseMap.getValueAsLong((int) aRow);
+    }
+
+
     /** The supplemental row of a cell, or {@code -1} when the cell is not supplied. */
     private long suppRowOf(long aRow, int aColumn)
     {
-        ensureValidRow(aRow);
+        long baseRow = baseRowOf(aRow);
         IDataBufferNumeric map = maps[ensureValidColumn(aColumn)];
-        if (map == null)
-        {
-            return -1;
-        }
-        long baseRow = baseMap == null ? aRow : baseMap.getValueAsLong((int) aRow);
-        if (baseRow < 0)
+        if (map == null || baseRow < 0)
         {
             return -1;
         }
@@ -147,10 +159,12 @@ final class SuppPart extends AbstractDataTable implements RowSourced
      * </p>
      * <p>
      * A split domain's SUPP data sets are stacked ({@link UnionDataTable}): a supplied cell steps
-     * into the stack, which names the member; a code names <b>every member</b>, in member order,
-     * never the stack (R-MRN-a M1, MRN-R2 "a split SUPP names the member"): {@code -1} is true of
-     * each member, and a {@code -2} is the part's, its rows in one member or across them. The step
-     * hands no label, so every record of the part carries the part's own (outer) label.
+     * into the stack, which names the member; a code names members, in member order, never the
+     * stack (R-MRN-a M1, MRN-R2 "a split SUPP names the member"): {@code -1} names <b>every
+     * member</b>, as it is true of each, and a {@code -2} names <b>the members holding its rows</b>
+     * - one when the duplicate or conflict lies in one member, each when it spans them (RV-DBFOLD
+     * L1). The step hands no label, so every record of the part carries the part's own (outer)
+     * label.
      * </p>
      */
     @Override
@@ -166,9 +180,20 @@ final class SuppPart extends AbstractDataTable implements RowSourced
             long suppRow = suppRowOf(aRow, i);
             if (suppRow < 0 && split != null)
             {
-                for (int m = 0; m < split.memberCount(); m++)
+                int[] holders = suppRow == -2 ? heldBy.get(i).get((int) baseRowOf(aRow)) : null;
+                if (holders == null)
                 {
-                    aSink.accept(split.member(m), suppRow, null, name);
+                    for (int m = 0; m < split.memberCount(); m++)
+                    {
+                        aSink.accept(split.member(m), suppRow, null, name);
+                    }
+                }
+                else
+                {
+                    for (int m : holders)
+                    {
+                        aSink.accept(split.member(m), suppRow, null, name);
+                    }
                 }
             }
             else

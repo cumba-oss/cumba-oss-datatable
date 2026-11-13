@@ -285,8 +285,9 @@ class MergedTableRowSourcesTest
     /**
      * MRN-T3, a split SUPP (R-MRN-a M1, MRN-R2, MRN-D12): a supplied record names the member and
      * the member's row, and keeps the QNAM of the column it serves (confirmation look L2); a
-     * negative code names every member, never the stacked union; every record of the part carries
-     * the part's label, so a reader groups the part's records into one line.
+     * {@code -1} names every member and a {@code -2} each member holding its rows, never the
+     * stacked union; every record of the part carries the part's label, so a reader groups the
+     * part's records into one line.
      */
     @Test
     void splitSupp_namesTheMemberAndItsRow_andKeepsTheQnam()
@@ -306,7 +307,7 @@ class MergedTableRowSourcesTest
                 allRows(t));
         assertStepAgreesWithPartRows(t);
 
-        // a QNAM qualified by a row in each member is a duplicate of the part: -2 on every member
+        // a QNAM qualified by a row in each member is a duplicate held by both: -2 on each member
         IDataTable twice = table("SUPPQS36", SUPP_HEADER, "S1,QS,01-001,QSSEQ,1,QX,x,split",
                 "S1,QS,01-001,QSSEQ,2,QSSTRF,Start,BEFORE");
         MergedTable d = MergedTables
@@ -320,6 +321,48 @@ class MergedTableRowSourcesTest
                                 rec("SUPPQS36", "QS36", 1, "QSSTRF"))),
                 allRows(d));
         assertStepAgreesWithPartRows(d);
+    }
+
+
+    /**
+     * MRN-R2 "a split SUPP names the member" for a {@code -2} too (RV-DBFOLD L1): a duplicate or a
+     * subject-/record-level conflict held by rows of ONE member names that member only, so a reader
+     * shows it under the member that holds it; {@code -1} still names every member.
+     */
+    @Test
+    void splitSupp_aCodeHeldByOneMember_namesOnlyThatMember()
+    {
+        IDataTable qs36 = table("QS36", "STUDYID,DOMAIN,USUBJID,QSSEQ:N", "S1,QS,01-001,1",
+                "S1,QS,01-001,2");
+        IDataTable suppqs36 = table("SUPPQS36", SUPP_HEADER, "S1,QS,01-001,QSSEQ,2,QX,x,split",
+                "S1,QS,01-001,QSSEQ,2,QSSTRF,Start,BEFORE");
+        // QX qualifies QS36 row 0 twice, both rows in SUPPQS
+        IDataTable suppqs = table("SUPPQS", SUPP_HEADER, "S1,QS,01-001,QSSEQ,1,QX,x,domain",
+                "S1,QS,01-001,QSSEQ,1,QX,y,again");
+        MergedTable t = MergedTables.build(
+                request(qs36, suppqs36, suppqs).supp(SuppMergeSpec.builder().build()).build());
+        assertEquals(List.of(
+                List.of(rec("QS36", null, 0), rec("SUPPQS", "QS36", -2, "QX"),
+                        rec("SUPPQS36", "QS36", -1, "QSSTRF"), rec("SUPPQS", "QS36", -1, "QSSTRF")),
+                List.of(rec("QS36", null, 1), rec("SUPPQS36", "QS36", 0, "QX"),
+                        rec("SUPPQS36", "QS36", 1, "QSSTRF"))),
+                allRows(t));
+        assertStepAgreesWithPartRows(t);
+
+        // a subject-level and a record-level row of one subject, both in SUPPQS: every record of
+        // the subject reads -2, named under SUPPQS only
+        IDataTable qxOnly = table("SUPPQS36", SUPP_HEADER, "S1,QS,01-001,QSSEQ,2,QX,x,split");
+        IDataTable conflict = table("SUPPQS", SUPP_HEADER, "S1,QS,01-001,,,QSSTRF,Start,AFTER",
+                "S1,QS,01-001,QSSEQ,1,QSSTRF,Start,BEFORE");
+        MergedTable c = MergedTables.build(
+                request(qs36, qxOnly, conflict).supp(SuppMergeSpec.builder().build()).build());
+        assertEquals(List.of(
+                List.of(rec("QS36", null, 0), rec("SUPPQS36", "QS36", -1, "QX"),
+                        rec("SUPPQS", "QS36", -1, "QX"), rec("SUPPQS", "QS36", -2, "QSSTRF")),
+                List.of(rec("QS36", null, 1), rec("SUPPQS36", "QS36", 0, "QX"),
+                        rec("SUPPQS", "QS36", -2, "QSSTRF"))),
+                allRows(c));
+        assertStepAgreesWithPartRows(c);
     }
 
 

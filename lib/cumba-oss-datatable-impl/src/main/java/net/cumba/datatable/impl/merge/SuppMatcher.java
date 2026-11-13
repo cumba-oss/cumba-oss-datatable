@@ -4,6 +4,7 @@ package net.cumba.datatable.impl.merge;
 // Edit in cumba-datatable, then copy; check_oss_identity.py fails on any divergence.
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -92,10 +93,22 @@ final class SuppMatcher
      *            the {@code MERGE_ERROR} message, or {@code null} when the column is clean.
      * @param errorRows
      *            the offending supplemental rows (0-based), for the issue.
+     * @param heldBy
+     *            for stacked supplemental datasets ({@link UnionDataTable}, more than one member)
+     *            only: base row → the members, ascending, whose rows make that row's {@code -2}
+     *            (MRN-R2 "a split SUPP names the member", RV-DBFOLD L1); empty otherwise. Sparse:
+     *            only a duplicate or conflicting row has an entry.
      */
     record QnamColumn(String qnam, @Nullable String label, @Nullable IDataBufferNumeric map,
-            @Nullable String error, List<Long> errorRows)
+            @Nullable String error, List<Long> errorRows, Map<Integer, int[]> heldBy)
     {
+
+        /** A column with no {@code -2} named by member. */
+        QnamColumn(String qnam, @Nullable String label, @Nullable IDataBufferNumeric map,
+                @Nullable String error, List<Long> errorRows)
+        {
+            this(qnam, label, map, error, errorRows, Map.of());
+        }
     }
 
 
@@ -266,6 +279,12 @@ final class SuppMatcher
 
         private final LongFunction<String> rowLabel;
 
+        /**
+         * The stacked supplemental datasets when more than one is stacked, else {@code null}: a
+         * {@code -2} then records which members hold its rows ({@link QnamColumn#heldBy}).
+         */
+        private final @Nullable UnionDataTable split;
+
         /** The one probe key, re-aimed per lookup (L5). */
         private final ProbeKey probe = new ProbeKey(0, "");
 
@@ -280,6 +299,7 @@ final class SuppMatcher
             qvalIdx = aQvalIdx;
             baseRows = Math.toIntExact(aBase.getRowCount());
             rowLabel = rowLabelOf(aSupp);
+            split = aSupp instanceof UnionDataTable u && u.memberCount() > 1 ? u : null;
             fullIdOfRow = new int[baseRows];
             plainIdOfRow = new int[baseRows];
             for (int r = 0; r < baseRows; r++)
@@ -395,14 +415,18 @@ final class SuppMatcher
             // Case 3: a subject-level and a record-level row for one subject — every record of
             // that subject is unsupplied and the issue names both rows.
             Set<Integer> conflicted = new LinkedHashSet<>();
+            // per conflicted subject, the members holding its conflicting rows (split SUPP only)
+            Map<Integer, int[]> conflictHeldBy = new HashMap<>();
             for (int id : recordSubjects)
             {
                 if (!subjectLevel.get(id).isEmpty())
                 {
                     conflicted.add(id);
+                    BitSet members = new BitSet();
                     for (Keyed k : subjectLevel.get(id))
                     {
                         problems.conflicts.add(k.entry().row());
+                        markMember(members, k);
                     }
                     for (IdvarGroup g : recordGroups.values())
                     {
@@ -413,9 +437,14 @@ final class SuppMatcher
                                 for (Keyed k : e.getValue())
                                 {
                                     problems.conflicts.add(k.entry().row());
+                                    markMember(members, k);
                                 }
                             }
                         }
+                    }
+                    if (split != null)
+                    {
+                        conflictHeldBy.put(id, members.stream().toArray());
                     }
                 }
             }
@@ -427,12 +456,17 @@ final class SuppMatcher
             map.setExpectedSize(baseRows);
             List<Keyed> hits = new ArrayList<>(2);
             boolean anyConflict = !conflicted.isEmpty();
+            Map<Integer, int[]> heldBy = new HashMap<>();
             for (int r = 0; r < baseRows; r++)
             {
                 int fid = fullIdOfRow[r];
                 if (anyConflict && conflicted.contains(fid))
                 {
                     map.addValue(-2);
+                    if (split != null)
+                    {
+                        heldBy.put(r, conflictHeldBy.get(fid));
+                    }
                     continue;
                 }
                 hits.clear();
@@ -450,14 +484,30 @@ final class SuppMatcher
                 else
                 {
                     map.addValue(-2);
+                    BitSet members = new BitSet();
                     for (Keyed k : hits)
                     {
                         problems.duplicates.add(k.entry().row());
+                        markMember(members, k);
+                    }
+                    if (split != null)
+                    {
+                        heldBy.put(r, members.stream().toArray());
                     }
                 }
             }
             String error = problems.message(suppName, aQnam, KeyedMatcher.nameOf(base), rowLabel);
-            return new QnamColumn(aQnam, label, map, error, problems.rows());
+            return new QnamColumn(aQnam, label, map, error, problems.rows(), heldBy);
+        }
+
+
+        /** Marks the stacked member holding the entry's row; nothing when nothing is stacked. */
+        private void markMember(BitSet aMembers, Keyed aKeyed)
+        {
+            if (split != null)
+            {
+                aMembers.set(split.memberOf(aKeyed.entry().row()));
+            }
         }
 
 

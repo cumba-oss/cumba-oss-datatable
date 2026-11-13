@@ -1076,6 +1076,7 @@ final class MergeBuilder
         List<DataTableColumnMeta> columns = new ArrayList<>();
         @Nullable
         IDataBufferNumeric[] maps = new IDataBufferNumeric[result.columns().size()];
+        List<Map<Integer, int[]>> heldBy = new ArrayList<>(maps.length);
         int i = 0;
         for (SuppMatcher.QnamColumn qc : result.columns())
         {
@@ -1097,12 +1098,13 @@ final class MergeBuilder
             }
             columns.add(b.build());
             maps[i] = qc.map();
+            heldBy.add(qc.heldBy());
             i++;
         }
         int first = columnsSoFar(aTables);
         int tableIndex = aTables.size();
         aTables.add(new SuppPart(partName.toString(), aRows, supp, result.qvalIdx(),
-                aPending.baseMap(), columns, maps));
+                aPending.baseMap(), columns, maps, heldBy));
         aParts.add(new MergedPart(MergeKind.SUPP, aPending.qualifier(), partName.toString(), first,
                 columns.size(), -1, tableIndex));
         return result;
