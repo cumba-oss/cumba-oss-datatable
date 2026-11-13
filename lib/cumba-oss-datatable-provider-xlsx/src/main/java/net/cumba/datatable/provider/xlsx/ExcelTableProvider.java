@@ -595,21 +595,15 @@ public class ExcelTableProvider extends AbstractDataTableProvider
     private static int[] determineColumns(Row aRow)
     {
         int firstIdx = aRow.getFirstCellNum();
-        int lastIdx = aRow.getLastCellNum();
         if (firstIdx < 0)
         {
             return new int[0];
         }
-        // lastIdx <= firstIdx needs no guard of its own: the loop below then runs zero times.
-
+        // The first blank or absent cell terminates the contiguous header range. No upper bound
+        // of its own: past the row's last cell getCell answers null, which is not a header cell.
         List<Integer> headerIndices = new ArrayList<>();
-        for (int idx = firstIdx; idx < lastIdx; idx++)
+        for (int idx = firstIdx; isHeaderCell(aRow.getCell(idx)); idx++)
         {
-            if (!isHeaderCell(aRow.getCell(idx)))
-            {
-                // First blank cell terminates the contiguous header range.
-                break;
-            }
             headerIndices.add(idx);
         }
         return headerIndices.stream().mapToInt(Integer::intValue).toArray();
@@ -857,6 +851,9 @@ public class ExcelTableProvider extends AbstractDataTableProvider
     private static final class FormatVotes
     {
 
+        /** The key of a cell without a style: General, by the built-in code of id 0. */
+        private static final String NO_STYLE_KEY = ExcelFormatMapping.comparisonKey(0, null);
+
         private final @Nullable String[] keys;
 
         private final boolean[] mixed;
@@ -890,14 +887,17 @@ public class ExcelTableProvider extends AbstractDataTableProvider
         }
 
 
+        /**
+         * The key of a cell's style. A cell without a style (none in the workbook, or a style index
+         * past its last one) is General; it never takes the cached key of format id 0, which a
+         * workbook may redefine.
+         */
         private String keyOf(@Nullable CellStyle aStyle)
         {
-            if (aStyle == null)
-            {
-                return ExcelFormatMapping.comparisonKey(0, null);
-            }
-            return keyByFormatId.computeIfAbsent((int) aStyle.getDataFormat(),
-                    id -> ExcelFormatMapping.comparisonKey(id, aStyle.getDataFormatString()));
+            return aStyle == null ? NO_STYLE_KEY
+                    : keyByFormatId.computeIfAbsent((int) aStyle.getDataFormat(),
+                            id -> ExcelFormatMapping.comparisonKey(id,
+                                    aStyle.getDataFormatString()));
         }
 
 
@@ -1384,13 +1384,13 @@ public class ExcelTableProvider extends AbstractDataTableProvider
          */
         Object dateCell(int aColumn)
         {
-            MissingValue missing = temporalMissing(aColumn);
-            if (missing != null)
+            if (isTemporalMissing(aColumn))
             {
-                return missing;
+                return MissingValue.MIS;
             }
             double d = dateSasSeconds[aColumn];
-            return Double.isNaN(d) ? MissingValue.MIS_ERROR : d;
+            return values[aColumn] instanceof Double && !Double.isNaN(d) ? d
+                    : MissingValue.MIS_ERROR;
         }
 
 
@@ -1416,10 +1416,9 @@ public class ExcelTableProvider extends AbstractDataTableProvider
          */
         Object timeCell(int aColumn)
         {
-            MissingValue missing = temporalMissing(aColumn);
-            if (missing != null)
+            if (isTemporalMissing(aColumn))
             {
-                return missing;
+                return MissingValue.MIS;
             }
             if (values[aColumn] instanceof Double serial && serial >= 0
                     && serial < FIRST_SERIAL_PAST_EXCEL_MAX_DATE)
@@ -1431,28 +1430,21 @@ public class ExcelTableProvider extends AbstractDataTableProvider
 
 
         /**
-         * The missing value a date, date-time or time cell reads as before any conversion:
-         * {@link MissingValue#MIS_ERROR} for an {@link Unreadable} cell and an error cell other
-         * than {@code #N/A}, {@link MissingValue#MIS} for {@code #N/A}, a blank cell and the text
-         * {@code NA} (CX-D48); {@code null} for a cell that holds something to convert.
+         * Whether a date, date-time or time cell reads as {@link MissingValue#MIS} before any
+         * conversion: a blank cell, the text {@code NA} and the error cell {@code #N/A} (CX-D48).
+         * Every other cell that holds no {@link Double} - an {@link Unreadable} cell, any other
+         * error cell, text - is {@link MissingValue#MIS_ERROR}, which the callers return for
+         * whatever they cannot convert.
          */
-        private @Nullable MissingValue temporalMissing(int aColumn)
+        private boolean isTemporalMissing(int aColumn)
         {
             @Nullable
             Object val = values[aColumn];
-            if (val instanceof Unreadable)
-            {
-                return MissingValue.MIS_ERROR;
-            }
             if (val instanceof ErrorCell err)
             {
-                return err.isNotAvailable() ? MissingValue.MIS : MissingValue.MIS_ERROR;
+                return err.isNotAvailable();
             }
-            if (val == null || isBlankText(val) || isNaText(val))
-            {
-                return MissingValue.MIS;
-            }
-            return null;
+            return val == null || isBlankText(val) || isNaText(val);
         }
 
 

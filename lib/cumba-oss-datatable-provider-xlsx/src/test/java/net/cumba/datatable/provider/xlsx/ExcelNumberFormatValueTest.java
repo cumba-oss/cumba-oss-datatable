@@ -25,7 +25,9 @@ import net.cumba.datatable.metadata.IDataTableMetadata;
 import net.cumba.datatable.metadata.IMetadataLibrary;
 import net.cumba.datatable.testkit.TestMetadataFixtures;
 import net.cumba.datatable.values.DataValueType;
+import net.cumba.datatable.values.MissingValue;
 import org.apache.poi.ss.usermodel.CellStyle;
+import org.apache.poi.ss.usermodel.FormulaError;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
@@ -289,6 +291,63 @@ class ExcelNumberFormatValueTest
         DataTableColumnMeta col = table.getMetaData().getColumn(0);
         assertEquals("32.2", col.getDisplayFormat());
         assertEquals(2.25, (double) table.getValue(1, 0), 0.0);
+    }
+
+
+    /**
+     * A TIME column's edges (XF-1b): serial {@code 0} is midnight, {@code 0} seconds; the first
+     * serial past Excel's last date and a negative serial are no time ({@code MIS_ERROR}); a blank
+     * cell, the text {@code NA} and {@code #N/A} are {@code MIS}, any other error cell
+     * {@code MIS_ERROR} (CX-D48), as in a date column.
+     */
+    @Test
+    void aTimeColumnReadsItsRangeEdgesAndMissingCellsLikeADateColumn() throws Exception
+    {
+        URI uri = workbook(wb ->
+        {
+            Sheet s = wb.createSheet(SHEET);
+            s.createRow(0).createCell(0).setCellValue("TM");
+            CellStyle time = style(wb, "hh:mm:ss");
+            cell(s.createRow(1), 0, time, 0.75);
+            cell(s.createRow(2), 0, time, 0.0);
+            cell(s.createRow(3), 0, time, 2_958_466.0);
+            cell(s.createRow(4), 0, time, 2_958_465.5);
+            cell(s.createRow(5), 0, time, -0.25);
+            s.createRow(6);
+            s.createRow(7).createCell(0).setCellValue("NA");
+            s.createRow(8).createCell(0).setCellErrorValue(FormulaError.NA.getCode());
+            s.createRow(9).createCell(0).setCellErrorValue(FormulaError.DIV0.getCode());
+        });
+        IDataTable table = new ExcelTableProvider().provide(uri, ExcelProviderSupplier.FI_XLSX);
+
+        assertEquals("TOD8.", table.getMetaData().getColumn(0).getDisplayFormat());
+        assertAll(() -> assertEquals(64_800.0, table.getValue(0, 0)),
+                () -> assertEquals(0.0, table.getValue(1, 0), "midnight is a time"),
+                () -> assertEquals(MissingValue.MIS_ERROR, table.getValue(2, 0),
+                        "the first serial past 9999-12-31"),
+                () -> assertEquals(2_958_465.5 * 86_400, table.getValue(3, 0),
+                        "the last half day Excel holds"),
+                () -> assertEquals(MissingValue.MIS_ERROR, table.getValue(4, 0), "negative"),
+                () -> assertEquals(MissingValue.MIS, table.getValue(5, 0), "blank"),
+                () -> assertEquals(MissingValue.MIS, table.getValue(6, 0), "NA"),
+                () -> assertEquals(MissingValue.MIS, table.getValue(7, 0), "#N/A"),
+                () -> assertEquals(MissingValue.MIS_ERROR, table.getValue(8, 0), "#DIV/0!"));
+    }
+
+
+    /**
+     * A date-time keeps its milliseconds: 12:00:00.250 on 2023-03-15 is SAS second 1 994 500
+     * 800.25, not .75 before it and not 250 seconds after it.
+     */
+    @Test
+    void aDateTimeKeepsItsMilliseconds() throws Exception
+    {
+        double serial = 45_000.5 + 0.25 / 86_400;
+        URI uri = workbook(wb -> column(wb, "DTM", "yyyy-mm-dd\\Thh:mm:ss", serial));
+        IDataTable table = new ExcelTableProvider().provide(uri, ExcelProviderSupplier.FI_XLSX);
+
+        assertEquals("E8601DT19.", table.getMetaData().getColumn(0).getDisplayFormat());
+        assertEquals(SAS_SECOND_2023_03_15 + 43_200.25, (double) table.getValue(0, 0), 1e-6);
     }
 
 
