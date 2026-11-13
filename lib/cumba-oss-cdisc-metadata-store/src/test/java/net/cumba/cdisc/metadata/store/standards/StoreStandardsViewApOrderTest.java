@@ -2,6 +2,7 @@ package net.cumba.cdisc.metadata.store.standards;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -381,6 +382,73 @@ class StoreStandardsViewApOrderTest
                 StoreStandardsViewApOrderTest::noClass);
         assertEquals("USUBJID", sqap.get(2).name(),
                 "an AP supplement keeps USUBJID (the sqapae example prints it, null)");
+    }
+
+
+    /**
+     * SDTMIG-AP 1.0 §2.1.1, the Core column: APID Req, RSUBJID Exp, RDEVID Perm, SREL Req. The SDTM
+     * Model's ASSOCIATED PERSONS class publishes no Core, so without the guide's every AP-- walk
+     * held APID / RSUBJID / SREL as variables of no Core, and FDA / PMDA-SD1076 took them for model
+     * variables added to a standard domain on every conforming AP-- dataset (STORE-AP3).
+     */
+    @Test
+    void theAssociatedPersonsVariablesCarryTheApIgCoresOnBothAlgorithms()
+    {
+        Map<String, String> cores = Map.of("APID", "Req", "RSUBJID", "Exp", "RDEVID", "Perm",
+                "SREL", "Req");
+        for (boolean apidIsGeneral : List.of(false, true))
+        {
+            for (var walk : walks())
+            {
+                for (String ap : List.of("APMH", "APDM"))
+                {
+                    List<StandardVariable> rows = walk.apply(view(apidIsGeneral), ap);
+                    for (var e : cores.entrySet())
+                    {
+                        assertEquals(e.getValue(), row(rows, e.getKey()).attributes().get("core"),
+                                ap + " " + e.getKey() + ", APID a general identifier: "
+                                        + apidIsGeneral);
+                    }
+                }
+                assertEquals("Req",
+                        row(walk.apply(view(apidIsGeneral), "SQAPMH"), "APID").attributes()
+                                .get("core"),
+                        "SQAPMH APID, APID a general identifier: " + apidIsGeneral);
+                if (apidIsGeneral)
+                {
+                    assertNull(row(walk.apply(view(true), "MH"), "APID").attributes().get("core"),
+                            "a subject domain's general-identifier APID is no AP walk's");
+                }
+            }
+        }
+        StoreStandardsView view = view(false);
+        List<String> required = view.requiredVariables("APMH",
+                StoreStandardsViewApOrderTest::noClass);
+        assertTrue(
+                required.contains("APID") && required.contains("SREL")
+                        && !required.contains("RSUBJID") && !required.contains("RDEVID"),
+                "APID / SREL Req: " + required);
+        List<String> expected = view.expectedVariables("APMH",
+                StoreStandardsViewApOrderTest::noClass);
+        assertTrue(expected.contains("RSUBJID") && !expected.contains("RDEVID"),
+                "RSUBJID Exp, RDEVID Perm: " + expected);
+    }
+
+
+    @Test
+    void aPublishedCoreStandsAndOtherVariablesAreUntouched()
+    {
+        StoredVariable published = v("APID", "1", "Identifier", "Perm");
+        assertSame(published, StoreStandardsView.withAssociatedPersonsCore(published));
+        StoredVariable other = v("MHTERM", "1", "Topic");
+        assertSame(other, StoreStandardsView.withAssociatedPersonsCore(other));
+        StoredVariable nameless = StoredVariable.builder().ordinal("1").build();
+        assertSame(nameless, StoreStandardsView.withAssociatedPersonsCore(nameless));
+        StoredVariable lower = StoreStandardsView
+                .withAssociatedPersonsCore(v("srel", "4", "Identifier"));
+        assertEquals("Req", lower.core(), "matched ignoring case");
+        assertEquals("srel", lower.name());
+        assertEquals("srel label", lower.label(), "every other field kept");
     }
 
 

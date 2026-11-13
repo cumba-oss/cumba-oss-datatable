@@ -103,6 +103,14 @@ public final class StoreStandardsView implements StandardsView
     private final @Nullable Function<String, Optional<StoredCtPackage>> ctPackageLoader;
 
     /**
+     * The ASSOCIATED PERSONS class variables, read like every {@code AP--} walk reads the class
+     * (the Model first), in the class's ordinal order, each with its SDTMIG-AP 1.0 §2.1.1 Core
+     * ({@link #withAssociatedPersonsCore}); empty when the class is unreachable. Built once, so
+     * {@link #apTag} recognises these very rows by identity.
+     */
+    private final List<StoredVariable> associatedPersonsClass;
+
+    /**
      * A view over the given products. {@link StandardsMetadata} builds it from a store; a caller
      * holding the products (a test, the engine's product-aware provider) builds it directly.
      *
@@ -150,6 +158,8 @@ public final class StoreStandardsView implements StandardsView
         configuredCtPackageId = aCtPackageId;
         configuredCtPackage = aCtPackage;
         ctPackageLoader = aCtPackageLoader;
+        associatedPersonsClass = associatedPersonsClassOf(
+                findBaseClassByName(CLASS_ASSOCIATED_PERSONS));
     }
 
 
@@ -474,6 +484,7 @@ public final class StoreStandardsView implements StandardsView
         {
             ap.addAll(ig.classVariables());
         }
+        ap.addAll(associatedPersonsClass);
         if (ap.isEmpty())
         {
             return aOther;
@@ -541,6 +552,14 @@ public final class StoreStandardsView implements StandardsView
     private static final String CLASS_FINDINGS_ABOUT = "FINDINGS ABOUT";
 
     private static final String CLASS_ASSOCIATED_PERSONS = "ASSOCIATED PERSONS";
+
+    /**
+     * SDTMIG-AP 1.0 §2.1.1, "Variables Used in Associated Persons Data" (p. 6–7), the Core column
+     * of the Associated Persons variables: {@code APID} Req, {@code RSUBJID} Exp, {@code RDEVID}
+     * Perm, {@code SREL} Req ({@link #withAssociatedPersonsCore}).
+     */
+    static final Map<String, String> ASSOCIATED_PERSONS_CORES = Map.of(VAR_APID, "Req", "RSUBJID",
+            "Exp", "RDEVID", "Perm", "SREL", "Req");
 
     /**
      * <b>Ruling 2 — the published {@code subClass} selects the governing structure.</b> The
@@ -1560,18 +1579,14 @@ public final class StoreStandardsView implements StandardsView
 
     /**
      * The ASSOCIATED PERSONS class variables an {@code AP--} walk gains — every one but
-     * {@code USUBJID} — in the class's own ordinal order, from the base class (the Model first);
-     * empty when the class is unreachable. Placed by {@link #placeAssociatedPersonsIdentifiers}.
+     * {@code USUBJID} — in the class's own ordinal order, from the base class (the Model first),
+     * with their SDTMIG-AP 1.0 §2.1.1 Cores; empty when the class is unreachable. Placed by
+     * {@link #placeAssociatedPersonsIdentifiers}.
      */
     private List<StoredVariable> associatedPersonsVariables()
     {
-        StoredClass apClass = findBaseClassByName(CLASS_ASSOCIATED_PERSONS);
-        if (apClass == null)
-        {
-            return List.of();
-        }
         List<StoredVariable> out = new ArrayList<>();
-        for (StoredVariable v : StandardVariable.byOrdinal(apClass.classVariables()))
+        for (StoredVariable v : associatedPersonsClass)
         {
             if (!VAR_USUBJID.equalsIgnoreCase(v.name()))
             {
@@ -1579,6 +1594,55 @@ public final class StoreStandardsView implements StandardsView
             }
         }
         return out;
+    }
+
+
+    /**
+     * The ASSOCIATED PERSONS class's variables in ordinal order, each given its SDTMIG-AP 1.0
+     * §2.1.1 Core ({@link #withAssociatedPersonsCore}); empty for {@code null}.
+     */
+    private static List<StoredVariable> associatedPersonsClassOf(@Nullable StoredClass aClass)
+    {
+        if (aClass == null)
+        {
+            return List.of();
+        }
+        List<StoredVariable> out = new ArrayList<>();
+        for (StoredVariable v : StandardVariable.byOrdinal(aClass.classVariables()))
+        {
+            out.add(withAssociatedPersonsCore(v));
+        }
+        return List.copyOf(out);
+    }
+
+
+    /**
+     * {@code aVariable} with the Core SDTMIG-AP 1.0 §2.1.1 ("Variables Used in Associated Persons
+     * Data") gives it ({@link #ASSOCIATED_PERSONS_CORES}); {@code aVariable} itself when the table
+     * names no Core for it or the store publishes one (the published Core stands).
+     *
+     * <p>
+     * The SDTM Model's ASSOCIATED PERSONS class publishes no Core — no Model variable does — and
+     * the real IGs carry no such class. Without the guide's Cores every {@code AP--} walk held
+     * {@code APID}, {@code RSUBJID} and {@code SREL} as variables of no Core, so the rules that
+     * read the IG's Req / Exp / Perm lists took them for model variables added to a standard domain
+     * (FDA / PMDA-SD1076 on every conforming {@code AP--} dataset).
+     * </p>
+     */
+    static StoredVariable withAssociatedPersonsCore(StoredVariable aVariable)
+    {
+        String core = aVariable.name() == null ? null
+                : ASSOCIATED_PERSONS_CORES.get(aVariable.name().toUpperCase(Locale.ROOT));
+        if (core == null || aVariable.core() != null)
+        {
+            return aVariable;
+        }
+        return new StoredVariable(aVariable.name(), aVariable.label(), aVariable.ordinal(), core,
+                aVariable.role(), aVariable.simpleDatatype(), aVariable.description(),
+                aVariable.valueList(), aVariable.describedValueDomain(),
+                aVariable.codelistSubmissionValues(), aVariable.roleDescription(),
+                aVariable.definition(), aVariable.notes(), aVariable.examples(),
+                aVariable.usageRestrictions(), aVariable.variableCcode(), aVariable.codelistIds());
     }
 
 
