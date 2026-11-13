@@ -7,11 +7,14 @@ import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import net.cumba.datatable.DataTableMeta;
+import net.cumba.datatable.IColumnReader;
 import net.cumba.datatable.IDataTable;
 import net.cumba.datatable.merge.Cardinality;
 import net.cumba.datatable.merge.CardinalityViolationException;
@@ -43,6 +46,16 @@ import org.jspecify.annotations.Nullable;
  * An authored {@code Cardinality} is checked like a keyed partner's (P-16, W1 review M4): a parent
  * side declared {@code 1} is a pointer posting holding two parent records, a primary side declared
  * {@code 1} two primary rows carrying one pointer. The IG's {@code n:m} (P-13) checks nothing.
+ * </p>
+ *
+ * <p>
+ * <b>The parent index holds only the probed keys ({@code PLAN-corej-sdtm-big-hotspots} HS-1):</b> a
+ * pointer column's index first collects the keys the primary rows probe for it, then walks the
+ * parent once and keeps only the rows under such a key — O(primary) retention instead of O(parent)
+ * (CDISC-CG0371 on SUPPEC over a 4.77 M-row EC held ~0.9 GB). {@link #matchesOf} reads only keys
+ * some primary row probes, and for those the postings are the same rows in the same parent order,
+ * so the answers are the full build's. An authored right-unique {@code Cardinality} needs every
+ * parent duplicate and keeps the full build.
  * </p>
  */
 final class ChildMatcher
@@ -83,12 +96,19 @@ final class ChildMatcher
 
     private final int fixedOrdinal;
 
+    /**
+     * Whether every parent index is the full build over all parent rows — the oracle of
+     * {@code ChildMatcherProbeIndexTest}'s differential.
+     */
+    private final boolean fullIndex;
+
     private ChildMatcher(IDataTable aPrimary, ChildMergeSpec aSpec, DatasetResolver aResolver,
-            boolean aSend)
+            boolean aSend, boolean aFullIndex)
     {
         primary = aPrimary;
         spec = aSpec;
         send = aSend;
+        fullIndex = aFullIndex;
         DataTableMeta pm = aPrimary.getMetaData();
         rdomainCol = pm.getColumnIndex(aSpec.getRdomainColumn());
         idvarCol = pm.getColumnIndex(aSpec.getIdvarColumn());
@@ -135,7 +155,7 @@ final class ChildMatcher
         int ordinal = parents.size();
         parentNames.add(aDomain);
         parents.add(parent);
-        indexes.add(new ParentIndex(parent));
+        indexes.add(new ParentIndex(parent, ordinal));
         ordinalByDomain.put(domainKey(aDomain), ordinal);
         return ordinal;
     }
@@ -158,7 +178,49 @@ final class ChildMatcher
     static ChildMatcher of(IDataTable aPrimary, ChildMergeSpec aSpec, DatasetResolver aResolver,
             boolean aSend)
     {
-        return new ChildMatcher(aPrimary, aSpec, aResolver, aSend);
+        return new ChildMatcher(aPrimary, aSpec, aResolver, aSend, false);
+    }
+
+
+    /**
+     * {@link #of} with every parent index built in full, over all parent rows — the oracle of
+     * {@code ChildMatcherProbeIndexTest}'s differential ({@code PLAN-corej-sdtm-big-hotspots}
+     * HS-1).
+     *
+     * @param aPrimary
+     *            the child primary.
+     * @param aSpec
+     *            the spec.
+     * @param aResolver
+     *            the resolver.
+     * @param aSend
+     *            as {@link #of}.
+     * @return the matcher.
+     */
+    static ChildMatcher ofFullIndex(IDataTable aPrimary, ChildMergeSpec aSpec,
+            DatasetResolver aResolver, boolean aSend)
+    {
+        return new ChildMatcher(aPrimary, aSpec, aResolver, aSend, true);
+    }
+
+
+    /**
+     * The keys the parent indexes built so far hold, over every parent and pointer column (full and
+     * plain postings) — the retention measure of {@code PLAN-corej-sdtm-big-hotspots} HS-1.
+     *
+     * @return the number of index keys.
+     */
+    long indexedKeys()
+    {
+        long n = 0;
+        for (ParentIndex index : indexes)
+        {
+            for (ParentIndex.ColumnIndex ci : index.built())
+            {
+                n += ci.rows().size() + ci.plainRows().size();
+            }
+        }
+        return n;
     }
 
 
@@ -279,6 +341,33 @@ final class ChildMatcher
      */
     private @Nullable Pointer pointerOf(int aRow)
     {
+        PointerText text = pointerTextOf(aRow);
+        if (text == null)
+        {
+            return null;
+        }
+        ParentIndex.ColumnIndex ci = indexes.get(text.ordinal()).forColumn(text.idvar());
+        if (ci == null)
+        {
+            return new Pointer(text.ordinal(), text.idvar(), null, null, false);
+        }
+        return keyed(text, ci, aRow);
+    }
+
+    /**
+     * A primary row's pointer as read: its parent ordinal, stripped {@code IDVAR},
+     * {@code IDVARVAL}.
+     */
+    private record PointerText(int ordinal, String idvar, String idvarval)
+    {
+    }
+
+    /**
+     * The pointer text of a primary row, or {@code null} when it names no resolvable parent or
+     * leaves {@code IDVAR} / {@code IDVARVAL} blank.
+     */
+    private @Nullable PointerText pointerTextOf(int aRow)
+    {
         int ordinal = ordinalOf(aRow);
         if (ordinal < 0 || idvarCol < 0 || idvarvalCol < 0)
         {
@@ -290,28 +379,35 @@ final class ChildMatcher
         {
             return null;
         }
-        ParentIndex.ColumnIndex ci = indexes.get(ordinal).forColumn(idvar.strip());
-        if (ci == null)
+        return new PointerText(ordinal, idvar.strip(), idvarval);
+    }
+
+
+    /**
+     * The probe key of a primary row under a column index: the full key, or under SEND the plain
+     * key of a study-wide row (its subject columns all blank). The one routine that composes a
+     * probe key — {@link #pointerOf} and the index's probe pass both call it, so the key a lookup
+     * uses and the key the filtered build keeps cannot drift (HS-1).
+     */
+    private Pointer keyed(PointerText aText, ParentIndex.ColumnIndex aIndex, int aRow)
+    {
+        Object[] key = new Object[aIndex.subjectCols().length + 1];
+        boolean subjectBlank = aIndex.subjectComponents() > 0;
+        for (int i = 0; i < aIndex.subjectCols().length; i++)
         {
-            return new Pointer(ordinal, idvar.strip(), null, null, false);
-        }
-        Object[] key = new Object[ci.subjectCols().length + 1];
-        boolean subjectBlank = ci.subjectComponents() > 0;
-        for (int i = 0; i < ci.subjectCols().length; i++)
-        {
-            key[i] = RelrecLinks.keyCell(primary, ci.primarySubjectCols()[i], aRow);
-            subjectBlank &= !ci.subjectComponent()[i] || isBlank(key[i]);
+            key[i] = RelrecLinks.keyCell(primary, aIndex.primarySubjectCols()[i], aRow);
+            subjectBlank &= !aIndex.subjectComponent()[i] || isBlank(key[i]);
         }
         String token = java.util.Objects
-                .requireNonNull(JoinToken.normalize(idvarval, ci.numeric()));
+                .requireNonNull(JoinToken.normalize(aText.idvarval(), aIndex.numeric()));
         if (send && subjectBlank)
         {
-            Object[] plain = ci.plainOf(key);
+            Object[] plain = aIndex.plainOf(key);
             plain[plain.length - 1] = token;
-            return new Pointer(ordinal, idvar.strip(), ci, plain, true);
+            return new Pointer(aText.ordinal(), aText.idvar(), aIndex, plain, true);
         }
         key[key.length - 1] = token;
-        return new Pointer(ordinal, idvar.strip(), ci, key, false);
+        return new Pointer(aText.ordinal(), aText.idvar(), aIndex, key, false);
     }
 
 
@@ -585,11 +681,15 @@ final class ChildMatcher
 
         private final IDataTable parent;
 
+        /** This parent's part ordinal. */
+        private final int ordinal;
+
         private final Map<String, java.util.Optional<ColumnIndex>> byColumn = new HashMap<>();
 
-        ParentIndex(IDataTable aParent)
+        ParentIndex(IDataTable aParent, int aOrdinal)
         {
             parent = aParent;
+            ordinal = aOrdinal;
         }
 
 
@@ -657,34 +757,64 @@ final class ChildMatcher
             {
                 subject[i] = subjectComponent.get(i);
             }
+            int[] subjectCols = parentSubject.stream().mapToInt(Integer::intValue).toArray();
+            int[] primarySubjectCols = primarySubject.stream().mapToInt(Integer::intValue)
+                    .toArray();
+            String name = pm.getColumn(col).getName();
+            Probes probes = fullBuild() ? null
+                    : probes(
+                            new ColumnIndex(subjectCols, primarySubjectCols, subject, numeric,
+                                    Map.of(), Map.of(), name, null, null),
+                            aColumn.toUpperCase(Locale.ROOT));
             boolean studyWide = send && ColumnIndex.subjectComponents(subject) > 0;
+            // the columns' readers, resolved once (merged-table P1b): no data value per STRING cell
+            IColumnReader pointer = parent.reader(col);
+            IColumnReader[] subjectReaders = new IColumnReader[n];
+            for (int i = 0; i < n; i++)
+            {
+                subjectReaders[i] = parent.reader(subjectCols[i]);
+            }
             long rowCount = parent.getRowCount();
             int[] firstDuplicate = null;
             String firstDuplicateToken = null;
             for (long r = 0; r < rowCount; r++)
             {
-                String cell = RelrecLinks.cell(parent, col, r);
+                String cell = RelrecLinks.cell(pointer, r);
                 if (cell == null)
                 {
                     continue;
                 }
+                String token = java.util.Objects.requireNonNull(JoinToken.normalize(cell, numeric));
+                if (probes != null && !probes.tokens().contains(token))
+                {
+                    continue; // no primary row probes this pointer value
+                }
                 Object[] key = new Object[n + 1];
                 for (int i = 0; i < n; i++)
                 {
-                    key[i] = RelrecLinks.keyCell(parent, parentSubject.get(i), r);
+                    key[i] = RelrecLinks.keyCell(subjectReaders[i], r);
                 }
-                String token = java.util.Objects.requireNonNull(JoinToken.normalize(cell, numeric));
                 key[n] = token;
                 if (studyWide)
                 {
                     Object[] plain = ColumnIndex.plainOf(subject, key);
                     plain[plain.length - 1] = token;
-                    plainRows.computeIfAbsent(new ObjKey(plain), _ -> new IntList(1)).add((int) r);
+                    ObjKey plainKey = new ObjKey(plain);
+                    if (probes == null || probes.plain().contains(plainKey))
+                    {
+                        plainRows.computeIfAbsent(plainKey, _ -> new IntList(1)).add((int) r);
+                    }
                 }
-                IntList posting = rows.computeIfAbsent(new ObjKey(key), _ -> new IntList(1));
-                posting.add((int) r);
-                if (firstDuplicate == null && posting.size() == 2)
+                ObjKey fullKey = new ObjKey(key);
+                if (probes != null && !probes.full().contains(fullKey))
                 {
+                    continue;
+                }
+                IntList posting = rows.computeIfAbsent(fullKey, _ -> new IntList(1));
+                posting.add((int) r);
+                if (probes == null && firstDuplicate == null && posting.size() == 2)
+                {
+                    // only the full build sees every duplicate; the right-unique check reads it
                     firstDuplicate = new int[]
                     {
                             posting.get(0), posting.get(1)
@@ -692,10 +822,61 @@ final class ChildMatcher
                     firstDuplicateToken = token;
                 }
             }
-            return new ColumnIndex(parentSubject.stream().mapToInt(Integer::intValue).toArray(),
-                    primarySubject.stream().mapToInt(Integer::intValue).toArray(), subject, numeric,
-                    rows, plainRows, pm.getColumn(col).getName(), firstDuplicate,
-                    firstDuplicateToken);
+            return new ColumnIndex(subjectCols, primarySubjectCols, subject, numeric, rows,
+                    plainRows, name, firstDuplicate, firstDuplicateToken);
         }
+
+
+        /**
+         * Whether this index is built over every parent row: under an authored right-unique
+         * {@code Cardinality}, whose check needs every parent duplicate, or for the test oracle.
+         */
+        private boolean fullBuild()
+        {
+            Cardinality authored = spec.getCardinality();
+            return fullIndex || (authored != null && authored.rightUnique());
+        }
+
+
+        /**
+         * The keys the primary rows probe in this parent's index of one pointer column: the rows
+         * whose parent is this one and whose stripped {@code IDVAR} names the column, each keyed by
+         * {@link ChildMatcher#keyed} exactly as {@link ChildMatcher#pointerOf} keys it.
+         *
+         * @param aShape
+         *            the index's key shape (its postings unused).
+         * @param aColumnKey
+         *            the pointer column's upper-cased name, as {@code byColumn} keys it.
+         */
+        private Probes probes(ColumnIndex aShape, String aColumnKey)
+        {
+            Set<ObjKey> full = new HashSet<>();
+            Set<ObjKey> plain = new HashSet<>();
+            Set<String> tokens = new HashSet<>();
+            int rows = Math.toIntExact(primary.getRowCount());
+            for (int r = 0; r < rows; r++)
+            {
+                PointerText text = pointerTextOf(r);
+                if (text == null || text.ordinal() != ordinal
+                        || !text.idvar().toUpperCase(Locale.ROOT).equals(aColumnKey))
+                {
+                    continue;
+                }
+                Pointer ptr = keyed(text, aShape, r);
+                Object[] key = java.util.Objects.requireNonNull(ptr.key());
+                (ptr.studyWide() ? plain : full).add(new ObjKey(key));
+                tokens.add((String) key[key.length - 1]);
+            }
+            return new Probes(full, plain, tokens);
+        }
+    }
+
+
+    /**
+     * The keys the primary rows probe in one pointer column's index: full keys, plain keys (SEND
+     * study-wide rows) and every probed token (a cheap prefilter of the parent walk).
+     */
+    private record Probes(Set<ObjKey> full, Set<ObjKey> plain, Set<String> tokens)
+    {
     }
 }
