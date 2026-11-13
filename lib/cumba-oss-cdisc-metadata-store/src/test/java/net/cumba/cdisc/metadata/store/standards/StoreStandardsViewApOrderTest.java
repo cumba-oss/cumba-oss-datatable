@@ -122,9 +122,10 @@ class StoreStandardsViewApOrderTest
         StoredDataset dm = ds("DM", v("STUDYID", "1", "Identifier"), v("DOMAIN", "2", "Identifier"),
                 v("USUBJID", "3", "Identifier"), v("SUBJID", "4", "Topic"),
                 v("AGE", "5", "Record Qualifier"));
-        // SDTMIG 3.4's SUPPQUAL: no APID (the IGs carry no ASSOCIATED PERSONS class either)
+        // SDTMIG 3.4's SUPPQUAL: no APID (the IGs carry no ASSOCIATED PERSONS class either);
+        // USUBJID Req, as the IG publishes it
         StoredDataset suppqual = ds("SUPPQUAL", v("STUDYID", "1", "Identifier"),
-                v("RDOMAIN", "2", "Identifier"), v("USUBJID", "3", "Identifier"),
+                v("RDOMAIN", "2", "Identifier"), v("USUBJID", "3", "Identifier", "Req"),
                 v("IDVAR", "4", "Identifier"), v("IDVARVAL", "5", "Identifier"),
                 v("QNAM", "6", "Topic"), v("QLABEL", "7", "Synonym Qualifier"),
                 v("QVAL", "8", "Result Qualifier"), v("QORIG", "9", "Record Qualifier"),
@@ -382,6 +383,77 @@ class StoreStandardsViewApOrderTest
                 StoreStandardsViewApOrderTest::noClass);
         assertEquals("USUBJID", sqap.get(2).name(),
                 "an AP supplement keeps USUBJID (the sqapae example prints it, null)");
+    }
+
+
+    /**
+     * SDTMIG-AP 1.0 §2.1 names {@code USUBJID} as applicable to study subjects only, and the
+     * guide's supplement examples (p. 16) bear it out: {@code sqapae.xpt} prints {@code USUBJID}
+     * null, {@code sqapmh.xpt} has no such column. An {@code SQAP--} walk keeps the column with
+     * Core {@code Perm}, so neither example is missing a required variable or holds a null one
+     * (RV-DELTA-b M1: as Req, CG0014 / CG0014-B / SD0002 / SD0056 fired on both). A subject's
+     * supplement keeps SUPPQUAL's Req.
+     */
+    @Test
+    void anApSupplementHoldsUsubjidPermissibleOnBothAlgorithms()
+    {
+        for (boolean apidIsGeneral : List.of(false, true))
+        {
+            for (var walk : walks())
+            {
+                String what = ", APID a general identifier: " + apidIsGeneral;
+                for (String sqap : List.of("SQAPMH", "SQAPAE"))
+                {
+                    List<StandardVariable> rows = walk.apply(view(apidIsGeneral), sqap);
+                    assertEquals("Perm", row(rows, "USUBJID").attributes().get("core"),
+                            sqap + " USUBJID" + what);
+                    assertEquals(2, names(rows).indexOf("USUBJID"), sqap + " keeps the column");
+                    assertEquals("Req", row(rows, "APID").attributes().get("core"),
+                            sqap + " APID" + what);
+                }
+                assertEquals("Req", row(walk.apply(view(apidIsGeneral), "SUPPMH"), "USUBJID")
+                        .attributes().get("core"), "a subject supplement keeps Req" + what);
+            }
+        }
+        StoreStandardsView view = view(false);
+        List<String> required = view.requiredVariables("SQAPMH",
+                StoreStandardsViewApOrderTest::noClass);
+        assertTrue(!required.contains("USUBJID") && required.contains("APID"),
+                "SQAPMH requires APID, not USUBJID: " + required);
+        assertTrue(view.requiredVariables("SUPPMH", StoreStandardsViewApOrderTest::noClass)
+                .contains("USUBJID"), "SUPPMH requires USUBJID");
+    }
+
+
+    @Test
+    void theSupplementPermissibleEdges()
+    {
+        List<StandardVariable> none = List.of(walkRow("STUDYID", "Identifier"),
+                walkRow("RDOMAIN", "Identifier"), ap("APID"));
+        assertSame(none, StoreStandardsView.withSubjectOnlyIdentifiersPermissible(none),
+                "no subject-only identifier: the structure as it is");
+        StandardVariable perm = new StandardVariable("USUBJID", Map.of("core", "Perm"),
+                walkRow("USUBJID", "Identifier").provenance());
+        List<StandardVariable> already = List.of(walkRow("STUDYID", "Identifier"), perm);
+        assertSame(already, StoreStandardsView.withSubjectOnlyIdentifiersPermissible(already),
+                "already permissible: the structure as it is");
+        StandardVariable usubjid = new StandardVariable("USUBJID",
+                Map.of("core", "Req", "role", "Identifier", "label", "Unique Subject Identifier"),
+                walkRow("USUBJID", "Identifier").provenance());
+        StandardVariable spdevid = new StandardVariable("SPDEVID", Map.of(),
+                walkRow("SPDEVID", "Identifier").provenance());
+        List<StandardVariable> in = List.of(walkRow("STUDYID", "Identifier"), usubjid, ap("APID"),
+                spdevid);
+        List<StandardVariable> out = StoreStandardsView.withSubjectOnlyIdentifiersPermissible(in);
+        assertEquals(names(in), names(out), "order and columns kept");
+        assertEquals(
+                Map.of("core", "Perm", "role", "Identifier", "label", "Unique Subject Identifier"),
+                out.get(1).attributes(), "only the Core moves");
+        assertSame(usubjid.provenance(), out.get(1).provenance());
+        assertEquals("Perm", out.get(3).attributes().get("core"), "SPDEVID, §2.1's other one");
+        assertSame(in.get(0), out.get(0));
+        assertSame(in.get(2), out.get(2));
+        assertEquals("Req", usubjid.attributes().get("core"), "the input row is untouched");
     }
 
 

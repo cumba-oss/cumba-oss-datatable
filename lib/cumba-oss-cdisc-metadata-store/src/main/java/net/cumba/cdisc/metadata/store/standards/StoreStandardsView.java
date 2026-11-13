@@ -549,6 +549,8 @@ public final class StoreStandardsView implements StandardsView
 
     private static final String DOMAIN_SUPPQUAL = "SUPPQUAL";
 
+    private static final String CORE_PERMISSIBLE = "Perm";
+
     private static final String CLASS_FINDINGS_ABOUT = "FINDINGS ABOUT";
 
     private static final String CLASS_ASSOCIATED_PERSONS = "ASSOCIATED PERSONS";
@@ -1677,7 +1679,9 @@ public final class StoreStandardsView implements StandardsView
      * required variable of every conforming {@code AP--} dataset. Only the two the guide names
      * leave ({@code POOLID}, {@code NHOID}, {@code FETUSID}, {@code FOCID} stay — the reading of
      * {@code COREJ-SDTM-5608}, Q140). An {@code SQAP--} supplement is no {@code AP--} walk and
-     * keeps {@code USUBJID} (the guide's {@code sqapae} example prints it).
+     * keeps {@code USUBJID} as a permissible column
+     * ({@link #withSubjectOnlyIdentifiersPermissible}: the guide's {@code sqapae} example prints it
+     * null, its {@code sqapmh} example omits it).
      * </p>
      *
      * @param aWalk
@@ -1932,7 +1936,7 @@ public final class StoreStandardsView implements StandardsView
         }
         // SQ-AP: the supplement gains APID after USUBJID (SDTMIG-AP 1.0's sqapae / sqapmh
         // examples, SDTM Model 1.4-2.1's SUPPQUAL); nothing when the binding has no ASSOCIATED
-        // PERSONS class.
+        // PERSONS class. Its USUBJID turns permissible (SDTMIG-AP 1.0 §2.1, the same examples).
         if (aAddAP)
         {
             base = mergeAssociatedPersonsIdentifiers(base, aWildcardDomain);
@@ -1975,7 +1979,9 @@ public final class StoreStandardsView implements StandardsView
      * {@code sqapmh} examples. The class is read like every other {@code AP--} walk reads it
      * ({@link #associatedPersonsVariables}, the Model first): the real IGs carry no ASSOCIATED
      * PERSONS class, so the former IG-only lookup gave every SQAP-- walk no {@code APID} at all.
-     * Returns {@code aBase} unchanged when the class is unreachable (SDTM Model 1.2 / 1.3).
+     * {@code USUBJID} keeps its place with Core {@code Perm}
+     * ({@link #withSubjectOnlyIdentifiersPermissible}). Returns {@code aBase} unchanged when the
+     * class is unreachable (SDTM Model 1.2 / 1.3).
      */
     private List<StandardVariable> mergeAssociatedPersonsIdentifiers(List<StandardVariable> aBase,
             String aWildcardDomain)
@@ -1990,7 +1996,48 @@ public final class StoreStandardsView implements StandardsView
                 break;
             }
         }
-        return placeSupplementApid(aBase, apid);
+        return apid == null ? aBase
+                : withSubjectOnlyIdentifiersPermissible(placeSupplementApid(aBase, apid));
+    }
+
+
+    /**
+     * An {@code SQAP--} supplement's structure with the subject-only identifiers SDTMIG-AP 1.0 §2.1
+     * names ({@code USUBJID}; {@code SPDEVID} is no SUPPQUAL variable) given Core {@code Perm},
+     * whatever SUPPQUAL publishes (Req): §2.1, "with the exception of variables that are only
+     * applicable to study subjects (such as the identifiers USUBJID and SPDEVID)", and the guide's
+     * two supplement examples (p. 16) — {@code sqapae.xpt} prints {@code USUBJID} null on its one
+     * row (the record is identified by {@code APID}), {@code sqapmh.xpt} has no {@code USUBJID}
+     * column. As Req the conforming examples drew the missing / null required variable rules
+     * ({@code CG0014}, {@code CG0014-B}, {@code SD0002}, {@code SD0056}, …). The column stays (a
+     * supplement about a study subject's associated person may still name the subject); only its
+     * Core moves. Every other variable, and the order, is kept.
+     *
+     * @param aSupplement
+     *            the supplement's structure, {@code APID} placed
+     * @return the structure with the subject-only identifiers permissible; {@code aSupplement}
+     *         itself when it holds none
+     */
+    static List<StandardVariable> withSubjectOnlyIdentifiersPermissible(
+            List<StandardVariable> aSupplement)
+    {
+        List<StandardVariable> out = null;
+        for (int i = 0; i < aSupplement.size(); i++)
+        {
+            StandardVariable v = aSupplement.get(i);
+            if (SUBJECT_ONLY_IDENTIFIERS.contains(v.name())
+                    && !CORE_PERMISSIBLE.equals(v.attributes().get("core")))
+            {
+                if (out == null)
+                {
+                    out = new ArrayList<>(aSupplement);
+                }
+                Map<String, String> attributes = new LinkedHashMap<>(v.attributes());
+                attributes.put("core", CORE_PERMISSIBLE);
+                out.set(i, new StandardVariable(v.name(), attributes, v.provenance()));
+            }
+        }
+        return out == null ? aSupplement : out;
     }
 
 
