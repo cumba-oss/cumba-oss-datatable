@@ -263,9 +263,9 @@ class StoreStandardsViewTest
                 names(view.modelVariables("AE", StoreStandardsViewTest::noClass)));
         List<StandardVariable> apae = view.modelVariables("APAE", StoreStandardsViewTest::noClass);
         assertEquals(
-                List.of("STUDYID", "DOMAIN", "APID", "USUBJID", "AESEQ", "RSUBJID", "AETERM",
-                        "AESER", "AEDTC"),
-                names(apae), "the AP identifiers join in the SDTMIG-AP order, USUBJID once");
+                List.of("STUDYID", "DOMAIN", "APID", "AESEQ", "RSUBJID", "AETERM", "AESER",
+                        "AEDTC"),
+                names(apae), "the AP identifiers join in the SDTMIG-AP order, USUBJID leaves");
         assertEquals(Tier.AP_IDENTIFIERS, row(apae, "APID").provenance().tier());
         assertEquals(Tier.MODEL_CLASS_DETECTABLE, row(apae, "STUDYID").provenance().tier(),
                 "the first occurrence (GENERAL OBSERVATIONS) wins");

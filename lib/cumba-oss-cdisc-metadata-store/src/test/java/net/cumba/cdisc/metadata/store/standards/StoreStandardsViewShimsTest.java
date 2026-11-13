@@ -94,12 +94,12 @@ class StoreStandardsViewShimsTest
         List<StandardVariable> apae = view().standardVariables("APAE",
                 StoreStandardsViewShimsTest::none);
         assertEquals(
-                List.of("STUDYID", "DOMAIN", "APID", "USUBJID", "AESEQ", "RSUBJID", "AETERM",
-                        "AESER", "AEACN", "AEDTC", "AESTDTC"),
+                List.of("STUDYID", "DOMAIN", "APID", "AESEQ", "RSUBJID", "AETERM", "AESER", "AEACN",
+                        "AEDTC", "AESTDTC"),
                 names(apae),
                 "SDTMIG-AP 1.0 §2.1.1: APID after DOMAIN, RSUBJID after the identifiers (SAP-F11)");
         assertEquals(Tier.AP_IDENTIFIERS, apae.get(2).provenance().tier());
-        assertEquals(Tier.AP_IDENTIFIERS, apae.get(5).provenance().tier());
+        assertEquals(Tier.AP_IDENTIFIERS, apae.get(4).provenance().tier());
         assertEquals(Tier.IG_DATASET, apae.get(0).provenance().tier(),
                 "the IG overrides the model's STUDYID");
         assertEquals(List.of("STUDYID", "APID", "RSUBJID", "AGE"),
@@ -114,8 +114,13 @@ class StoreStandardsViewShimsTest
     }
 
 
+    /**
+     * The class's {@code APID} alone, after {@code RDOMAIN} in a structure without {@code USUBJID}
+     * (the {@code sqapmh} example); the class's {@code RSUBJID} is no SUPPQUAL variable. With no
+     * Model class the IG's is read (the base-class lookup).
+     */
     @Test
-    void anSqApSupplementGainsTheIgsAssociatedPersonsIdentifiers()
+    void anSqApSupplementGainsTheAssociatedPersonsApid()
     {
         assertEquals(new SdtmDomainCanonicalisation("SUPPQUAL", "SQAPAE", true),
                 SdtmDomainCanonicalisation.of("SQAPAE"));
@@ -123,8 +128,11 @@ class StoreStandardsViewShimsTest
                 SdtmDomainCanonicalisation.of("SQAE"));
         List<StandardVariable> sqap = view().standardVariables("SQAPAE",
                 StoreStandardsViewShimsTest::none);
-        assertEquals(List.of("STUDYID", "RDOMAIN", "QNAM", "QVAL", "RSUBJID", "APID"), names(sqap));
-        assertEquals(Tier.AP_IDENTIFIERS, sqap.get(4).provenance().tier());
+        assertEquals(List.of("STUDYID", "RDOMAIN", "APID", "QNAM", "QVAL"), names(sqap));
+        assertEquals(Tier.AP_IDENTIFIERS, sqap.get(2).provenance().tier());
+        assertEquals(names(sqap),
+                names(view().modelVariables("SQAPAE", StoreStandardsViewShimsTest::none)),
+                "algorithm A shares the cascade");
     }
 
 

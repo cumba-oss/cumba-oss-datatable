@@ -526,7 +526,15 @@ public final class StoreStandardsView implements StandardsView
 
     private static final String VAR_DOMAIN = "DOMAIN";
 
+    private static final String VAR_RDOMAIN = "RDOMAIN";
+
     private static final String VAR_APID = "APID";
+
+    /**
+     * The identifiers SDTMIG-AP 1.0 §2.1 names as applicable to study subjects only, which leave
+     * every {@code AP--} walk ({@link #placeAssociatedPersonsIdentifiers}).
+     */
+    private static final Set<String> SUBJECT_ONLY_IDENTIFIERS = Set.of(VAR_USUBJID, "SPDEVID");
 
     private static final String DOMAIN_SUPPQUAL = "SUPPQUAL";
 
@@ -1590,12 +1598,24 @@ public final class StoreStandardsView implements StandardsView
      * among GENERAL OBSERVATIONS), which is the entry the ordinal merge kept too.
      * </p>
      *
+     * <p>
+     * {@code USUBJID} and {@code SPDEVID} leave the walk: SDTMIG-AP 1.0 §2.1, "The structure of AP
+     * domains is therefore the same as those for study subject domains, with the exception of
+     * variables that are only applicable to study subjects (such as the identifiers USUBJID and
+     * SPDEVID)." With them the walk made {@code USUBJID} (Req in every parent IG dataset) a
+     * required variable of every conforming {@code AP--} dataset. Only the two the guide names
+     * leave ({@code POOLID}, {@code NHOID}, {@code FETUSID}, {@code FOCID} stay — the reading of
+     * {@code COREJ-SDTM-5608}, Q140). An {@code SQAP--} supplement is no {@code AP--} walk and
+     * keeps {@code USUBJID} (the guide's {@code sqapae} example prints it).
+     * </p>
+     *
      * @param aWalk
      *            the finished walk, without the ASSOCIATED PERSONS variables
      * @param aAp
      *            the ASSOCIATED PERSONS variables, resolved and tagged; empty for a dataset that is
      *            no {@code AP--} dataset (the walk is returned as it is)
-     * @return the walk with the Associated Persons variables placed, deduplicated by name
+     * @return the walk with the Associated Persons variables placed and without the subject-only
+     *         identifiers, deduplicated by name
      */
     static List<StandardVariable> placeAssociatedPersonsIdentifiers(List<StandardVariable> aWalk,
             List<StandardVariable> aAp)
@@ -1625,6 +1645,10 @@ public final class StoreStandardsView implements StandardsView
         List<StandardVariable> out = new ArrayList<>(aWalk.size() + aAp.size());
         for (StandardVariable v : aWalk)
         {
+            if (SUBJECT_ONLY_IDENTIFIERS.contains(v.name()))
+            {
+                continue;
+            }
             if (apid == null || !VAR_APID.equals(v.name()))
             {
                 out.add(v);
@@ -1650,6 +1674,43 @@ public final class StoreStandardsView implements StandardsView
         }
         out.addAll(tailAt, tail);
         return dedupeByNameKeepFirst(out);
+    }
+
+
+    /**
+     * Places {@code APID} on an {@code SQAP--} supplement's SUPPQUAL structure where SDTMIG-AP 1.0
+     * prints it: right after {@code USUBJID} ({@code sqapae.xpt}: {@code STUDYID RDOMAIN USUBJID
+     * APID IDVAR …}), after {@code RDOMAIN} when the structure has no {@code USUBJID}
+     * ({@code sqapmh.xpt}: {@code STUDYID RDOMAIN APID IDVAR …}), after {@code STUDYID} when it has
+     * neither, first when it has none of the three. The SUPPQUAL structure of SDTM Model 1.4–2.1
+     * lists it in the same place ({@code STUDYID, RDOMAIN, USUBJID, APID, POOLID, …}).
+     *
+     * @param aBase
+     *            the SUPPQUAL structure
+     * @param aApid
+     *            the ASSOCIATED PERSONS class's {@code APID}, resolved and tagged; {@code null}
+     *            when the binding has no such class (the base is returned as it is)
+     * @return the structure with {@code APID}; {@code aBase} itself when it already lists one
+     */
+    static List<StandardVariable> placeSupplementApid(List<StandardVariable> aBase,
+            @Nullable StandardVariable aApid)
+    {
+        if (aApid == null || indexOfName(aBase, VAR_APID) >= 0)
+        {
+            return aBase;
+        }
+        int at = indexOfName(aBase, VAR_USUBJID);
+        if (at < 0)
+        {
+            at = indexOfName(aBase, VAR_RDOMAIN);
+        }
+        if (at < 0)
+        {
+            at = indexOfName(aBase, VAR_STUDYID);
+        }
+        List<StandardVariable> out = new ArrayList<>(aBase);
+        out.add(at + 1, aApid);
+        return out;
     }
 
 
@@ -1770,10 +1831,12 @@ public final class StoreStandardsView implements StandardsView
      * </ul>
      *
      * <p>
-     * For SQ-AP shapes ({@code addAP == true}, e.g. {@code SQAPAE}), the resolver also merges
-     * {@code ASSOCIATED PERSONS} class identifiers (minus {@code USUBJID}) when the IG product is
-     * available, mirroring Python's non-detectable AP-merge branch
-     * (<code>sdtm_utilities.py:418-427</code>).
+     * For SQ-AP shapes ({@code addAP == true}, e.g. {@code SQAPAE}), the supplement also gains the
+     * {@code ASSOCIATED PERSONS} class's {@code APID}, after {@code USUBJID}
+     * ({@link #mergeAssociatedPersonsIdentifiers}). Python's non-detectable AP-merge branch
+     * (<code>sdtm_utilities.py:418-427</code>) appended every class variable but {@code USUBJID}
+     * and read the class from the IG only; SDTMIG-AP 1.0 and the SUPPQUAL structure of SDTM Model
+     * 1.4–2.1 give {@code APID} alone, in that place.
      * </p>
      */
     private List<StandardVariable> resolveSuppQualVariables(String aWildcardDomain, boolean aAddAP)
@@ -1796,9 +1859,9 @@ public final class StoreStandardsView implements StandardsView
         {
             base = RELATIONSHIP_FALLBACK_VARIABLES;
         }
-        // SQ-AP merge: append ASSOCIATED PERSONS identifiers (minus USUBJID). Mirrors Python's
-        // non-detectable add_AP branch. Only fires when the IG product is loaded; with no IG the
-        // ASSOCIATED PERSONS class is unreachable and the addAP fallback isn't worth hard-coding.
+        // SQ-AP: the supplement gains APID after USUBJID (SDTMIG-AP 1.0's sqapae / sqapmh
+        // examples, SDTM Model 1.4-2.1's SUPPQUAL); nothing when the binding has no ASSOCIATED
+        // PERSONS class.
         if (aAddAP)
         {
             base = mergeAssociatedPersonsIdentifiers(base, aWildcardDomain);
@@ -1834,34 +1897,29 @@ public final class StoreStandardsView implements StandardsView
 
 
     /**
-     * SQ-AP merge tail of {@link #resolveSuppQualVariables}: append ASSOCIATED PERSONS identifiers
-     * (minus USUBJID) to {@code aBase} when the IG product is loaded. Returns {@code aBase}
-     * unchanged when AP class is unreachable or contributes no identifiers.
+     * SQ-AP tail of {@link #resolveSuppQualVariables}: the supplement gains the ASSOCIATED PERSONS
+     * class's {@code APID} — and only it — placed by {@link #placeSupplementApid}. The class's
+     * other variables ({@code RSUBJID, RDEVID, SREL}) are no SUPPQUAL variables: SDTM Model
+     * 1.4–2.1's SUPPQUAL lists {@code APID} alone, and so do SDTMIG-AP 1.0's {@code sqapae} /
+     * {@code sqapmh} examples. The class is read like every other {@code AP--} walk reads it
+     * ({@link #associatedPersonsVariables}, the Model first): the real IGs carry no ASSOCIATED
+     * PERSONS class, so the former IG-only lookup gave every SQAP-- walk no {@code APID} at all.
+     * Returns {@code aBase} unchanged when the class is unreachable (SDTM Model 1.2 / 1.3).
      */
     private List<StandardVariable> mergeAssociatedPersonsIdentifiers(List<StandardVariable> aBase,
             String aWildcardDomain)
     {
-        StoredClass apClass = findStoredClassByName(CLASS_ASSOCIATED_PERSONS);
-        if (apClass == null)
+        StandardVariable apid = null;
+        for (StandardVariable v : substituteAndResolve(associatedPersonsVariables(),
+                aWildcardDomain, apTag(tag(Tier.SUPPQUAL, sdtmProduct))))
         {
-            return aBase;
-        }
-        List<StoredVariable> apIds = new ArrayList<>();
-        for (StoredVariable v : apClass.classVariables())
-        {
-            if (!VAR_USUBJID.equalsIgnoreCase(v.name()))
+            if (VAR_APID.equals(v.name()))
             {
-                apIds.add(v);
+                apid = v;
+                break;
             }
         }
-        if (apIds.isEmpty())
-        {
-            return aBase;
-        }
-        List<StandardVariable> merged = new ArrayList<>(aBase);
-        merged.addAll(substituteAndResolve(StandardVariable.byOrdinal(apIds), aWildcardDomain,
-                tag(Tier.AP_IDENTIFIERS, sdtmProduct)));
-        return dedupeByNameKeepFirst(merged);
+        return placeSupplementApid(aBase, apid);
     }
 
 

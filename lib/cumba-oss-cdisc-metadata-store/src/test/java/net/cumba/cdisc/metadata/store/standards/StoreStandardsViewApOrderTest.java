@@ -39,10 +39,13 @@ class StoreStandardsViewApOrderTest
     private static final List<String> AP_TABLE_MH = List.of("STUDYID", "DOMAIN", "APID", "MHSEQ",
             "RSUBJID", "RDEVID", "SREL");
 
-    /** The APMH walk both algorithms answer over the fixture. */
-    private static final List<String> APMH = List.of("STUDYID", "DOMAIN", "APID", "USUBJID",
-            "POOLID", "SPDEVID", "MHSEQ", "MHGRPID", "RSUBJID", "RDEVID", "SREL", "MHTERM",
-            "MHPRESP", "MHOCCUR", "MHDTC");
+    /**
+     * The APMH walk both algorithms answer over the fixture: no {@code USUBJID} and no
+     * {@code SPDEVID}, the identifiers SDTMIG-AP 1.0 §2.1 names as applicable to study subjects
+     * only.
+     */
+    private static final List<String> APMH = List.of("STUDYID", "DOMAIN", "APID", "POOLID", "MHSEQ",
+            "MHGRPID", "RSUBJID", "RDEVID", "SREL", "MHTERM", "MHPRESP", "MHOCCUR", "MHDTC");
 
     /** The MH walk, which the AP placement must leave as it was. */
     private static final List<String> MH = List.of("STUDYID", "DOMAIN", "USUBJID", "POOLID",
@@ -117,9 +120,18 @@ class StoreStandardsViewApOrderTest
         StoredDataset dm = ds("DM", v("STUDYID", "1", "Identifier"), v("DOMAIN", "2", "Identifier"),
                 v("USUBJID", "3", "Identifier"), v("SUBJID", "4", "Topic"),
                 v("AGE", "5", "Record Qualifier"));
+        // SDTMIG 3.4's SUPPQUAL: no APID (the IGs carry no ASSOCIATED PERSONS class either)
+        StoredDataset suppqual = ds("SUPPQUAL", v("STUDYID", "1", "Identifier"),
+                v("RDOMAIN", "2", "Identifier"), v("USUBJID", "3", "Identifier"),
+                v("IDVAR", "4", "Identifier"), v("IDVARVAL", "5", "Identifier"),
+                v("QNAM", "6", "Topic"), v("QLABEL", "7", "Synonym Qualifier"),
+                v("QVAL", "8", "Result Qualifier"), v("QORIG", "9", "Record Qualifier"),
+                v("QEVAL", "10", "Record Qualifier"));
         return StoredProduct.builder().key("standards/sdtmig/3-4").version("3-4")
-                .modelHref("/mdr/sdtm/2-0").classes(List.of(cls("Events", List.of(), List.of(mh)),
-                        cls("Special-Purpose", List.of(), List.of(dm))))
+                .modelHref("/mdr/sdtm/2-0")
+                .classes(List.of(cls("Events", List.of(), List.of(mh)),
+                        cls("Special-Purpose", List.of(), List.of(dm)),
+                        cls("Relationship", List.of(), List.of(suppqual))))
                 .build();
     }
 
@@ -200,8 +212,8 @@ class StoreStandardsViewApOrderTest
         for (var walk : walks())
         {
             List<StandardVariable> apdm = walk.apply(view(false), "APDM");
-            assertEquals(List.of("STUDYID", "DOMAIN", "APID", "USUBJID", "RSUBJID", "RDEVID",
-                    "SREL", "SUBJID", "AGE"), names(apdm));
+            assertEquals(List.of("STUDYID", "DOMAIN", "APID", "RSUBJID", "RDEVID", "SREL", "SUBJID",
+                    "AGE"), names(apdm));
             // the SDTMIG-AP 1.0 APDM example
             assertInOrder(List.of("STUDYID", "DOMAIN", "APID", "RSUBJID", "SREL", "AGE"),
                     names(apdm), "APDM");
@@ -228,6 +240,98 @@ class StoreStandardsViewApOrderTest
                         names(walk.apply(view(apidIsGeneral), "DM")));
             }
         }
+    }
+
+
+    /**
+     * SQAP-- (SAP-F11 follow-up): an AP supplement gains {@code APID} right after {@code USUBJID},
+     * as SDTMIG-AP 1.0's examples print it ({@code sqapae.xpt}: {@code STUDYID RDOMAIN USUBJID APID
+     * IDVAR …}) and the SUPPQUAL structure of SDTM Model 1.4–2.1 lists it ({@code STUDYID, RDOMAIN,
+     * USUBJID, APID, POOLID, …}). The class's other variables ({@code RSUBJID, RDEVID, SREL}) are
+     * no SUPPQUAL variables. The ASSOCIATED PERSONS class is the Model's: the real IGs carry none,
+     * and reading it from the IG alone gave every SQAP-- walk no {@code APID} at all.
+     */
+    @Test
+    void anApSupplementGainsApidAfterUsubjidOnBothAlgorithms()
+    {
+        List<String> suppqual = List.of("STUDYID", "RDOMAIN", "USUBJID", "IDVAR", "IDVARVAL",
+                "QNAM", "QLABEL", "QVAL", "QORIG", "QEVAL");
+        List<String> sqap = new ArrayList<>(suppqual);
+        sqap.add(3, "APID");
+        for (boolean apidIsGeneral : List.of(false, true))
+        {
+            for (var walk : walks())
+            {
+                List<StandardVariable> sqapmh = walk.apply(view(apidIsGeneral), "SQAPMH");
+                assertEquals(sqap, names(sqapmh),
+                        "SQAPMH, APID a general identifier: " + apidIsGeneral);
+                assertInOrder(List.of("STUDYID", "RDOMAIN", "USUBJID", "APID", "IDVAR", "IDVARVAL",
+                        "QNAM"), names(sqapmh), "the sqapae example");
+                assertEquals(Tier.AP_IDENTIFIERS, row(sqapmh, "APID").provenance().tier());
+                assertEquals(suppqual, names(walk.apply(view(apidIsGeneral), "SUPPMH")),
+                        "a subject supplement is unchanged");
+            }
+        }
+    }
+
+
+    @Test
+    void theSupplementPlacementsEdges()
+    {
+        StandardVariable apid = ap("APID");
+        List<StandardVariable> noUsubjid = List.of(walkRow("STUDYID", "Identifier"),
+                walkRow("RDOMAIN", "Identifier"), walkRow("IDVAR", "Identifier"));
+        List<StandardVariable> placed = StoreStandardsView.placeSupplementApid(noUsubjid, apid);
+        assertEquals(List.of("STUDYID", "RDOMAIN", "APID", "IDVAR"), names(placed),
+                "no USUBJID: after RDOMAIN (the sqapmh example)");
+        assertSame(apid, placed.get(2));
+        assertEquals(List.of("STUDYID", "APID", "QNAM"),
+                names(StoreStandardsView.placeSupplementApid(
+                        List.of(walkRow("STUDYID", "Identifier"), walkRow("QNAM", "Topic")), apid)),
+                "neither USUBJID nor RDOMAIN: after STUDYID");
+        assertEquals(
+                List.of("APID", "QNAM"), names(StoreStandardsView
+                        .placeSupplementApid(List.of(walkRow("QNAM", "Topic")), apid)),
+                "none of the three: first");
+        List<StandardVariable> held = List.of(walkRow("STUDYID", "Identifier"),
+                walkRow("RDOMAIN", "Identifier"), walkRow("USUBJID", "Identifier"),
+                walkRow("APID", "Identifier"), walkRow("IDVAR", "Identifier"));
+        assertSame(held, StoreStandardsView.placeSupplementApid(held, apid),
+                "a supplement structure that lists APID keeps its own");
+        assertSame(noUsubjid, StoreStandardsView.placeSupplementApid(noUsubjid, null),
+                "no ASSOCIATED PERSONS class (SDTM Model 1.2 / 1.3): the supplement as it is");
+    }
+
+
+    /**
+     * SDTMIG-AP 1.0 §2.1: "The structure of AP domains is therefore the same as those for study
+     * subject domains, with the exception of variables that are only applicable to study subjects
+     * (such as the identifiers USUBJID and SPDEVID)." The two it names leave every {@code AP--}
+     * walk, on both algorithms, with their Core; the parent walks keep them. The identifiers the
+     * guide does not name ({@code POOLID} here) stay — the {@code COREJ-SDTM-5608} reading (Q140).
+     */
+    @Test
+    void theSubjectOnlyIdentifiersLeaveEveryApWalk()
+    {
+        for (boolean apidIsGeneral : List.of(false, true))
+        {
+            for (var walk : walks())
+            {
+                for (String ap : List.of("APMH", "APDM"))
+                {
+                    List<String> names = names(walk.apply(view(apidIsGeneral), ap));
+                    assertTrue(!names.contains("USUBJID") && !names.contains("SPDEVID"),
+                            ap + ": " + names);
+                }
+                assertTrue(names(walk.apply(view(apidIsGeneral), "APMH")).contains("POOLID"));
+                List<String> mh = names(walk.apply(view(apidIsGeneral), "MH"));
+                assertTrue(mh.contains("USUBJID") && mh.contains("SPDEVID"), "MH: " + mh);
+            }
+        }
+        List<StandardVariable> sqap = view(false).standardVariables("SQAPMH",
+                StoreStandardsViewApOrderTest::noClass);
+        assertEquals("USUBJID", sqap.get(2).name(),
+                "an AP supplement keeps USUBJID (the sqapae example prints it, null)");
     }
 
 
@@ -287,8 +391,8 @@ class StoreStandardsViewApOrderTest
                         walkRow("RSUBJID", "Identifier"), walkRow("MHSEQ", "Identifier"),
                         walkRow("MHTERM", "Topic")),
                 List.of(ap("APID"), ap("RSUBJID"), ap("SREL")));
-        assertEquals(List.of("STUDYID", "DOMAIN", "APID", "USUBJID", "RSUBJID", "MHSEQ", "SREL",
-                "MHTERM"), names(held));
+        assertEquals(List.of("STUDYID", "DOMAIN", "APID", "RSUBJID", "MHSEQ", "SREL", "MHTERM"),
+                names(held), "USUBJID leaves the walk");
         assertEquals(Tier.AP_IDENTIFIERS, row(held, "APID").provenance().tier(),
                 "the class's APID replaces a general-identifier APID");
         assertEquals(Tier.MODEL_CLASS, row(held, "RSUBJID").provenance().tier(),
