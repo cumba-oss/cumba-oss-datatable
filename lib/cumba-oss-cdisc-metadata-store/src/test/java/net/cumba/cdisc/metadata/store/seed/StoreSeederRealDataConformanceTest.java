@@ -16,16 +16,25 @@ import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import net.cumba.cdisc.metadata.store.MetadataStore;
 import net.cumba.cdisc.metadata.store.RealCorpusLocator;
 import net.cumba.cdisc.metadata.store.StoreProvenance;
+import net.cumba.cdisc.metadata.store.StoredClass;
+import net.cumba.cdisc.metadata.store.StoredDataset;
+import net.cumba.cdisc.metadata.store.StoredProduct;
 import net.cumba.cdisc.metadata.store.pickle.LocalPickleSource;
 import net.cumba.cdisc.metadata.store.pickle.PickleCache;
 import net.cumba.cdisc.metadata.store.pickle.PickleCacheSeeder;
 import net.cumba.cdisc.metadata.store.pickle.SeedOptions;
+import net.cumba.cdisc.metadata.store.standards.StandardVariable;
+import net.cumba.cdisc.metadata.store.standards.StandardsMetadata;
+import net.cumba.cdisc.metadata.store.standards.StandardsRequest;
+import net.cumba.cdisc.metadata.store.standards.StoreStandardsView;
 import net.cumba.web.api.cache.GzipFileApiCache;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
@@ -178,6 +187,161 @@ class StoreSeederRealDataConformanceTest
         // Surfaced in the test log for the phase report; the assertion above is the gate.
         System.out.printf("real-corpus store: %,d bytes; pickle seed: %s%n", size,
                 pickleReport.summary());
+    }
+
+    /** The observation classes an {@code AP--} dataset parallels (SDTMIG-AP 1.0 §2.1). */
+    private static final Set<String> GENERAL_CLASSES = Set.of("INTERVENTIONS", "EVENTS", "FINDINGS",
+            "FINDINGS ABOUT");
+
+    /** The ASSOCIATED PERSONS variables placed after the identifier block. */
+    private static final Set<String> AP_TAIL = Set.of("RSUBJID", "RDEVID", "SREL");
+
+    /**
+     * {@code StoreStandardsView.placeAssociatedPersonsIdentifiers} puts {@code RSUBJID, RDEVID,
+     * SREL} right after the walk's last {@code Identifier}-role variable. That is the guide's place
+     * (SDTMIG-AP 1.0 §2.1.1: {@code STUDYID, DOMAIN, APID, --SEQ, RSUBJID, RDEVID, SREL}; the APDM
+     * example {@code APID, RSUBJID, SREL, AGE}) only as long as no {@code Identifier}-role variable
+     * of the parent walk stands after its Topic or a Timing variable. STORE-AP measured that for
+     * every SDTM Model and SDTMIG the store carries; this pins it over the real seed, both
+     * algorithms, every general-class dataset plus DM and CO of every SDTMIG: a future model or IG
+     * with an identifier among the qualifiers goes red here instead of silently moving RSUBJID /
+     * SREL late (review RV-N22-b, STORE-AP2). (CO keeps a Record Qualifier RDOMAIN among its
+     * identifiers on some versions — that is no move: the tail still follows {@code COSEQ}.)
+     */
+    @Test
+    void everyApWalkOfTheRealSeedPlacesTheApTailRightAfterOneIdentifierBlock() throws IOException
+    {
+        assumeTrue(RealCorpusLocator.locate().isPresent(), RealCorpusLocator.ABSENT_MESSAGE);
+        PickleSeed seed = pickleSeed(RealCorpusLocator.locate().orElseThrow());
+        Set<String> versionsWithTail = new TreeSet<>();
+        int walks = 0;
+        try (MetadataStore store = MetadataStore.open(seed.store()))
+        {
+            for (String key : store.productCatalogue())
+            {
+                if (!key.matches("standards/sdtmig/\\d+(-\\d+)+"))
+                {
+                    continue;
+                }
+                String version = key.substring(key.lastIndexOf('/') + 1);
+                StoredProduct ig = store.product(key).orElseThrow();
+                StoreStandardsView view = StandardsMetadata
+                        .bind(store, StandardsRequest.sdtm("sdtmig", version, List.of()))
+                        .orElseThrow(() -> new AssertionError("no binding for " + key)).view();
+                for (String domain : apParents(ig))
+                {
+                    for (boolean modelWalk : List.of(true, false))
+                    {
+                        String what = key + (modelWalk ? " A " : " B ");
+                        assertOneIdentifierBlock(walk(view, domain, modelWalk), what + domain);
+                        List<StandardVariable> ap = walk(view, "AP" + domain, modelWalk);
+                        if (names(ap).contains("RSUBJID"))
+                        {
+                            assertTailAfterTheBlock(ap, what + "AP" + domain);
+                            versionsWithTail.add(version);
+                            walks++;
+                        }
+                    }
+                }
+            }
+        }
+        assertTrue(versionsWithTail.size() >= 3 && walks > 0,
+                "the real seed must give the AP tail on SDTMIG 3.2 and later: " + versionsWithTail
+                        + ", " + walks + " walks");
+    }
+
+
+    /**
+     * The SDTMIG's general-class datasets plus DM and CO: the parents of an {@code AP--} domain.
+     */
+    private static Set<String> apParents(StoredProduct aIg)
+    {
+        Set<String> out = new TreeSet<>();
+        for (StoredClass c : aIg.classes())
+        {
+            boolean general = c.name() != null
+                    && GENERAL_CLASSES.contains(c.name().toUpperCase(Locale.ROOT));
+            for (StoredDataset d : c.datasets())
+            {
+                if (d.name() != null && (general || "DM".equals(d.name()) || "CO".equals(d.name())))
+                {
+                    out.add(d.name());
+                }
+            }
+        }
+        return out;
+    }
+
+
+    private static List<StandardVariable> walk(StoreStandardsView aView, String aDomain,
+            boolean aModelWalk)
+    {
+        return aModelWalk ? aView.modelVariables(aDomain, _ -> null)
+                : aView.standardVariables(aDomain, _ -> null);
+    }
+
+
+    private static List<String> names(List<StandardVariable> aWalk)
+    {
+        return aWalk.stream().map(StandardVariable::name).toList();
+    }
+
+
+    private static boolean isIdentifier(StandardVariable aVar)
+    {
+        return "Identifier".equalsIgnoreCase(aVar.role());
+    }
+
+
+    /** The first Topic- or Timing-role variable of the walk, or its size. */
+    private static int firstTopicOrTiming(List<StandardVariable> aWalk)
+    {
+        for (int i = 0; i < aWalk.size(); i++)
+        {
+            String role = aWalk.get(i).role();
+            if ("Topic".equalsIgnoreCase(role) || "Timing".equalsIgnoreCase(role))
+            {
+                return i;
+            }
+        }
+        return aWalk.size();
+    }
+
+
+    /**
+     * No {@code Identifier}-role variable at or after the walk's Topic or first Timing variable.
+     */
+    private static void assertOneIdentifierBlock(List<StandardVariable> aWalk, String aWhat)
+    {
+        for (int i = firstTopicOrTiming(aWalk); i < aWalk.size(); i++)
+        {
+            assertFalse(isIdentifier(aWalk.get(i)), aWhat + ": identifier " + aWalk.get(i).name()
+                    + " after the Topic / Timing in " + names(aWalk));
+        }
+    }
+
+
+    /**
+     * The AP tail stands as one run, before the walk's Topic and Timing variables, and no
+     * {@code Identifier}-role variable follows it.
+     */
+    private static void assertTailAfterTheBlock(List<StandardVariable> aWalk, String aWhat)
+    {
+        List<String> names = names(aWalk);
+        int first = names.indexOf("RSUBJID");
+        int end = first;
+        while (end < aWalk.size() && AP_TAIL.contains(names.get(end)))
+        {
+            end++;
+        }
+        assertTrue(end <= firstTopicOrTiming(aWalk),
+                aWhat + ": the AP tail after the Topic / Timing in " + names);
+        for (int i = end; i < aWalk.size(); i++)
+        {
+            StandardVariable v = aWalk.get(i);
+            assertFalse(isIdentifier(v) || AP_TAIL.contains(v.name()),
+                    aWhat + ": " + v.name() + " after the AP tail in " + names);
+        }
     }
 
 
