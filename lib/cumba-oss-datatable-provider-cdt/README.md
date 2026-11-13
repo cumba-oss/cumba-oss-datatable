@@ -61,11 +61,11 @@ is (the shared `DataTableMetaSupport`):
 
 ## Notes
 
-- Read-only — no `.cdt` writer paths are included (no engine code
-  consumed them).
-- **Per-module JaCoCo override**: `jacoco.line.coverage` is `0.55` (vs
-  the project default of `0.80`) because the round-trip / coverage
-  tests that exercised the write side were removed alongside the
-  exporter.
+- No exporter: the module registers no `IExporterSupplier` (the OSS stack
+  is read-only by design). `CdtWriter` — byte-identical with
+  `cumba-datatable` (identity set `datatable-column-meta`) — serialises a
+  table back to `.cdt` for the rule-test tooling (`cumba-oss-corej-ruletest`
+  `CdtLoader`, `ScenarioCapture`).
+- The module's JaCoCo line and Pitest floors are set in its `pom.xml`.
 
 See the root [README](../../README.md) for project-wide context.
