@@ -319,7 +319,7 @@ public final class StandardsMetadata
         {
             LOGGER.log(System.Logger.Level.DEBUG,
                     "Metadata store does not hold {1}; {0} reads no SDTMIG-AP dataset definition "
-                            + "(APDM / APRELSUB keep their parent domain's walk).",
+                            + "(APDM / APRELSUB keep their parent domain''s walk).",
                     aIg.key(), apKey);
             return aIg;
         }
