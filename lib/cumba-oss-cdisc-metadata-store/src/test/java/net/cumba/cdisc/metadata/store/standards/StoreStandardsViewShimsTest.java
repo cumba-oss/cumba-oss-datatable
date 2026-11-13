@@ -93,19 +93,24 @@ class StoreStandardsViewShimsTest
     {
         List<StandardVariable> apae = view().standardVariables("APAE",
                 StoreStandardsViewShimsTest::none);
-        assertEquals(List.of("STUDYID", "DOMAIN", "RSUBJID", "USUBJID", "APID", "AESEQ", "AETERM",
-                "AESER", "AEACN", "AEDTC", "AESTDTC"), names(apae));
+        assertEquals(
+                List.of("STUDYID", "DOMAIN", "APID", "USUBJID", "AESEQ", "RSUBJID", "AETERM",
+                        "AESER", "AEACN", "AEDTC", "AESTDTC"),
+                names(apae),
+                "SDTMIG-AP 1.0 §2.1.1: APID after DOMAIN, RSUBJID after the identifiers (SAP-F11)");
         assertEquals(Tier.AP_IDENTIFIERS, apae.get(2).provenance().tier());
+        assertEquals(Tier.AP_IDENTIFIERS, apae.get(5).provenance().tier());
         assertEquals(Tier.IG_DATASET, apae.get(0).provenance().tier(),
                 "the IG overrides the model's STUDYID");
-        assertEquals(List.of("STUDYID", "AGE", "RSUBJID", "APID"),
+        assertEquals(List.of("STUDYID", "APID", "RSUBJID", "AGE"),
                 names(view().standardVariables("APDM", StoreStandardsViewShimsTest::none)),
-                "a non-detectable IG domain: its IG variables, then the AP identifiers by ordinal");
+                "a non-detectable IG domain without DOMAIN: APID after STUDYID, RSUBJID after the"
+                        + " identifiers, then the IG's qualifiers");
         List<StandardVariable> apdm = view().modelVariables("APDM",
                 StoreStandardsViewShimsTest::none);
-        assertEquals(List.of("STUDYID", "AGE", "RSUBJID", "APID"), names(apdm));
-        assertEquals(Tier.MODEL_DATASET, apdm.get(1).provenance().tier());
-        assertEquals(Tier.AP_IDENTIFIERS, apdm.get(3).provenance().tier());
+        assertEquals(List.of("STUDYID", "APID", "RSUBJID", "AGE"), names(apdm));
+        assertEquals(Tier.MODEL_DATASET, apdm.get(3).provenance().tier());
+        assertEquals(Tier.AP_IDENTIFIERS, apdm.get(1).provenance().tier());
     }
 
 

@@ -522,6 +522,12 @@ public final class StoreStandardsView implements StandardsView
 
     private static final String VAR_USUBJID = "USUBJID";
 
+    private static final String VAR_STUDYID = "STUDYID";
+
+    private static final String VAR_DOMAIN = "DOMAIN";
+
+    private static final String VAR_APID = "APID";
+
     private static final String DOMAIN_SUPPQUAL = "SUPPQUAL";
 
     private static final String CLASS_FINDINGS_ABOUT = "FINDINGS ABOUT";
@@ -1251,21 +1257,11 @@ public final class StoreStandardsView implements StandardsView
             }
         }
 
-        // Step 4 — AP shimming: merge ASSOCIATED PERSONS identifiers, excluding USUBJID.
-        if (addAP)
-        {
-            StoredClass apClass = findBaseClassByName(CLASS_ASSOCIATED_PERSONS);
-            if (apClass != null)
-            {
-                for (StoredVariable v : apClass.classVariables())
-                {
-                    if (!VAR_USUBJID.equalsIgnoreCase(v.name()))
-                    {
-                        identifiers.add(v);
-                    }
-                }
-            }
-        }
+        // Step 4 — AP shimming: the ASSOCIATED PERSONS identifiers (excluding USUBJID) are NOT
+        // merged into the identifiers by ordinal — that class's ordinals count within the class
+        // (SAP-F11) — but placed on the finished walk (placeAssociatedPersonsIdentifiers).
+        List<StoredVariable> apVars = addAP ? associatedPersonsVariables()
+                : List.<StoredVariable> of();
 
         // Sort identifiers and timing by ordinal. classVars is intentionally not re-sorted —
         // either it was already sorted at construction (non-detectable / non-FA paths) or the
@@ -1278,7 +1274,9 @@ public final class StoreStandardsView implements StandardsView
         // call before the IG-override merge.
         Function<StoredVariable, Provenance> modelTag = modelTag(classNameNorm, detectable);
         List<StandardVariable> idList = substituteAndResolve(identifiers, wildcardDomain,
-                classNameNorm, addAP ? apTag(modelTag) : modelTag);
+                classNameNorm, modelTag);
+        List<StandardVariable> apList = substituteAndResolve(apVars, wildcardDomain, classNameNorm,
+                apTag(modelTag));
         List<StandardVariable> classList = substituteAndResolve(classVars, wildcardDomain,
                 classNameNorm, findingsAboutTag(classNameNorm, modelTag));
         List<StandardVariable> timingList = substituteAndResolve(timing, wildcardDomain,
@@ -1308,32 +1306,17 @@ public final class StoreStandardsView implements StandardsView
                     // DETECTABLE_CLASSES: merge IG into model-derived list. Override-by-name;
                     // insert-by-role for IG-only variables. Mirrors Python
                     // sdtm_utilities.py:178-212.
-                    return mergeIgOverride(idList, classList, timingList, igList);
+                    return placeAssociatedPersonsIdentifiers(
+                            mergeIgOverride(idList, classList, timingList, igList), apList);
                 }
                 else
                 {
-                    // Non-detectable, non-custom: just IG variables (with optional AP merge for
-                    // SQ-AP shapes). Mirrors Python sdtm_utilities.py:213-230.
-                    if (addAP)
-                    {
-                        StoredClass apClass = findBaseClassByName(CLASS_ASSOCIATED_PERSONS);
-                        if (apClass != null)
-                        {
-                            List<StoredVariable> apIds = new ArrayList<>();
-                            for (StoredVariable v : apClass.classVariables())
-                            {
-                                if (!VAR_USUBJID.equalsIgnoreCase(v.name()))
-                                {
-                                    apIds.add(v);
-                                }
-                            }
-                            List<StoredVariable> combined = new ArrayList<>(igDataset.variables());
-                            combined.addAll(apIds);
-                            igList = substituteAndResolve(StandardVariable.byOrdinal(combined),
-                                    wildcardDomain, apTag(tag(Tier.IG_DATASET, sdtmProduct)));
-                        }
-                    }
-                    return dedupeByNameKeepFirst(igList);
+                    // Non-detectable, non-custom: just IG variables (with the AP identifiers for
+                    // an AP-- dataset, e.g. APDM). Mirrors Python sdtm_utilities.py:213-230,
+                    // except for the AP order (SAP-F11).
+                    return placeAssociatedPersonsIdentifiers(dedupeByNameKeepFirst(igList),
+                            substituteAndResolve(apVars, wildcardDomain,
+                                    apTag(tag(Tier.IG_DATASET, sdtmProduct))));
                 }
             }
             // No IG dataset found — fall through to model-derived output. (SUPPQUAL routes here
@@ -1341,7 +1324,8 @@ public final class StoreStandardsView implements StandardsView
         }
 
         // Custom domain (or non-custom with no IG dataset entry): emit the model-derived list.
-        return flattenUniqueByName(idList, classList, timingList);
+        return placeAssociatedPersonsIdentifiers(flattenUniqueByName(idList, classList, timingList),
+                apList);
     }
 
 
@@ -1479,9 +1463,9 @@ public final class StoreStandardsView implements StandardsView
     /**
      * Pure-Model detectable-class walk (algorithm A): build the identifier / class / timing buckets
      * from the Model base ({@link #findBaseClassByName}), merge GENERAL OBSERVATIONS identifiers
-     * and timing, splice FINDINGS around {@code --TEST} for FINDINGS ABOUT, optionally merge
-     * ASSOCIATED PERSONS identifiers, substitute {@code --}, and flatten with dedupe. Never
-     * consults the IG dataset variables.
+     * and timing, splice FINDINGS around {@code --TEST} for FINDINGS ABOUT, substitute {@code --},
+     * flatten with dedupe, and optionally place the ASSOCIATED PERSONS identifiers
+     * ({@link #placeAssociatedPersonsIdentifiers}). Never consults the IG dataset variables.
      */
     private List<StandardVariable> modelDetectableWalk(String aClassNameNorm,
             String aWildcardDomain, boolean aAddAP)
@@ -1519,62 +1503,167 @@ public final class StoreStandardsView implements StandardsView
                 classVars = mergeFindingsAboutClassVariables(findings.classVariables(), classVars);
             }
         }
-        if (aAddAP)
-        {
-            StoredClass apClass = findBaseClassByName(CLASS_ASSOCIATED_PERSONS);
-            if (apClass != null)
-            {
-                for (StoredVariable v : apClass.classVariables())
-                {
-                    if (!VAR_USUBJID.equalsIgnoreCase(v.name()))
-                    {
-                        identifiers.add(v);
-                    }
-                }
-            }
-        }
         identifiers = StandardVariable.byOrdinal(identifiers);
         timing = StandardVariable.byOrdinal(timing);
 
         Function<StoredVariable, Provenance> modelTag = modelTag(aClassNameNorm, true);
         List<StandardVariable> idList = substituteAndResolve(identifiers, aWildcardDomain,
-                aClassNameNorm, aAddAP ? apTag(modelTag) : modelTag);
+                aClassNameNorm, modelTag);
         List<StandardVariable> classList = substituteAndResolve(classVars, aWildcardDomain,
                 aClassNameNorm, findingsAboutTag(aClassNameNorm, modelTag));
         List<StandardVariable> timingList = substituteAndResolve(timing, aWildcardDomain,
                 aClassNameNorm, modelTag);
-        return flattenUniqueByName(idList, classList, timingList);
+        List<StandardVariable> apList = aAddAP
+                ? substituteAndResolve(associatedPersonsVariables(), aWildcardDomain,
+                        aClassNameNorm, apTag(modelTag))
+                : List.<StandardVariable> of();
+        return placeAssociatedPersonsIdentifiers(flattenUniqueByName(idList, classList, timingList),
+                apList);
     }
 
 
     /**
      * Non-detectable assembly tail shared by the three Model-first fallback tiers of
-     * {@link #buildResolvedSdtmModel}: sort by ordinal, optionally merge ASSOCIATED PERSONS
-     * identifiers (minus USUBJID), substitute {@code --}, and dedupe. Mirrors Python's
-     * non-detectable branches in {@code get_variables_metadata_from_standard_model}.
+     * {@link #buildResolvedSdtmModel}: sort by ordinal, substitute {@code --}, dedupe, and
+     * optionally place the ASSOCIATED PERSONS identifiers (minus USUBJID;
+     * {@link #placeAssociatedPersonsIdentifiers}). Mirrors Python's non-detectable branches in
+     * {@code get_variables_metadata_from_standard_model}, except for the AP order (SAP-F11).
      */
     private List<StandardVariable> assembleNonDetectable(List<StoredVariable> aVars,
             String aWildcardDomain, boolean aAddAP, Function<StoredVariable, Provenance> aTag)
     {
-        List<StoredVariable> combined = StandardVariable.byOrdinal(aVars);
-        if (aAddAP)
+        List<StandardVariable> walk = dedupeByNameKeepFirst(
+                substituteAndResolve(StandardVariable.byOrdinal(aVars), aWildcardDomain, aTag));
+        if (!aAddAP)
         {
-            StoredClass apClass = findBaseClassByName(CLASS_ASSOCIATED_PERSONS);
-            if (apClass != null)
+            return walk;
+        }
+        return placeAssociatedPersonsIdentifiers(walk,
+                substituteAndResolve(associatedPersonsVariables(), aWildcardDomain, apTag(aTag)));
+    }
+
+
+    /**
+     * The ASSOCIATED PERSONS class variables an {@code AP--} walk gains — every one but
+     * {@code USUBJID} — in the class's own ordinal order, from the base class (the Model first);
+     * empty when the class is unreachable. Placed by {@link #placeAssociatedPersonsIdentifiers}.
+     */
+    private List<StoredVariable> associatedPersonsVariables()
+    {
+        StoredClass apClass = findBaseClassByName(CLASS_ASSOCIATED_PERSONS);
+        if (apClass == null)
+        {
+            return List.of();
+        }
+        List<StoredVariable> out = new ArrayList<>();
+        for (StoredVariable v : StandardVariable.byOrdinal(apClass.classVariables()))
+        {
+            if (!VAR_USUBJID.equalsIgnoreCase(v.name()))
             {
-                List<StoredVariable> merged = new ArrayList<>(combined);
-                for (StoredVariable v : apClass.classVariables())
-                {
-                    if (!VAR_USUBJID.equalsIgnoreCase(v.name()))
-                    {
-                        merged.add(v);
-                    }
-                }
-                combined = merged;
+                out.add(v);
             }
         }
-        return dedupeByNameKeepFirst(
-                substituteAndResolve(combined, aWildcardDomain, aAddAP ? apTag(aTag) : aTag));
+        return out;
+    }
+
+
+    /**
+     * Places the ASSOCIATED PERSONS identifiers on an {@code AP--} dataset's finished walk in the
+     * order SDTMIG-AP 1.0 §2.1.1 gives them (SAP-F11): {@code APID} right after {@code DOMAIN}
+     * (after {@code STUDYID} when the walk has no {@code DOMAIN}, first when it has neither), and
+     * the others ({@code RSUBJID, RDEVID, SREL}, in the class's order) right after the walk's last
+     * {@code Identifier}-role variable — so {@code --SEQ} and the other general identifiers precede
+     * them, as in the table ({@code STUDYID, DOMAIN, APID, --SEQ, RSUBJID, RDEVID, SREL}) and in
+     * every example of the guide (APSC: {@code SCSEQ, SCGRPID, RSUBJID}; APDM:
+     * {@code APID, RSUBJID, SREL, AGE}).
+     *
+     * <p>
+     * ⚠ The ASSOCIATED PERSONS ordinals count within that class ({@code APID} 1, {@code RSUBJID} 2,
+     * …), never among the general identifiers: sorting the two classes together by ordinal answered
+     * {@code STUDYID, APID, DOMAIN, RSUBJID, USUBJID, RDEVID, …}, and appending them answered an
+     * APDM with {@code APID} after {@code AGE}.
+     * </p>
+     *
+     * <p>
+     * A name the walk already holds keeps the walk's entry and position, except {@code APID}: the
+     * class's {@code APID} replaces a general-identifier one (SDTM Model 1.5–1.8 list {@code APID}
+     * among GENERAL OBSERVATIONS), which is the entry the ordinal merge kept too.
+     * </p>
+     *
+     * @param aWalk
+     *            the finished walk, without the ASSOCIATED PERSONS variables
+     * @param aAp
+     *            the ASSOCIATED PERSONS variables, resolved and tagged; empty for a dataset that is
+     *            no {@code AP--} dataset (the walk is returned as it is)
+     * @return the walk with the Associated Persons variables placed, deduplicated by name
+     */
+    static List<StandardVariable> placeAssociatedPersonsIdentifiers(List<StandardVariable> aWalk,
+            List<StandardVariable> aAp)
+    {
+        if (aAp.isEmpty())
+        {
+            return aWalk;
+        }
+        Set<String> held = new HashSet<>();
+        for (StandardVariable v : aWalk)
+        {
+            held.add(v.name());
+        }
+        StandardVariable apid = null;
+        List<StandardVariable> tail = new ArrayList<>();
+        for (StandardVariable v : aAp)
+        {
+            if (VAR_APID.equals(v.name()))
+            {
+                apid = apid == null ? v : apid;
+            }
+            else if (held.add(v.name()))
+            {
+                tail.add(v);
+            }
+        }
+        List<StandardVariable> out = new ArrayList<>(aWalk.size() + aAp.size());
+        for (StandardVariable v : aWalk)
+        {
+            if (apid == null || !VAR_APID.equals(v.name()))
+            {
+                out.add(v);
+            }
+        }
+        int tailAt = 0;
+        if (apid != null)
+        {
+            int at = indexOfName(out, VAR_DOMAIN) + 1;
+            if (at == 0)
+            {
+                at = indexOfName(out, VAR_STUDYID) + 1;
+            }
+            out.add(at, apid);
+            tailAt = at + 1;
+        }
+        for (int i = 0; i < out.size(); i++)
+        {
+            if (ROLE_IDENTIFIER.equalsIgnoreCase(out.get(i).role()))
+            {
+                tailAt = Math.max(tailAt, i + 1);
+            }
+        }
+        out.addAll(tailAt, tail);
+        return dedupeByNameKeepFirst(out);
+    }
+
+
+    /** The index of the first variable named {@code aName}, or -1. */
+    private static int indexOfName(List<StandardVariable> aWalk, String aName)
+    {
+        for (int i = 0; i < aWalk.size(); i++)
+        {
+            if (aName.equals(aWalk.get(i).name()))
+            {
+                return i;
+            }
+        }
+        return -1;
     }
 
 
