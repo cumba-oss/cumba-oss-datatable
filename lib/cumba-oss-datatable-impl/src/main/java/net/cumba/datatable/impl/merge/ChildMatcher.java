@@ -368,8 +368,14 @@ final class ChildMatcher
      */
     private @Nullable PointerText pointerTextOf(int aRow)
     {
-        int ordinal = ordinalOf(aRow);
-        if (ordinal < 0 || idvarCol < 0 || idvarvalCol < 0)
+        return pointerTextOf(aRow, ordinalOf(aRow));
+    }
+
+
+    /** {@link #pointerTextOf(int)} for a row whose part ordinal is already known. */
+    private @Nullable PointerText pointerTextOf(int aRow, int aOrdinal)
+    {
+        if (aOrdinal < 0 || idvarCol < 0 || idvarvalCol < 0)
         {
             return null;
         }
@@ -379,7 +385,7 @@ final class ChildMatcher
         {
             return null;
         }
-        return new PointerText(ordinal, idvar.strip(), idvarval);
+        return new PointerText(aOrdinal, idvar.strip(), idvarval);
     }
 
 
@@ -856,9 +862,14 @@ final class ChildMatcher
             int rows = Math.toIntExact(primary.getRowCount());
             for (int r = 0; r < rows; r++)
             {
-                PointerText text = pointerTextOf(r);
-                if (text == null || text.ordinal() != ordinal
-                        || !text.idvar().toUpperCase(Locale.ROOT).equals(aColumnKey))
+                // another parent's row is skipped before its pointer cells are read (T2 review A,
+                // LOW-1: the probe pass runs once per built index)
+                if (ordinalOf(r) != ordinal)
+                {
+                    continue;
+                }
+                PointerText text = pointerTextOf(r, ordinal);
+                if (text == null || !text.idvar().toUpperCase(Locale.ROOT).equals(aColumnKey))
                 {
                     continue;
                 }
