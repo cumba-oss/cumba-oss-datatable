@@ -279,10 +279,13 @@ public class ExcelTableProvider extends AbstractDataTableProvider
         FormatVotes votes = new FormatVotes(columnIndices.length);
 
         List<ExcelRow> guessRows = new ArrayList<>();
+        BeyondHeaderProbe beyond = new BeyondHeaderProbe(columnIndices);
 
         while (rows.hasNext())
         {
-            guessRows.add(new ExcelRow(rows.next(), columnIndices, probe, votes));
+            Row dataRow = rows.next();
+            beyond.check(dataRow);
+            guessRows.add(new ExcelRow(dataRow, columnIndices, probe, votes));
             if (guessRows.size() >= guessingRowCount)
             {
                 break;
@@ -322,10 +325,14 @@ public class ExcelTableProvider extends AbstractDataTableProvider
         }
         while (rows.hasNext())
         {
-            tp.addDataRow(new ExcelRow(rows.next(), columnIndices, probe, null));
+            Row dataRow = rows.next();
+            beyond.check(dataRow);
+            tp.addDataRow(new ExcelRow(dataRow, columnIndices, probe, null));
         }
 
-        return tp.completeTable();
+        IDataTable table = tp.completeTable();
+        beyond.report(aSheet.getSheetName(), aUri);
+        return table;
     }
 
 
@@ -973,6 +980,98 @@ public class ExcelTableProvider extends AbstractDataTableProvider
         Unreadable(String aReason)
         {
             reason = aReason;
+        }
+    }
+
+
+    /**
+     * The data cells right of the header range (UT-C8-3, coordinator ruling R3 of
+     * PLAN-databrowser-ui-test-campaign): the header range ends at the first blank header cell
+     * ({@link #determineColumns}, the "used range" rule, kept), so a data value further right - a
+     * column whose header cell is blank, or any column after it - is not read. A sheet with a title
+     * cell over a blank one (a validation report's summary sheet) loads one column and used to say
+     * nothing; one WARNING per sheet now names the drop.
+     */
+    private static final class BeyondHeaderProbe
+    {
+
+        /** The first sheet column right of the header range. */
+        private final int firstBeyond;
+
+        /** The data rows with at least one value right of the header range. */
+        private int rows;
+
+        /** The first such cell, e.g. {@code B2}. */
+        private @Nullable String first;
+
+        BeyondHeaderProbe(int[] aHeaderColumns)
+        {
+            firstBeyond = aHeaderColumns[aHeaderColumns.length - 1] + 1;
+        }
+
+
+        /** Counts the row when it holds a value right of the header range. */
+        void check(Row aRow)
+        {
+            int end = aRow.getLastCellNum();
+            for (int idx = firstBeyond; idx < end; idx++)
+            {
+                if (hasValue(aRow.getCell(idx)))
+                {
+                    if (first == null)
+                    {
+                        first = new CellReference(aRow.getRowNum(), idx).formatAsString();
+                    }
+                    rows++;
+                    return;
+                }
+            }
+        }
+
+
+        /** Logs the one WARNING of the sheet, when any row was counted. */
+        void report(String aSheetName, URI aUri)
+        {
+            if (rows > 0)
+            {
+                LOGGER.log(Level.WARNING,
+                        "Excel sheet '%s': %d data row(s) have values right of the header range (first at %s); the header ends at the first blank header cell, column %s, so those values are not read (uri=%s)"
+                                .formatted(aSheetName, rows, first,
+                                        CellReference.convertNumToColString(firstBeyond), aUri));
+            }
+        }
+
+
+        /**
+         * A cell holds a value unless it is absent, {@code BLANK} or blank text; a cell the reader
+         * cannot read holds one (something is there).
+         */
+        private static boolean hasValue(@Nullable Cell aCell)
+        {
+            if (aCell == null)
+            {
+                return false;
+            }
+            try
+            {
+                CellType t = aCell.getCellType();
+                if (t == CellType.BLANK)
+                {
+                    return false;
+                }
+                if (t == CellType.STRING)
+                {
+                    String v = aCell.getStringCellValue();
+                    return v != null && !v.isBlank();
+                }
+                return true;
+            }
+            catch (RuntimeException ex)
+            {
+                LOGGER.log(Level.DEBUG, "Cell probe right of the header range failed: {0}",
+                        ex.getMessage());
+                return true;
+            }
         }
     }
 
