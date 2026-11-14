@@ -205,6 +205,37 @@ class FileInfoTest
         assertTrue(combined.getDescription().contains(";..."));
     }
 
+
+    /**
+     * UT-C8-7b (PLAN-databrowser-ui-test-campaign): a filter over two report formats that share the
+     * xlsx extension read {@code (.*json;.*xlsx;.*xlsx)}, the browser's Open filter listed the
+     * folder types' blank extensions as {@code .*}, and each combination got a random UUID. Red
+     * before the fix.
+     */
+    @Test
+    void createCombinedNamesEachExtensionOnce_dropsBlanks_hasAStableUuid()
+    {
+        java.util.List<FileInfo> infos = java.util.List.of(
+                FileInfo.createFor("json", "Dataset-JSON", "u-json"),
+                FileInfo.createFor("xlsx", "Report A", "u-a"),
+                FileInfo.createFor("XLSX", "Report B", "u-b"),
+                FileInfo.create("", "", "Folder", "u-folder"));
+        FileInfo combined = FileInfo.createCombined(infos, "Validation Reports");
+
+        assertEquals("(?i).*\\.(json|xlsx)", combined.getFileNamePattern());
+        assertEquals("Validation Reports (.*json;.*xlsx)", combined.getDescription());
+        assertTrue(combined.matchesName("report.XLSX"));
+        assertTrue(combined.matchesName("dm.json"));
+        assertFalse(combined.matchesName("folder."), "a blank extension adds no alternative");
+
+        assertEquals(combined.getUuid(),
+                FileInfo.createCombined(infos, "Validation Reports").getUuid(),
+                "the same combination has the same UUID");
+        assertNotEquals(combined.getUuid(),
+                FileInfo.createCombined(infos.subList(0, 1), "Validation Reports").getUuid(),
+                "another combination has another UUID");
+    }
+
     // ==================== findByFileName ====================
 
 

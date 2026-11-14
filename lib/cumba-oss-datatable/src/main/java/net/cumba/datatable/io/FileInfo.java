@@ -2,11 +2,14 @@ package net.cumba.datatable.io;
 
 import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
@@ -56,7 +59,11 @@ public class FileInfo
 
     /**
      * Create a combined FileInfo that matches all elements that would match at least one of the
-     * given {@link FileInfo}s.
+     * given {@link FileInfo}s. Each extension is named once (compared ignoring case, the first
+     * spelling kept) and blank extensions - folder-type infos - are left out, so the label lists
+     * real extensions only. The UUID is derived from the pattern and the description, so the same
+     * combination always has the same one (UT-C8-7b: it used to be random, with a WARNING per
+     * call).
      *
      * @param aFileInfos
      *            the list of file infos to combine.
@@ -67,11 +74,17 @@ public class FileInfo
     public static FileInfo createCombined(List<FileInfo> aFileInfos,
             @Nullable String aDescriptionPrefix)
     {
-
-        String[] exts = aFileInfos.stream()//
-                .map(FileInfo::getFileExtension)//
-                .sorted()//
-                .toArray(String[]::new);
+        Map<String, String> unique = new TreeMap<>();
+        for (FileInfo fi : aFileInfos)
+        {
+            String ext = fi.getFileExtension();
+            if (!CDT.isBlankOrNull(ext))
+            {
+                String e = ext.strip();
+                unique.putIfAbsent(e.toLowerCase(Locale.ROOT), e);
+            }
+        }
+        String[] exts = unique.values().toArray(String[]::new);
         String pattern = "(?i).*\\.(" + String.join("|", exts) + ")";
 
         String[] exts2 = Arrays.stream(exts)//
@@ -98,7 +111,11 @@ public class FileInfo
         }
         sb.append(")");
 
-        return create("", pattern, sb.toString(), null);
+        String description = sb.toString();
+        String uuid = UUID
+                .nameUUIDFromBytes((pattern + "\n" + description).getBytes(StandardCharsets.UTF_8))
+                .toString();
+        return create("", pattern, description, uuid);
     }
 
 
