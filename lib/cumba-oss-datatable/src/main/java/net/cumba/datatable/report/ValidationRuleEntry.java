@@ -69,6 +69,14 @@ public class ValidationRuleEntry
     /** Other publisher ids as reported (a Pinnacle 21 "Publisher ID" cell, …). */
     private final @Nullable String otherRuleIds;
 
+    /**
+     * The key the rule's forward RELREC merge paired on, as reported (e.g.
+     * {@code "STUDYID, USUBJID, RELID"}); coreJ v2 only, {@code null} when the rule states none or
+     * the source does not carry it (PLAN-feature-rest-report-surface RS3). An older remote peer
+     * reads it as {@code null}: the summary's reader ignores an unknown field.
+     */
+    private final @Nullable String relrecKey;
+
     /** The number of findings the rule reported; {@link #UNKNOWN_COUNT} when unknown. */
     @Builder.Default
     private final int findingCount = UNKNOWN_COUNT;

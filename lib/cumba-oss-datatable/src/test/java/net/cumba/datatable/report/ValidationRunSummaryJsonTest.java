@@ -41,8 +41,9 @@ class ValidationRunSummaryJsonTest
                 .notes(List.of("note")).build();
         ValidationRuleEntry rule = ValidationRuleEntry.builder().ruleId("CORE-000001")
                 .status(RuleRunStatus.SKIPPED).rawStatus("SKIPPED").message("m").severity("Error")
-                .cdiscRuleIds("CG0176").findingCount(0).datasets(List.of()).executedCount(0)
-                .skippedCount(3).erroredCount(0).runtimeMillis(-1).build();
+                .cdiscRuleIds("CG0176").relrecKey("STUDYID, USUBJID, RELID").findingCount(0)
+                .datasets(List.of()).executedCount(0).skippedCount(3).erroredCount(0)
+                .runtimeMillis(-1).build();
         ValidationDatasetEntry ds = ValidationDatasetEntry.builder().domain("AE").fileName("ae.xpt")
                 .records(961).sizeKb(12.5).build();
         return ValidationRunSummary.builder().runInfo(info).rules(List.of(rule))
@@ -66,6 +67,8 @@ class ValidationRunSummaryJsonTest
         assertEquals("SDTMIG", back.getSummary().getRunInfo().getStandard());
         assertEquals(RuleRunStatus.SKIPPED, back.getSummary().getRules().get(0).getStatus());
         assertEquals(3, back.getSummary().getRules().get(0).getSkippedCount());
+        // PLAN-feature-rest-report-surface RS3 / C8: the RELREC key rides the remote wire
+        assertEquals("STUDYID, USUBJID, RELID", back.getSummary().getRules().get(0).getRelrecKey());
         assertEquals(961, back.getSummary().getDatasets().get(0).getRecords());
         assertTrue(back.getSummary().has(ReportCapabilities.REPORTS_SKIPS));
         assertFalse(back.getSummary().has(ReportCapabilities.REPORTS_ERRORS));
