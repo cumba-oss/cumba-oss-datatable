@@ -1,5 +1,6 @@
 package net.cumba.datatable.impl.provider;
 
+import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.net.URI;
 import java.util.List;
@@ -49,7 +50,7 @@ public class S3ProbeProviderSupplier implements IProviderSupplier
     /** Controls what type of throwable to raise. */
     enum FailMode
     {
-        IO_EXCEPTION, RUNTIME_EXCEPTION, ERROR, OUT_OF_MEMORY
+        IO_EXCEPTION, RUNTIME_EXCEPTION, ERROR, OUT_OF_MEMORY, NOT_FOUND
     }
 
     static volatile FailMode failMode = FailMode.IO_EXCEPTION;
@@ -260,6 +261,11 @@ public class S3ProbeProviderSupplier implements IProviderSupplier
             if (mode == FailMode.IO_EXCEPTION)
             {
                 throw new IOException("probe forced failure at " + aSite);
+            }
+            if (mode == FailMode.NOT_FOUND)
+            {
+                // the shape of a data set that is not there (a merge partner that does not exist)
+                throw new FileNotFoundException("probe forced failure at " + aSite);
             }
             if (mode == FailMode.ERROR)
             {

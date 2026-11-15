@@ -2,9 +2,11 @@ package net.cumba.datatable.impl.provider;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.net.URI;
 import java.util.Collections;
@@ -62,6 +64,33 @@ class DataTableProviderFactoryLoggingTest
             assertInstanceOf(IOException.class, thrown,
                     "the throwable itself must travel with the record, not just its text");
             assertEquals(thrown.getMessage(), log.messages().get(i));
+        }
+    }
+
+
+    /**
+     * UT-A3-3: a data set that does not exist (every merge with a partner that is not there) is
+     * recorded by its message only - the failure is rethrown to the caller, which reports it, so a
+     * stack at DEBUG says nothing new. The planted control is the test above: any other probe
+     * failure keeps its throwable.
+     */
+    @Test
+    void aDataSetThatDoesNotExistIsRecordedByItsMessageWithoutTheStack()
+    {
+        S3ProbeProviderSupplier.failNext = true;
+        S3ProbeProviderSupplier.failMode = FailMode.NOT_FOUND;
+
+        try (LoggerCapture log = LoggerCapture.attach(DataTableProviderFactory.class.getName()))
+        {
+            assertThrows(FileNotFoundException.class, () -> factory.provide(PROBE_URI,
+                    S3ProbeProviderSupplier.PROBE_INFO, (IMetadataLibrary) null, Map.of()));
+
+            int i = log.indexOfMessageContaining("probe forced failure at provide");
+            assertTrue(i >= 0, "the missing data set must still be recorded: " + log.messages());
+            assertNull(log.records().get(i).getThrown(),
+                    "a missing data set is recorded without its stack");
+            assertTrue(log.records().stream().allMatch(r -> r.getThrown() == null),
+                    "no record carries a throwable: " + log.messages());
         }
     }
 

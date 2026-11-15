@@ -1,8 +1,10 @@
 package net.cumba.datatable.impl.provider;
 
+import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.lang.System.Logger.Level;
 import java.net.URI;
+import java.nio.file.NoSuchFileException;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -400,11 +402,20 @@ public final class DataTableProviderFactory
     /**
      * Combine successive failures while probing the suppliers: the first non-null throwable becomes
      * the primary, all subsequent ones are recorded via {@link Throwable#addSuppressed}. Always
-     * logs at DEBUG.
+     * logs at DEBUG — a data set that does not exist ({@link FileNotFoundException},
+     * {@link NoSuchFileException}: every merge with a partner that is not there) by its message
+     * only, without the stack (UT-A3-3): the failure is rethrown to the caller, which reports it.
      */
     private static Throwable recordSuppressedException(@Nullable Throwable aPrimary, Throwable aNew)
     {
-        LOGGER.log(Level.DEBUG, aNew.getMessage(), aNew);
+        if (isMissingData(aNew))
+        {
+            LOGGER.log(Level.DEBUG, "No data set to provide: " + aNew.getMessage());
+        }
+        else
+        {
+            LOGGER.log(Level.DEBUG, aNew.getMessage(), aNew);
+        }
         if (aPrimary == null)
         {
             return aNew;
@@ -417,6 +428,12 @@ public final class DataTableProviderFactory
             aPrimary.addSuppressed(aNew);
         }
         return aPrimary;
+    }
+
+
+    private static boolean isMissingData(Throwable aFailure)
+    {
+        return aFailure instanceof FileNotFoundException || aFailure instanceof NoSuchFileException;
     }
 
 
