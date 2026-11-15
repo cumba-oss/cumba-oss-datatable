@@ -68,15 +68,20 @@ public final class AssociatedPersons
      * @param aLadder
      *            the caller's class ladder over a head
      * @param aParent
-     *            looks up the parent domain's head, or answers {@code null} when the study has no
-     *            such dataset (the class then stays undetermined)
+     *            looks up the head the parent domain is classified by: the parent dataset's head,
+     *            or one the caller makes when the study has no such dataset — the engine's
+     *            {@code ScopeClassLadder} makes a head keyed by the parent's code over the
+     *            {@code AP--} dataset's own columns (G-610), so its ladder's code-keyed tiers
+     *            classify an absent parent; {@code null} leaves the class undetermined
      * @return the class — with no provenance when the caller's ladder answered (its tier is the
-     *         caller's), {@link Tier#AP_PARENT} with {@link Source#HEAD} when inherited;
-     *         {@link Answer#none()} when neither answered. ⚑ {@code HEAD} reads "inherited via the
-     *         head" (the head's {@code AP} suffix named the parent): the parent's own tier and
-     *         source are deliberately not carried, because the caller's ladder answers a plain
-     *         class — the engine's goes through {@code MetadataProvider.getDatasetClass}, which
-     *         returns no provenance — and nothing reads provenance yet
+     *         caller's), {@link Tier#AP_PARENT} with {@link Source#HEAD} when inherited, from a
+     *         parent dataset's head or a caller-made code head alike; {@link Answer#none()} when
+     *         neither answered. ⚑ {@code HEAD} reads "inherited via the head" (the head's
+     *         {@code AP} suffix named the parent): the parent's own tier and source are
+     *         deliberately not carried, because the caller's ladder answers a plain class — the
+     *         engine's goes through {@code MetadataProvider.getDatasetClass}, which returns no
+     *         provenance — and nothing reads provenance yet; for the same reason a code head has no
+     *         source of its own
      */
     public static Answer<Optional<String>> inheritClass(HeadFacts aHead,
             Function<HeadFacts, @Nullable String> aLadder,

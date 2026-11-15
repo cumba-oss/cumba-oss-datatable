@@ -40,7 +40,8 @@ public record Provenance(Tier tier, Source source, @Nullable String productKey)
          * {@code AP--} class inheritance ({@link Tier#AP_PARENT}), which the head decides — its
          * {@code APID} / {@code DOMAIN} columns and its {@code AP} suffix name the parent. An
          * inherited class is tagged {@code HEAD} as "inherited via the head": the parent's own tier
-         * and source are not carried.
+         * and source are not carried — nor whether the parent was a dataset of the study or, the
+         * dataset absent, a head the caller keyed by the parent's code (G-610).
          */
         HEAD
     }

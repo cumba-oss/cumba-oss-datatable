@@ -2523,7 +2523,8 @@ public final class StoreStandardsView implements StandardsView
      * domain-keyed tiers own those, and a sponsor variable of an IG-defined domain stays unserved);
      * the walk has rows but none for the variable (a sponsor variable); or the walk is empty and
      * the model defines no such dataset or no such variable in it ({@code LVC-D3} (a): a sniffer
-     * miss on a sponsor domain, an {@code AP--} dataset whose parent is absent).
+     * miss on a sponsor domain, an {@code AP--} dataset whose class neither its parent's head nor —
+     * the parent absent — its parent's code decides).
      * </p>
      *
      * <p>
