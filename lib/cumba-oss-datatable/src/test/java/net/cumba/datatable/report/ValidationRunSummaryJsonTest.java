@@ -157,6 +157,23 @@ class ValidationRunSummaryJsonTest
     }
 
 
+    /**
+     * UT-C6-4: the CORE engine's Excel report writes the status words with a space ({@code ISSUE
+     * REPORTED}, {@code EXECUTION ERROR}) where its JSON writes the underscore; both are the same
+     * outcome, never {@link RuleRunStatus#UNKNOWN}.
+     */
+    @Test
+    void fromRaw_readsTheSpacedWordsOfTheExcelReport()
+    {
+        assertEquals(RuleRunStatus.FINDINGS, RuleRunStatus.fromRaw("ISSUE REPORTED"));
+        assertEquals(RuleRunStatus.ERROR, RuleRunStatus.fromRaw("Execution Error"));
+        assertEquals(RuleRunStatus.FINDINGS, RuleRunStatus.fromRaw(" issue  reported "));
+        assertEquals(RuleRunStatus.NO_FINDINGS, RuleRunStatus.fromRaw("no-findings"));
+        assertEquals(RuleRunStatus.UNKNOWN, RuleRunStatus.fromRaw("ISSUE"),
+                "a part of a word is still unknown");
+    }
+
+
     @Test
     void reportProperty_labelFallsBackToKey()
     {

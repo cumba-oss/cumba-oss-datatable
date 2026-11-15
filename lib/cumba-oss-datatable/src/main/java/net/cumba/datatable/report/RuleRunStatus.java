@@ -6,6 +6,7 @@ package net.cumba.datatable.report;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonValue;
 import java.util.Locale;
+import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -41,6 +42,9 @@ public enum RuleRunStatus
 
     /** The source's status is unknown to this client (or the source states none). */
     UNKNOWN;
+
+    /** A run of blanks or dashes inside a status word ({@code ISSUE REPORTED}). */
+    private static final Pattern BLANK_OR_DASH_RUN = Pattern.compile("[\\s-]+");
 
     /**
      * The Jackson creator: this enum's own names, else {@link #UNKNOWN}.
@@ -84,6 +88,13 @@ public enum RuleRunStatus
      * {@code ISSUE_REPORTED}, {@code SKIPPED}, {@code EXECUTION_ERROR}) — and the plain words
      * {@code ERROR} / {@code EXECUTED} / {@code FINDINGS} / {@code NO_FINDINGS} — to a constant.
      *
+     * <p>
+     * The word is normalised first: trimmed, upper-cased, and every run of blanks or {@code -}
+     * turned into one {@code _}. The CORE engine's Excel report writes {@code ISSUE REPORTED} and
+     * {@code EXECUTION ERROR} with a space where its JSON writes the underscore; both mean the same
+     * outcome. The word as written stays beside the constant (RV3).
+     * </p>
+     *
      * @param aRawStatus
      *            the status as written, may be {@code null}.
      * @return the constant; {@link #UNKNOWN} for {@code null}, blank or an unknown word.
@@ -94,7 +105,9 @@ public enum RuleRunStatus
         {
             return UNKNOWN;
         }
-        return switch (aRawStatus.trim().toUpperCase(Locale.ROOT))
+        String word = BLANK_OR_DASH_RUN.matcher(aRawStatus.trim().toUpperCase(Locale.ROOT))
+                .replaceAll("_");
+        return switch (word)
         {
         case "SUCCESS", "EXECUTED", "NO_FINDINGS" -> NO_FINDINGS;
         case "ISSUE_REPORTED", "FINDINGS" -> FINDINGS;
