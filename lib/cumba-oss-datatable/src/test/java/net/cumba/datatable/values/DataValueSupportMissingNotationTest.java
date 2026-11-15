@@ -3,6 +3,7 @@ package net.cumba.datatable.values;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
 import java.util.List;
@@ -12,10 +13,10 @@ import org.junit.jupiter.api.Test;
  * PLAN-databrowser-ui-test-campaign wave C (the upstream note of U18-CWcore2): text that should
  * become a number, a boolean or a missing value is read as a missing value by its NOTATION - the
  * display string a person types and a cell shows ({@code .}, {@code ._}, {@code .A} &hellip;
- * {@code .Z}, {@code NA} &hellip;). The parse used to read a missing value by its enum NAME only
- * ({@code Enum.valueOf}), so {@code "."} on a numeric column stayed the text {@code "."}, which
- * equals no cell. The enum name is still read (Filter Value's numeric input passes it), and on a
- * text column a notation stays text.
+ * {@code .Z} and {@code NA}; the other display strings are not, ruling U18-R10). The parse used to
+ * read a missing value by its enum NAME only ({@code Enum.valueOf}), so {@code "."} on a numeric
+ * column stayed the text {@code "."}, which equals no cell. The enum name is still read (Filter
+ * Value's numeric input passes it), and on a text column a notation stays text.
  */
 class DataValueSupportMissingNotationTest
 {
@@ -25,35 +26,73 @@ class DataValueSupportMissingNotationTest
             DataValueType.DOUBLE, DataValueType.BOOLEAN, DataValueType.MISSING);
 
     /**
-     * Whether the type's own parse reads the notation first: {@code "NaN"}
-     * ({@link MissingValue#R_NAN}) is also {@link Double#parseDouble(String)}'s spelling of a NaN,
-     * so a DOUBLE column keeps reading it as a number and a BOOLEAN column as a non-zero number
-     * ({@code true}), as they always did.
+     * The notations typed text is read by (coordinator ruling U18-R10 on U18-R3 LOW-2): the SAS
+     * forms and R's {@code NA}.
      */
-    private static boolean numberParseWins(MissingValue aMissing, DataValueType aType)
+    private static boolean isTypedNotation(MissingValue aMissing)
     {
-        return aMissing == MissingValue.R_NAN
-                && (aType == DataValueType.DOUBLE || aType == DataValueType.BOOLEAN);
+        return aMissing == MissingValue.NA || aMissing == MissingValue.MIS
+                || aMissing == MissingValue.MIS__
+                || aMissing.getDisplayString().matches("\\.[A-Z]");
     }
 
 
     @Test
-    void everyNotationParsesAsItsMissingValueOnEveryNonTextType()
+    void everyTypedNotationParsesAsItsMissingValueOnEveryNonTextType()
     {
+        int notations = 0;
         for (MissingValue mv : MissingValue.values())
         {
+            if (!isTypedNotation(mv))
+            {
+                continue;
+            }
+            notations++;
             for (DataValueType type : NON_TEXT_TYPES)
             {
-                if (numberParseWins(mv, type))
-                {
-                    continue;
-                }
                 String where = '"' + mv.getDisplayString() + "\" as " + type;
                 IDataValue v = DataValueSupport.getAsDataValue(mv.getDisplayString(), type);
                 assertInstanceOf(DataValueMissing.class, v, where);
                 assertSame(mv, v.getValue(), where);
             }
         }
+        assertEquals(1 + 2 + 26, notations, "NA, . and ._, .A to .Z");
+    }
+
+
+    /**
+     * U18-R3 LOW-2 (ruling U18-R10): the display strings of the kinds the live R / pandas channel
+     * and the readers mint are not read by their notation - typed text that spells one stays text
+     * until the owner rules ({@code "NaN"} on a DOUBLE column is still the number parse's NaN, as
+     * it always was). {@code "None"} is also its constant's NAME, which the name read keeps
+     * reading, as it did before the notation lookup existed.
+     */
+    @Test
+    void theNonSasDisplayStringsAreNotReadByTheirNotation()
+    {
+        for (String text : List.of("NaN", "np.nan", "pd.NA", "pd.NaT", "<UKN>", "<ERR>"))
+        {
+            for (DataValueType type : List.of(DataValueType.LONG, DataValueType.MISSING))
+            {
+                IDataValue v = DataValueSupport.getAsDataValue(text, type);
+                assertInstanceOf(DataValueString.class, v, '"' + text + "\" as " + type);
+                assertEquals(text, v.getValueAsString());
+            }
+            assertNull(DataValueSupport.getAsDataValueMissing(text), text);
+        }
+        for (String text : List.of("np.nan", "pd.NA", "pd.NaT", "<UKN>", "<ERR>"))
+        {
+            for (DataValueType type : List.of(DataValueType.DOUBLE, DataValueType.BOOLEAN))
+            {
+                IDataValue v = DataValueSupport.getAsDataValue(text, type);
+                assertInstanceOf(DataValueString.class, v, '"' + text + "\" as " + type);
+            }
+        }
+        assertInstanceOf(DataValueDouble.class,
+                DataValueSupport.getAsDataValue("NaN", DataValueType.DOUBLE));
+        assertSame(MissingValue.None,
+                DataValueSupport.getAsDataValue("None", DataValueType.LONG).getValue(),
+                "the constant's name");
     }
 
 
