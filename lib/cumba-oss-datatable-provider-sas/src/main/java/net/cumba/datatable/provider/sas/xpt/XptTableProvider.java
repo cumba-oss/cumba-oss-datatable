@@ -7,6 +7,7 @@ import java.io.BufferedInputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
+import java.io.RandomAccessFile;
 import java.io.UncheckedIOException;
 import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
@@ -16,6 +17,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.format.DateTimeFormatter;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
@@ -55,6 +57,7 @@ import net.cumba.sasutils.xpt.DatasetXpt;
 import net.cumba.sasutils.xpt.LibraryXpt;
 import net.cumba.sasutils.xpt.ParserXpt;
 import net.cumba.sasutils.xpt.VariableXpt;
+import net.cumba.sasutils.xpt.XptConstants;
 import net.cumba.sasutils.xpt.XptFormatException;
 import org.jspecify.annotations.Nullable;
 
@@ -67,6 +70,13 @@ public class XptTableProvider extends AbstractDataTableProvider
 {
 
     private static final Logger LOGGER = System.getLogger(XptTableProvider.class.getName());
+
+    /** Every XPT record is 80 bytes long (TS-140). */
+    private static final int XPT_RECORD = 80;
+
+    /** The start of the record that opens a member: its member header record. */
+    private static final byte[] NEXT_MEMBER_TAG = (XptConstants.HEADER_TAG
+            + "MEMBER  HEADER RECORD").getBytes(StandardCharsets.US_ASCII);
 
     /**
      * Renders the header's created/modified stamps. SAS stores them without a time zone, so the
@@ -428,7 +438,8 @@ public class XptTableProvider extends AbstractDataTableProvider
                             "XPT file does not contain dataset: " + aFragment));
         }
 
-        return buildMeta(aUri, ds);
+        requireReadable(ds);
+        return buildMeta(aUri, ds, headerRowCount(aFile, library.getDatasets(), ds));
     }
 
 
@@ -440,6 +451,18 @@ public class XptTableProvider extends AbstractDataTableProvider
      *             if the member's NAMESTR records carry a defect ({@link DatasetXpt#getDefect()}).
      */
     protected DataTableMeta buildMeta(URI aUri, DatasetXpt aDataSet) throws IOException
+    {
+        return buildMeta(aUri, aDataSet, -1);
+    }
+
+
+    /**
+     * {@link #buildMeta(URI, DatasetXpt)} with the member's record count when it is known
+     * ({@link #headerRowCount}): a positive count becomes the meta's row count and total row count,
+     * as Dataset-JSON states its records in its header (UT-C6-1).
+     */
+    private DataTableMeta buildMeta(URI aUri, DatasetXpt aDataSet, long aHeaderRows)
+        throws IOException
     {
         requireReadable(aDataSet);
         DataTableMetaSupport dtms = new DataTableMetaSupport(getMetadata());
@@ -455,8 +478,153 @@ public class XptTableProvider extends AbstractDataTableProvider
         }
 
         applyTableMetaData(dtms, aDataSet);
+        if (aHeaderRows > 0)
+        {
+            dtms.getTableMeta().rowCount(aHeaderRows).totalRowCount(aHeaderRows);
+        }
 
         return dtms.getTableMeta().build();
+    }
+
+
+    /**
+     * The number of observations a load of member {@code aDataSet} reads, computed from the layout
+     * alone (UT-C6-1): XPT v5 states no record count, but its records are fixed-size. The member's
+     * data section runs from its observation start to the next member's header record (the file's
+     * end for the last member), and holds {@code floor(length / observation size)} whole frames.
+     * The frames are not read; at most the section's last record (or, for an observation longer
+     * than a record, the bytes past its last whole frame) and the next member's tag are.
+     * <p>
+     * The count applies the framing rule of {@code ObservationFrameReaderXpt}, which the load uses:
+     * the blank padding of the last 80-byte record is not data, and an all-blank frame that lies
+     * wholly in that record with only blanks after it is padding too - so the trailing frames of
+     * blanks in the last record are not counted, exactly as the load does not deliver them. File
+     * size and observation size alone cannot give that count; the last record's bytes can.
+     * </p>
+     * <p>
+     * Every layout the count cannot be exact for answers {@code -1} (unknown), never a guess: a
+     * data section that is not a whole number of 80-byte records (TS-140 pads every record), a next
+     * member whose header record is not where its parsed layout puts it, non-blank bytes after the
+     * last whole frame (a truncated or malformed member, which the load refuses or reads
+     * otherwise), a member without variables.
+     * </p>
+     *
+     * @param aFile
+     *            the parsed XPT file.
+     * @param aMembers
+     *            the members the parser found in it, in file order.
+     * @param aDataSet
+     *            the member, one of {@code aMembers}.
+     * @return the number of observations; {@code -1} when it cannot be computed exactly.
+     * @throws IOException
+     *             if the file cannot be read.
+     */
+    static long headerRowCount(File aFile, List<DatasetXpt> aMembers, DatasetXpt aDataSet)
+        throws IOException
+    {
+        int index = -1;
+        for (int i = 0; i < aMembers.size() && index < 0; i++)
+        {
+            if (aMembers.get(i) == aDataSet)
+            {
+                index = i;
+            }
+        }
+        long observation = observationSize(aDataSet);
+        if (index < 0 || observation <= 0)
+        {
+            return -1;
+        }
+        long start = aDataSet.getObservationStartByte();
+        boolean last = index == aMembers.size() - 1;
+        long end;
+        if (last)
+        {
+            end = aFile.length();
+        }
+        else
+        {
+            DatasetXpt next = aMembers.get(index + 1);
+            // TS-140: the member header, descriptor header, two descriptor records and the NAMESTR
+            // header (5 records), the NAMESTR records padded to a record, the OBS header record.
+            long namestrs = 140L * next.getVariables().size();
+            long header = 5L * XPT_RECORD + roundUpToRecord(namestrs) + XPT_RECORD;
+            end = next.getObservationStartByte() - header;
+        }
+        long length = end - start;
+        if (length < 0 || length % XPT_RECORD != 0)
+        {
+            return -1;
+        }
+        long frames = length / observation;
+        long remainder = length - frames * observation;
+        int tailLength = (int) Math.min(length, Math.max(XPT_RECORD, remainder));
+        byte[] tail = new byte[tailLength];
+        byte[] tag = new byte[NEXT_MEMBER_TAG.length];
+        try (RandomAccessFile in = new RandomAccessFile(aFile, "r"))
+        {
+            in.seek(end - tailLength);
+            in.readFully(tail);
+            if (!last)
+            {
+                in.readFully(tag);
+                if (!Arrays.equals(tag, NEXT_MEMBER_TAG))
+                {
+                    return -1;
+                }
+            }
+        }
+        // tail[i] is the section's byte (length - tailLength + i)
+        long tailStart = length - tailLength;
+        if (!blankFrom(tail, frames * observation - tailStart))
+        {
+            return -1;
+        }
+        long rows = frames;
+        if (observation < XPT_RECORD)
+        {
+            // the frames wholly in the last record, from the back, while they are blank: each is
+            // the padding the load stops at (blanks after it up to the record's end, checked by
+            // the previous step)
+            while (rows > 0 && (rows - 1) * observation >= length - XPT_RECORD
+                    && blankFrom(tail, (rows - 1) * observation - tailStart))
+            {
+                rows--;
+            }
+        }
+        return rows;
+    }
+
+
+    /** The packed size of one observation: the variables' lengths, as the load frames them. */
+    private static long observationSize(DatasetXpt aDataSet)
+    {
+        long size = 0;
+        for (VariableXpt v : aDataSet.getVariables())
+        {
+            size += v.getLength();
+        }
+        return size;
+    }
+
+
+    private static long roundUpToRecord(long aBytes)
+    {
+        return (aBytes + XPT_RECORD - 1) / XPT_RECORD * XPT_RECORD;
+    }
+
+
+    /** Whether every byte of {@code aBytes} from {@code aFrom} on is the ASCII blank. */
+    private static boolean blankFrom(byte[] aBytes, long aFrom)
+    {
+        for (int i = (int) aFrom; i < aBytes.length; i++)
+        {
+            if (aBytes[i] != ObservationIteratorXpt.SENTINEL)
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
 
