@@ -87,6 +87,28 @@ public final class LibraryProviderFactory
 
 
     /**
+     * Records a provider's failure at DEBUG (UT-A3-3 / UT-A3-4). An {@link IOException} is a
+     * refusal stated in words (a library that does not exist, a metadata store that is not seeded):
+     * its message only, without the stack - the first failure is rethrown, a later one travels as
+     * its suppressed exception. Any other throwable is a defect and keeps its stack.
+     *
+     * @param aFailure
+     *            the provider's failure.
+     */
+    private static void logProbeFailure(Throwable aFailure)
+    {
+        if (aFailure instanceof IOException)
+        {
+            LOGGER.log(Level.DEBUG, aFailure.getMessage());
+        }
+        else
+        {
+            LOGGER.log(Level.DEBUG, aFailure.getMessage(), aFailure);
+        }
+    }
+
+
+    /**
      * Provide a library for the given URI and file info with the given properties.
      *
      * @param aUri
@@ -122,7 +144,7 @@ public final class LibraryProviderFactory
                     }
                     catch (Throwable ex)
                     {
-                        LOGGER.log(Level.DEBUG, ex.getMessage(), ex);
+                        logProbeFailure(ex);
                         if (t == null)
                         {
                             t = ex;
