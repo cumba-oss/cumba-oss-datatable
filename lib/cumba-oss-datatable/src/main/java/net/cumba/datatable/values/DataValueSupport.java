@@ -474,7 +474,12 @@ public class DataValueSupport
         {
             // here this is a STRING but should be wrapped into something else (e.g. LONG or DOUBLE)
 
-            // try to parse as missing
+            // try to parse as missing: first by its notation, then by its constant's name
+            MissingValue byNotation = missingByNotation(str);
+            if (byNotation != null)
+            {
+                return new DataValueMissing(byNotation);
+            }
             try
             {
                 MissingValue mv = MissingValue.valueOf(str);
@@ -611,6 +616,25 @@ public class DataValueSupport
 
 
     /**
+     * The missing value a text spells by its notation - the display string a person types and a
+     * cell shows: {@code .}, {@code ._}, {@code .A} &hellip; {@code .Z}, {@code NA} and the other
+     * {@link MissingValue#getDisplayString()}s (PLAN-databrowser-ui-test-campaign wave C: the parse
+     * used to read a missing value by its enum NAME only, so {@code "."} never parsed as missing).
+     * The enum name ({@code "MIS"}, {@code "MIS_A"}) is still read after it, by the callers: Filter
+     * Value's numeric input passes the name. No display string is another constant's name
+     * ({@code NA} is both, for the same constant), so the two never disagree.
+     *
+     * @param aText
+     *            the text, taken as it is (not trimmed).
+     * @return the missing value, or {@code null} when the text is no notation.
+     */
+    private static @Nullable MissingValue missingByNotation(String aText)
+    {
+        return MissingValue.forValue(aText, null);
+    }
+
+
+    /**
      * Retrieve a IDataValue from the given object and try to convert it into a
      * {@link DataValueMissing}.
      *
@@ -634,7 +658,12 @@ public class DataValueSupport
 
         if (aValue instanceof String str)
         {
-            // try to parse String as missing
+            // try to parse String as missing: first by its notation, then by its constant's name
+            MissingValue byNotation = missingByNotation(str);
+            if (byNotation != null)
+            {
+                return new DataValueMissing(byNotation);
+            }
             try
             {
                 return new DataValueMissing(MissingValue.valueOf(str));

@@ -576,10 +576,10 @@ class DataValueSupportTest
 
 
     /**
-     * ⛔ The {@code MissingValue.valueOf(str)} rescue below the switch is a DIFFERENT mechanism and
-     * must stay where it is: it converts an enum NAME that arrived as parsed text, never a display
-     * string, and only when the requested type could not be produced. A STRING column asking for
-     * the text "NA" still gets the text.
+     * ⛔ The missing-value rescue below the switch is a DIFFERENT mechanism and must stay where it
+     * is: it converts a notation ({@code .}, {@code .A}, {@code NA}) or an enum NAME that arrived
+     * as parsed text, and only when the requested type could not be produced. A STRING column
+     * asking for the text "NA" or ".A" still gets the text (DataValueSupportMissingNotationTest).
      */
     @Test
     void enumNameRescueForParsedTextIsUnaffectedByTheHoist()
@@ -592,7 +592,7 @@ class DataValueSupportTest
         assertInstanceOf(DataValueString.class, asText);
         assertEquals("NA", asText.getValueAsString());
 
-        // A DISPLAY string is not a name, and never was: ".A" stays ordinary text.
+        // On a STRING column a notation is ordinary text: ".A" stays text.
         IDataValue display = DataValueSupport.getAsDataValue(".A", DataValueType.STRING);
         assertInstanceOf(DataValueString.class, display);
         assertFalse(display.isMissingOrInvalid());
