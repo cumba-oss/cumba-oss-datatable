@@ -79,6 +79,27 @@ final class ZipMetadataStore implements MetadataStore
     /** Opens and fully loads the store at {@code aStore}; see {@link MetadataStore#open(Path)}. */
     static ZipMetadataStore open(Path aStore) throws IOException
     {
+        try
+        {
+            return read(aStore);
+        }
+        catch (RuntimeException e)
+        {
+            // PACK O final review CL-F1 LOW-1: a part whose bytes match the manifest's hash but do
+            // not bind (ct/codelists.json as {} binds a null list) threw an unchecked exception out
+            // of open, past every surface that reads an unopenable store as one (they catch
+            // IOException); the store's contract is that a partial or corrupted store never opens
+            // quietly AND fails as an IOException, so it is one here
+            throw new IOException(
+                    aStore + " is not a usable metadata store: a part does not bind (" + e + ")",
+                    e);
+        }
+    }
+
+
+    /** {@link #open}'s reading, which may throw unchecked on a part that does not bind. */
+    private static ZipMetadataStore read(Path aStore) throws IOException
+    {
         try (ZipFile zip = new ZipFile(aStore.toFile()))
         {
             ZipEntry manifestEntry = zip.getEntry(StoreFormat.ENTRY_MANIFEST);

@@ -93,6 +93,30 @@ class MetadataStoreCorruptionTest
 
 
     /**
+     * PACK O final review CL-F1 LOW-1: a JSON CT part whose bytes match the manifest's hash but do
+     * not bind ({@code {}}: no list where the reader needs one) is refused at open as an
+     * {@link IOException} naming the store, never an unchecked exception from the reader — every
+     * surface that reads an unopenable store catches {@code IOException}.
+     */
+    @Test
+    void aHashValidJsonPartThatDoesNotBindRefusesToOpenAsAnIoException() throws IOException
+    {
+        for (String part : List.of(StoreFormat.ENTRY_CT_CODELISTS_JSON,
+                StoreFormat.ENTRY_CT_PACKAGES))
+        {
+            Path damaged = CorruptStores.withPart(intact,
+                    tempDir.resolve(part.replace('/', '-') + "-unbound.zip"), part,
+                    "{}".getBytes(StandardCharsets.UTF_8));
+            IOException failure = assertThrows(IOException.class,
+                    () -> MetadataStore.open(damaged).close(), part);
+            assertTrue(failure.getMessage().contains("a part does not bind"),
+                    part + ": " + failure.getMessage());
+            assertTrue(failure.getMessage().contains(damaged.toString()), failure.getMessage());
+        }
+    }
+
+
+    /**
      * CJ-2 W6 (lane V): a CT package referencing the codelist version one past the last — the index
      * equal to the count — is refused at open with the store's own message, never an index error
      * from the decoder.

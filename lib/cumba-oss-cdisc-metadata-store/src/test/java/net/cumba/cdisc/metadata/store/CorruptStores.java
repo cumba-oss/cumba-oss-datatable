@@ -81,6 +81,25 @@ public final class CorruptStores
     }
 
 
+    /**
+     * Copies {@code aSource} to {@code aTarget} with the part {@code aEntry} replaced by
+     * {@code aContent}, the manifest re-hashed so the integrity check accepts it — what is left is
+     * a binder that must refuse the content (CL-F1 LOW-1).
+     */
+    public static Path withPart(Path aSource, Path aTarget, String aEntry, byte[] aContent)
+        throws IOException
+    {
+        return rewriteRehashed(aSource, aTarget, entries ->
+        {
+            if (entries.put(aEntry, aContent.clone()) == null)
+            {
+                throw new IllegalArgumentException("no entry " + aEntry + " in " + aSource);
+            }
+            return entries;
+        });
+    }
+
+
     /** Rewrites the manifest's {@code formatVersion} in place; fails if nothing changed. */
     public static void relabelFormatVersion(Path aStore, int aVersion) throws IOException
     {
