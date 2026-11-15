@@ -644,10 +644,11 @@ public class DataValueSupport
      * strings - {@code NaN}, {@code None}, {@code np.nan}, {@code pd.NA}, {@code pd.NaT},
      * {@code <UKN>}, {@code <ERR>} - are kinds the live R / pandas channel and the readers mint
      * (register VM-Q1), and are not read by their notation until the owner rules on typed text that
-     * spells them. The enum name ({@code "MIS"}, {@code "MIS_A"}) is still read after it, by the
-     * callers: Filter Value's numeric input passes the name. No display string is another
-     * constant's name; {@code NA} and {@code None} are their own constant's name too, so the name
-     * read still finds them ({@code None} as it did before the notation lookup existed).
+     * spells them. The enum name ({@code "MIS"}, {@code "MIS_A"}) is still read after it, for a
+     * caller that passes the name; Filter Value's numeric input passes the trimmed typed text
+     * (cumba-databrowser de8f62af dropped its own notation-to-name mapping). No display string is
+     * another constant's name; {@code NA} and {@code None} are their own constant's name too, so
+     * the name read still finds them ({@code None} as it did before the notation lookup existed).
      *
      * @param aText
      *            the text, taken as it is (not trimmed).
