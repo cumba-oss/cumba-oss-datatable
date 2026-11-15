@@ -48,11 +48,11 @@ import org.junit.jupiter.api.io.TempDir;
  * caught it 20 lines above the assertion that contradicts it.</b> It read <i>"fix, lenient path
  * only"</i>, <i>"now strips commas before parsing"</i>, <i>"{@code "1,234.5"} there currently still
  * silently becomes {@code Double.NaN}"</i> and <i>"this lane reports rather than fixes it
- * there"</i>. As of {@code plans/PLAN-dsj-thousand-separator.md}: the fix covers BOTH paths; the
- * lenient path no longer strips unconditionally (that WAS the defect — {@code "1,5"} became 15.0, a
- * ten-fold error in a clinical value with no failure signal); {@code DecimalMapper} answers 1234.5
- * for {@code "1,234.5"} where it used to degrade to {@link MissingValue#MIS_ERROR}; and that module
- * was fixed in the same change, not reported.
+ * there"</i>. As of {@code plans/done/PLAN-dsj-thousand-separator.md}: the fix covers BOTH paths;
+ * the lenient path no longer strips unconditionally (that WAS the defect — {@code "1,5"} became
+ * 15.0, a ten-fold error in a clinical value with no failure signal); {@code DecimalMapper} answers
+ * 1234.5 for {@code "1,234.5"} where it used to degrade to {@link MissingValue#MIS_ERROR}; and that
+ * module was fixed in the same change, not reported.
  * </p>
  * <p>
  * ⚑ Kept as a worked example rather than replaced silently: prose describing a defect outlives the

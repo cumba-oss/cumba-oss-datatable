@@ -10,7 +10,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The product catalogue a {@code --metadata-products} token is resolved against — since cache P4
- * ({@code plans/PLAN-metadata-cache-unification.md}) a single source: the <b>unified metadata
+ * ({@code plans/done/PLAN-metadata-cache-unification.md}) a single source: the <b>unified metadata
  * store</b>'s declarable product catalogue ({@link MetadataStore#productCatalogue()}, first-class
  * manifest data written by the seeders). The pre-P4 union of the pickle cache's
  * {@code standardKeys()} with the CDISC Library API's {@code /mdr/products} list is gone, and with
