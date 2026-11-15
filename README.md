@@ -254,9 +254,10 @@ already includes the `initialize` phase, e.g.
   never the reactor root).
 - **JaCoCo** enforces a per-module line-coverage minimum.
   `<jacoco.line.coverage>` defaults to `0.80` (80%). Override
-  per-module by setting the property in the module's pom, or globally
-  on the CLI with `-Djacoco.line.coverage=0.0`. Greenfield projects
-  typically start at 0 and raise the bar as the test suite matures.
+  per-module by setting the property in the module's pom; never pass
+  `-Djacoco.line.coverage` on the command line (a CLI `-D` clobbers
+  every per-module override) — read coverage from the per-module
+  JaCoCo report instead.
 - **Pitest** mutation testing is **opt-in** (`-P Pitest` or
   `-Dpitest.enabled=true`) because mutation analysis is too slow for
   the inner loop. Once active it runs at `verify`, report-only by
