@@ -576,10 +576,11 @@ class DataValueSupportTest
 
 
     /**
-     * ⛔ The missing-value rescue below the switch is a DIFFERENT mechanism and must stay where it
-     * is: it converts a notation ({@code .}, {@code .A}, {@code NA}) or an enum NAME that arrived
-     * as parsed text, and only when the requested type could not be produced. A STRING column
-     * asking for the text "NA" or ".A" still gets the text (DataValueSupportMissingNotationTest).
+     * ⛔ The missing-value rescue for parsed text is a DIFFERENT mechanism and must stay apart from
+     * the hoist: it converts a notation (every missing value's display string - {@code .},
+     * {@code .A}, {@code NA}, {@code NaN} &hellip;, owner ruling #11) or an enum NAME that arrived
+     * as parsed text, and only for a type that is not text. A STRING column asking for the text
+     * "NA" or ".A" still gets the text (DataValueSupportMissingNotationTest).
      */
     @Test
     void enumNameRescueForParsedTextIsUnaffectedByTheHoist()

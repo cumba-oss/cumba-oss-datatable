@@ -5,10 +5,7 @@ import static java.lang.System.Logger.Level.TRACE;
 import java.math.BigDecimal;
 import java.math.MathContext;
 import java.math.RoundingMode;
-import java.util.Collections;
 import java.util.Comparator;
-import java.util.EnumSet;
-import java.util.Set;
 import lombok.CustomLog;
 import org.jspecify.annotations.Nullable;
 
@@ -56,13 +53,6 @@ public class DataValueSupport
      */
     public static final MathContext MC_RND = MCS[12];
     // OSS-IDENTITY-REGION datatable-numeric-mathcontext END
-
-    /**
-     * The missing values typed text is read as by its notation ({@link #missingByNotation}): the
-     * SAS forms {@code .}, {@code ._}, {@code .A} &hellip; {@code .Z} and R's {@code NA}
-     * (coordinator ruling U18-R10).
-     */
-    private static final Set<MissingValue> TYPED_NOTATIONS = typedNotations();
 
     // OSS-IDENTITY-REGION datatable-numeric-cleaning BEGIN: the cleaning rule, the constants it
     // reads and the two renderings are byte-identical in cumba-datatable and cumba-oss-datatable
@@ -441,7 +431,9 @@ public class DataValueSupport
      * @return a IDataValue that wraps the given object. If aValue is null, this is a
      *         {@link DataValueMissing} for {@link MissingValue#MIS}; if aValue already is a
      *         {@link MissingValue} it is a {@link DataValueMissing} for that value, whatever the
-     *         requested type — a missing cell stays missing on a character column too.
+     *         requested type — a missing cell stays missing on a character column too. Text aimed
+     *         at a type other than {@code STRING} or {@code OTHER} that spells a missing value's
+     *         notation ({@link #missingByNotation}) is that missing value.
      */
     public static IDataValue getAsDataValue(@Nullable Object aValue, DataValueType aType)
     {
@@ -460,6 +452,19 @@ public class DataValueSupport
             // ".A" or "NA" and answered "not missing" — on exactly the character columns that
             // store a MissingValue.
             return new DataValueMissing(missingvalue);
+        }
+
+        if (aValue instanceof String str && readsNotation(aType))
+        {
+            // A missing value's notation is read BEFORE the type's own parse (owner ruling #11,
+            // PLAN-databrowser-ui-test-campaign): "NaN" is R's NaN, not the number parse's bare
+            // NaN (which reads as MIS) nor the boolean parse's true. No other notation parses as
+            // a number, so for every other text the order changes nothing.
+            MissingValue byNotation = missingByNotation(str);
+            if (byNotation != null)
+            {
+                return new DataValueMissing(byNotation);
+            }
         }
 
         IDataValue res = switch (aType)
@@ -484,12 +489,7 @@ public class DataValueSupport
         {
             // here this is a STRING but should be wrapped into something else (e.g. LONG or DOUBLE)
 
-            // try to parse as missing: first by its notation, then by its constant's name
-            MissingValue byNotation = missingByNotation(str);
-            if (byNotation != null)
-            {
-                return new DataValueMissing(byNotation);
-            }
+            // try to parse as missing by its constant's name (its notation was read above)
             try
             {
                 MissingValue mv = MissingValue.valueOf(str);
@@ -625,39 +625,37 @@ public class DataValueSupport
     }
 
 
-    private static Set<MissingValue> typedNotations()
+    /**
+     * Whether text aimed at the type is read as a missing value by its notation: every type whose
+     * own parse can fail over to a missing value - not {@code STRING} and {@code OTHER}, which wrap
+     * any text as it is.
+     */
+    private static boolean readsNotation(DataValueType aType)
     {
-        EnumSet<MissingValue> set = EnumSet.range(MissingValue.MIS_A, MissingValue.MIS_Z);
-        set.add(MissingValue.MIS);
-        set.add(MissingValue.MIS__);
-        set.add(MissingValue.NA);
-        return Collections.unmodifiableSet(set);
+        return aType != DataValueType.STRING && aType != DataValueType.OTHER;
     }
 
 
     /**
      * The missing value a text spells by its notation - the display string a person types and a
-     * cell shows: {@code .}, {@code ._}, {@code .A} &hellip; {@code .Z} and {@code NA}
-     * (PLAN-databrowser-ui-test-campaign wave C: the parse used to read a missing value by its enum
-     * NAME only, so {@code "."} never parsed as missing). Only those notations
-     * ({@link #TYPED_NOTATIONS}; coordinator ruling U18-R10 on U18-R3 LOW-2): the other display
-     * strings - {@code NaN}, {@code None}, {@code np.nan}, {@code pd.NA}, {@code pd.NaT},
-     * {@code <UKN>}, {@code <ERR>} - are kinds the live R / pandas channel and the readers mint
-     * (register VM-Q1), and are not read by their notation until the owner rules on typed text that
-     * spells them. The enum name ({@code "MIS"}, {@code "MIS_A"}) is still read after it, for a
-     * caller that passes the name; Filter Value's numeric input passes the trimmed typed text
-     * (cumba-databrowser de8f62af dropped its own notation-to-name mapping). No display string is
-     * another constant's name; {@code NA} and {@code None} are their own constant's name too, so
-     * the name read still finds them ({@code None} as it did before the notation lookup existed).
+     * cell shows, of EVERY missing value: {@code .}, {@code ._}, {@code .A} &hellip; {@code .Z},
+     * {@code NA}, {@code NaN}, {@code None}, {@code np.nan}, {@code pd.NA}, {@code pd.NaT},
+     * {@code <UKN>} and {@code <ERR>} (owner ruling #11, 2026-11-15,
+     * PLAN-databrowser-ui-test-campaign; it reverses the coordinator's U18-R10, which read only the
+     * SAS forms and {@code NA}). The parse used to read a missing value by its enum NAME only, so
+     * {@code "."} never parsed as missing. The match is exact - case and white space included
+     * ({@code "nan"} and {@code " NA"} are no notation): a caller that takes typed text trims it
+     * first. The enum name ({@code "MIS"}, {@code "MIS_A"}) is still read after the type's parse,
+     * for a caller that passes the name. No display string is another constant's name; {@code NA}
+     * and {@code None} are their own constant's name too.
      *
      * @param aText
      *            the text, taken as it is (not trimmed).
-     * @return the missing value, or {@code null} when the text is no typed notation.
+     * @return the missing value, or {@code null} when the text is no missing value's notation.
      */
     private static @Nullable MissingValue missingByNotation(String aText)
     {
-        MissingValue mv = MissingValue.forValue(aText, null);
-        return mv != null && TYPED_NOTATIONS.contains(mv) ? mv : null;
+        return MissingValue.forValue(aText, null);
     }
 
 
