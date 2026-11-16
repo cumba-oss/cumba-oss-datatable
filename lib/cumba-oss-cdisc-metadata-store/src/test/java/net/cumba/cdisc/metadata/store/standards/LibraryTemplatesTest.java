@@ -42,34 +42,39 @@ class LibraryTemplatesTest
             e("*DTF", "{Date Imputation Flag}"), e("*SDTF", "{Start Date Imputation Flag}"),
             e("*TM", "{Time}"), e("*DTM", "{Datetime}"));
 
-    private static final Candidates BDS_DATASET = new Candidates(BDS, ADSL, STEMS);
+    /**
+     * Built per test, not once per class: a {@link Candidates} compiles its patterns and memoises
+     * every resolution, so a shared instance answers a later Pitest mutant from the memo of an
+     * earlier run in the same JVM and the test cannot see the mutant (PITEST-0.7.1).
+     */
+    private final Candidates bdsDataset = new Candidates(BDS, ADSL, STEMS);
 
-    private static final Candidates ADSL_DATASET = new Candidates(ADSL, List.of(), STEMS);
+    private final Candidates adslDataset = new Candidates(ADSL, List.of(), STEMS);
 
     @Test
     void aLiteralOfTheOwnStructureWinsAndCarriesItsLabelAsTheTemplate()
     {
-        Map<String, String> r = LibraryTemplates.resolve("ASTDT", BDS_DATASET);
+        Map<String, String> r = LibraryTemplates.resolve("ASTDT", bdsDataset);
         assertEquals("ASTDT", r.get("name"));
         assertEquals("Analysis Start Date", r.get("label"));
         assertEquals("Analysis Start Date", r.get(LT));
         // register CIT §1: the dataset's letter case does not matter
-        assertEquals("ASTDT", LibraryTemplates.resolve("astdt", BDS_DATASET).get("name"));
+        assertEquals("ASTDT", LibraryTemplates.resolve("astdt", bdsDataset).get("name"));
     }
 
 
     @Test
     void anIndexTemplateSubstitutesTheMarkersAsWholeWordsAndKeepsTheTemplateName()
     {
-        Map<String, String> r = LibraryTemplates.resolve("ANL01FL", BDS_DATASET);
+        Map<String, String> r = LibraryTemplates.resolve("ANL01FL", bdsDataset);
         assertEquals("ANLzzFL", r.get("name"), "D2: the name is the template");
         assertEquals("Analysis Flag 01", r.get("label"));
         assertEquals("Analysis Flag 01 ...", r.get(LT), "D8: a zz name allows a descriptive tail");
-        Map<String, String> two = LibraryTemplates.resolve("P02S1SDT", BDS_DATASET);
+        Map<String, String> two = LibraryTemplates.resolve("P02S1SDT", bdsDataset);
         assertEquals("PxxSwSDT", two.get("name"));
         assertEquals("Period 02 Subperiod 1 Start Date", two.get("label"));
         assertEquals("Period 02 Subperiod 1 Start Date", two.get(LT), "xx / w names: no tail");
-        Map<String, String> y = LibraryTemplates.resolve("A1LO", BDS_DATASET);
+        Map<String, String> y = LibraryTemplates.resolve("A1LO", bdsDataset);
         assertEquals("Analysis Range 1 Lower Limit", y.get("label"), "a lone y, whole word");
         assertEquals("Analysis Range 1 Lower Limit ...", y.get(LT));
     }
@@ -78,7 +83,7 @@ class LibraryTemplatesTest
     @Test
     void aTemplateWhoseLabelAlreadyEndsInAnEllipsisGetsNoSecondTail()
     {
-        Map<String, String> r = LibraryTemplates.resolve("AOCC01FL", BDS_DATASET);
+        Map<String, String> r = LibraryTemplates.resolve("AOCC01FL", bdsDataset);
         assertEquals("AOCCzzFL", r.get("name"));
         assertEquals("1st Occurrence of ...", r.get("label"));
         assertEquals("1st Occurrence of ...", r.get(LT));
@@ -195,27 +200,27 @@ class LibraryTemplatesTest
     @Test
     void anAdslVariableInABdsDatasetResolvesToItsAdslRowBeforeAnyStem()
     {
-        Map<String, String> ittfl = LibraryTemplates.resolve("ITTFL", BDS_DATASET);
+        Map<String, String> ittfl = LibraryTemplates.resolve("ITTFL", bdsDataset);
         assertEquals("ITTFL", ittfl.get("name"));
         assertEquals("Intent-To-Treat Population Flag", ittfl.get("label"));
         // D9 beats the stem: TRTSDT ends in SDT but is an ADSL literal
-        Map<String, String> trtsdt = LibraryTemplates.resolve("TRTSDT", BDS_DATASET);
+        Map<String, String> trtsdt = LibraryTemplates.resolve("TRTSDT", bdsDataset);
         assertEquals("TRTSDT", trtsdt.get("name"));
         assertEquals("Date of First Exposure to Treatment", trtsdt.get("label"));
         // and the ADSL template tier too
-        Map<String, String> trt01p = LibraryTemplates.resolve("TRT01P", BDS_DATASET);
+        Map<String, String> trt01p = LibraryTemplates.resolve("TRT01P", bdsDataset);
         assertEquals("TRTxxP", trt01p.get("name"));
         assertEquals("Planned Treatment for Period 01", trt01p.get("label"));
         assertEquals("Planned Treatment for Period 01", trt01p.get(LT));
         // the ADSL dataset itself has no ADSL tier, and does not need one
-        assertEquals("ITTFL", LibraryTemplates.resolve("ITTFL", ADSL_DATASET).get("name"));
+        assertEquals("ITTFL", LibraryTemplates.resolve("ITTFL", adslDataset).get("name"));
     }
 
 
     @Test
     void aColumnSpelledLikeTheTemplateHitsItLiterallyAndHoldsNoTemplate()
     {
-        Map<String, String> r = LibraryTemplates.resolve("TRTXXP", ADSL_DATASET);
+        Map<String, String> r = LibraryTemplates.resolve("TRTXXP", adslDataset);
         assertEquals("TRTxxP", r.get("name"));
         assertEquals("Planned Treatment for Period xx", r.get("label"), "verbatim, as today");
         assertNull(r.get(LT), "a template names no concrete variable: nothing to hold it to");
@@ -225,22 +230,22 @@ class LibraryTemplatesTest
     @Test
     void theLongestStemSuffixGovernsAndServesOnlyNameAndTemplate()
     {
-        Map<String, String> sdt = LibraryTemplates.resolve("RANDSDT", BDS_DATASET);
+        Map<String, String> sdt = LibraryTemplates.resolve("RANDSDT", bdsDataset);
         assertEquals("*SDT", sdt.get("name"), "*SDT, never *DT");
         assertEquals("{Start Date}", sdt.get(LT), "the longest stem's phrase");
-        assertEquals("*SDTF", LibraryTemplates.resolve("XXSDTF", BDS_DATASET).get("name"));
-        assertEquals("*DTF", LibraryTemplates.resolve("XXDTF", BDS_DATASET).get("name"));
-        assertEquals("*DT", LibraryTemplates.resolve("XXDT", BDS_DATASET).get("name"));
-        assertEquals("*DTM", LibraryTemplates.resolve("XXDTM", BDS_DATASET).get("name"),
+        assertEquals("*SDTF", LibraryTemplates.resolve("XXSDTF", bdsDataset).get("name"));
+        assertEquals("*DTF", LibraryTemplates.resolve("XXDTF", bdsDataset).get("name"));
+        assertEquals("*DT", LibraryTemplates.resolve("XXDT", bdsDataset).get("name"));
+        assertEquals("*DTM", LibraryTemplates.resolve("XXDTM", bdsDataset).get("name"),
                 "*DTM, never *TM");
-        assertEquals("*SDT", LibraryTemplates.resolve("randsdt", ADSL_DATASET).get("name"),
+        assertEquals("*SDT", LibraryTemplates.resolve("randsdt", adslDataset).get("name"),
                 "a sponsor column of ADSL is governed by the stems too");
         assertFalse(sdt.containsKey("simpleDatatype"), "a stem serves no type");
-        assertEquals(Map.of(), LibraryTemplates.resolve("DT", BDS_DATASET),
+        assertEquals(Map.of(), LibraryTemplates.resolve("DT", bdsDataset),
                 "the root binds at least one character");
-        assertEquals("*DT", LibraryTemplates.resolve("SDT", BDS_DATASET).get("name"),
+        assertEquals("*DT", LibraryTemplates.resolve("SDT", bdsDataset).get("name"),
                 "SDT is *DT with the one-letter root S, not *SDT with an empty one");
-        assertEquals(Map.of(), LibraryTemplates.resolve("NOTHING", BDS_DATASET));
+        assertEquals(Map.of(), LibraryTemplates.resolve("NOTHING", bdsDataset));
     }
 
 
@@ -285,14 +290,14 @@ class LibraryTemplatesTest
     @Test
     void everyStemTheNameEndsInServesItsOwnTemplateUnderItsKey()
     {
-        Map<String, String> sdt = LibraryTemplates.resolve("RANDSDT", BDS_DATASET);
+        Map<String, String> sdt = LibraryTemplates.resolve("RANDSDT", bdsDataset);
         assertEquals("{Date}", sdt.get(LibraryTemplates.stemKey("*DT")), "*DT fits RANDSDT");
         assertEquals("{Start Date}", sdt.get(LibraryTemplates.stemKey("*SDT")));
         assertEquals("{Start Date}", sdt.get(LibraryTemplates.stemKey("*sdt")),
                 "the key is case-folded");
         assertNull(sdt.get(LibraryTemplates.stemKey("*DTF")), "a stem the name does not end in");
         assertEquals("label_template:*DT", LibraryTemplates.stemKey("*dt"));
-        Map<String, String> dt = LibraryTemplates.resolve("XXDT", BDS_DATASET);
+        Map<String, String> dt = LibraryTemplates.resolve("XXDT", bdsDataset);
         assertEquals("{Date}", dt.get(LibraryTemplates.stemKey("*DT")));
         assertNull(dt.get(LibraryTemplates.stemKey("*SDT")), "XXDT does not end in SDT");
         assertEquals(Map.of("name", "*DT", LT, "{Date}", "label_template:*DT", "{Date}"), dt,
@@ -302,7 +307,7 @@ class LibraryTemplatesTest
         // never by the suffix convention: no stem key, so the stem form answers a missing
         for (String literal : List.of("ASTDT", "TRTSDT", "P01S1SDT"))
         {
-            Map<String, String> r = LibraryTemplates.resolve(literal, BDS_DATASET);
+            Map<String, String> r = LibraryTemplates.resolve(literal, bdsDataset);
             assertFalse(r.isEmpty(), literal + " resolves");
             assertNull(r.get(LibraryTemplates.stemKey("*DT")), literal + " carries no *DT key");
             assertNull(r.get(LibraryTemplates.stemKey("*SDT")), literal + " carries no *SDT key");
@@ -344,6 +349,9 @@ class LibraryTemplatesTest
         assertEquals("Fixxed 01",
                 LibraryTemplates.substituteMarkers("Fixxed xx", Map.of("xx", "01")),
                 "a marker inside a word is left alone");
+        assertEquals("Root AVAL of x*x",
+                LibraryTemplates.substituteMarkers("Root * of x*x", Map.of("*", "AVAL")),
+                "a group with no precompiled marker word is replaced as a whole word too");
     }
 
 

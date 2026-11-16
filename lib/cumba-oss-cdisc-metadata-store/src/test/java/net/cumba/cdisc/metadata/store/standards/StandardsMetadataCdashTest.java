@@ -103,6 +103,7 @@ class StandardsMetadataCdashTest
                         "Birth date collection using a single date field"),
                 dm.scenarios().stream().map(StoredScenario::scenario).toList());
         assertEquals(Optional.empty(), view.cdashDomain("XX"), "a domain the IG does not define");
+        assertTrue(view.cdashDomains().contains(dm), "every domain is listed, DM among them");
     }
 
 

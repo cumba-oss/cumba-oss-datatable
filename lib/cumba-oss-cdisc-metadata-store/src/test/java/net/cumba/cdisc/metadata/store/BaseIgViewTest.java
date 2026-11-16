@@ -230,6 +230,42 @@ class BaseIgViewTest
 
 
     /**
+     * {@link BaseIgView#productOf} composes the stored SDTMIG with the Associated Persons guide the
+     * store holds; without the guide the IG is answered as stored, and a key the store lacks is
+     * empty.
+     */
+    @Test
+    void productOfComposesAStoredIgWithTheAssociatedPersonsGuideTheStoreHolds(
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path aDir)
+        throws java.io.IOException
+    {
+        StoredProduct ig = product("standards/sdtmig/3-4", "/mdr/sdtm/2-0",
+                List.of(klass("Special-Purpose", "6", dataset("DM", "1", "STUDYID")),
+                        klass("Relationship", "9", dataset("RELSUB", "2", "RSUBJID"))));
+        java.nio.file.Path withGuide = aDir.resolve("with-guide.zip");
+        new MetadataStoreWriter().addProduct(ig).addProduct(apLike()).publishedCtPackages(List.of())
+                .productCatalogue(List.of()).write(withGuide);
+        java.nio.file.Path without = aDir.resolve("without.zip");
+        new MetadataStoreWriter().addProduct(ig).publishedCtPackages(List.of())
+                .productCatalogue(List.of()).write(without);
+
+        try (MetadataStore store = MetadataStore.open(withGuide))
+        {
+            StoredProduct composed = BaseIgView.productOf(store, "standards/sdtmig/3-4")
+                    .orElseThrow();
+            assertEquals(List.of("DM", "APDM"), datasetsOf(composed, "Special-Purpose"));
+            assertEquals(List.of("RELSUB", "APRELSUB"), datasetsOf(composed, "Relationship"));
+            assertTrue(BaseIgView.productOf(store, "standards/sdtmig/3-3").isEmpty());
+        }
+        try (MetadataStore store = MetadataStore.open(without))
+        {
+            assertEquals(List.of("DM", "RELSUB"), datasetNames(
+                    BaseIgView.productOf(store, "standards/sdtmig/3-4").orElseThrow()));
+        }
+    }
+
+
+    /**
      * The SDTMIG-AP 1.0 library product's shape: one Associated Persons class holding APDM and
      * APRELSUB, plus a dataset the class map does not name (it keeps its own class).
      */
@@ -239,6 +275,25 @@ class BaseIgViewTest
                 List.of(klass("Associated Persons", "1",
                         dataset("APDM", "1", "STUDYID", "DOMAIN", "APID", "RSUBJID", "SREL"),
                         dataset("APRELSUB", "2", "STUDYID", "APID", "RSUBJID", "SREL"))));
+    }
+
+
+    /**
+     * Two guide classes the IG lacks are added in the guide's class order (its ordinals), not in
+     * the order the guide lists them.
+     */
+    @Test
+    void guideClassesTheIgLacksAreAddedInTheGuidesClassOrder()
+    {
+        StoredProduct ap = product("standards/sdtmig/ap-1-0", "/mdr/sdtm/1-4",
+                List.of(klass("Zeta", "2", dataset("APXX", "1", "APID")),
+                        klass("Alpha", "1", dataset("APYY", "2", "APID"))));
+        StoredProduct ig = product("standards/sdtmig/3-4", "/mdr/sdtm/2-0",
+                List.of(klass("Special-Purpose", "6", dataset("DM", "1", "STUDYID"))));
+        StoredProduct product = BaseIgView.composeAssociatedPersons(ig, ap).product();
+
+        assertEquals(List.of("Special-Purpose", "Alpha", "Zeta"),
+                product.classes().stream().map(StoredClass::name).toList());
     }
 
 
