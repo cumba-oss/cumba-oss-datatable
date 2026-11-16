@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.List;
 import net.cumba.datatable.AbstractDataTableColumn;
 import net.cumba.datatable.ColumnReaders;
 import net.cumba.datatable.IColumnReader;
@@ -580,5 +581,104 @@ class ColumnReaderContractTest
         {
             return good.kind();
         }
+    }
+
+    /** Planted: a reader lenient outside the source in exactly one more read each, is red. */
+    @Test
+    void control_everyReadOutsideTheSource_isChecked()
+    {
+        CellsColumn col = new CellsColumn(new DataValueDouble(1.0));
+        IColumnReader good = ColumnReaders.column(col, DataValueType.DOUBLE);
+        long rows = col.getRowCount();
+        List<IColumnReader> lenient = List.of(new Planted(good)
+        {
+
+            @Override
+            public MissingValue missingValue(long aRow)
+            {
+                return aRow >= rows ? MissingValue.MIS : good.missingValue(aRow);
+            }
+        }, new Planted(good)
+        {
+
+            @Override
+            public double doubleValue(long aRow)
+            {
+                return aRow >= rows ? 0.0 : good.doubleValue(aRow);
+            }
+        }, new Planted(good)
+        {
+
+            @Override
+            public long longValue(long aRow)
+            {
+                return aRow >= rows ? 0L : good.longValue(aRow);
+            }
+        }, new Planted(good)
+        {
+
+            @Override
+            public String stringValue(long aRow)
+            {
+                return aRow >= rows ? "" : good.stringValue(aRow);
+            }
+        });
+        List<String> named = List.of("missingValue", "doubleValue", "longValue", "stringValue");
+        for (int i = 0; i < lenient.size(); i++)
+        {
+            IColumnReader planted = lenient.get(i);
+            AssertionError red = assertThrows(AssertionError.class, () -> ColumnReaderContract
+                    .check(planted, col::getDataValue, col.getRowCount(), "planted"));
+            assertTrue(red.getMessage().contains("row 1 outside the source: " + named.get(i)),
+                    red.getMessage());
+        }
+    }
+
+
+    /** Planted: a reader that says a present cell is missing is named with what it said. */
+    @Test
+    void control_aWrongMissingFlag_isNamed()
+    {
+        CellsColumn col = new CellsColumn(new DataValueDouble(1.0));
+        IColumnReader good = ColumnReaders.column(col, DataValueType.DOUBLE);
+        IColumnReader planted = new Planted(good)
+        {
+
+            @Override
+            public boolean isMissing(long aRow)
+            {
+                return true;
+            }
+        };
+        AssertionError red = assertThrows(AssertionError.class, () -> ColumnReaderContract
+                .check(planted, col::getDataValue, col.getRowCount(), "planted"));
+        assertTrue(red.getMessage().endsWith("isMissing is true"), red.getMessage());
+    }
+
+
+    /** A source that answers rows outside its count is not compared there, however the reader. */
+    @Test
+    void aReaderAnsweringLikeAnAnsweringSourceOutsideIsNotRed()
+    {
+        CellsColumn col = new CellsColumn(new DataValueDouble(1.0));
+        IColumnReader good = ColumnReaders.column(col, DataValueType.DOUBLE);
+        IColumnReader answering = new Planted(good)
+        {
+
+            @Override
+            public boolean isMissing(long aRow)
+            {
+                return good.isMissing(Math.floorMod(aRow, 1));
+            }
+
+
+            @Override
+            public IDataValue value(long aRow)
+            {
+                return good.value(Math.floorMod(aRow, 1));
+            }
+        };
+        ColumnReaderContract.check(answering, row -> col.getDataValue(Math.floorMod(row, 1)), 1,
+                "answering source and reader");
     }
 }
