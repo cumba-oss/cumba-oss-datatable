@@ -3,6 +3,7 @@ package net.cumba.cdisc.metadata.store;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.List;
 import java.util.function.Supplier;
@@ -142,5 +143,42 @@ class CtSelectionTrialSummaryTest
                 List.of(CtStandardRef.of("DEFINE-XML", "2024-03-29")));
         assertEquals(CtSelection.Source.DEFINE, sel.source());
         assertNull(sel.trialSummary());
+    }
+
+
+    /**
+     * The two-argument resolve (no Trial Summary step): the user's list wins, else the define's
+     * declared packages, else nothing.
+     */
+    @Test
+    void theTwoArgumentResolveTakesTheUserListThenTheDefineThenNothing()
+    {
+        CtStandardRef declared = CtStandardRef.of("SDTM", "2022-12-16");
+        CtSelection user = CtSelection.resolve(List.of("sdtmct-2024-09-27"), List.of(declared));
+        assertEquals(CtSelection.Source.USER, user.source());
+        assertEquals(List.of("sdtmct-2024-09-27"), user.packageIds());
+
+        CtSelection define = CtSelection.resolve(List.of(), List.of(declared));
+        assertEquals(CtSelection.Source.DEFINE, define.source());
+        assertEquals(List.of(declared.packageId()), define.packageIds());
+
+        CtSelection none = CtSelection.resolve(List.of(), List.of());
+        assertEquals(CtSelection.Source.NONE, none.source());
+        assertEquals(List.of(), none.packageIds());
+    }
+
+
+    /** The evidence of each package is its own; a package the evidence lacks is refused. */
+    @Test
+    void evidenceForAnswersThePackagesOwnEvidence()
+    {
+        CtSelection.TrialSummaryEvidence ts = new CtSelection.TrialSummaryEvidence(
+                List.of(new CtSelection.TsRef("sdtmct-2023-12-15", "TSVCDVER \"2023-12-15\""),
+                        new CtSelection.TsRef("adamct-2023-12-15", "TSVCDVER \"ADaM 2023-12-15\"")),
+                List.of());
+
+        assertEquals("TSVCDVER \"ADaM 2023-12-15\"", ts.evidenceFor("adamct-2023-12-15"));
+        assertEquals("TSVCDVER \"2023-12-15\"", ts.evidenceFor("sdtmct-2023-12-15"));
+        assertThrows(IllegalArgumentException.class, () -> ts.evidenceFor("sendct-2023-12-15"));
     }
 }

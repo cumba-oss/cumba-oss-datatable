@@ -47,5 +47,7 @@ class WildcardPatternTest
         assertEquals("AVAL7CATab", WildcardPattern.parse("AVALyCATab").buildConcreteName("7"));
         assertNull(WildcardPattern.parse("PxxSw").buildConcreteName("01"),
                 "a tuple that does not bind every group");
+        assertEquals("AEDT01", WildcardPattern.parse("*DTxx").buildConcreteName("AE\0" + "01"),
+                "a leading * takes the first value, the markers after it the next ones");
     }
 }

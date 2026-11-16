@@ -387,4 +387,77 @@ class GitRefsTest
                 + pkt(sha(1) + " refs/heads/main\n") + "0000";
         assertEquals(List.of(), GitRefs.parseTags(body.getBytes(StandardCharsets.UTF_8)));
     }
+
+
+    /**
+     * The pkt-line framing at its edges: an empty line ({@code 0004}) is a line, a packet that ends
+     * exactly at the end of the body is read, and a packet whose length runs past the body ends the
+     * listing.
+     */
+    @Test
+    void pktLinesAtTheEdgesOfTheBody()
+    {
+        assertEquals(List.of(""), GitRefs.pktLines("0004".getBytes(StandardCharsets.US_ASCII)));
+        assertEquals(List.of("hello"),
+                GitRefs.pktLines("0009hello".getBytes(StandardCharsets.US_ASCII)));
+        assertEquals(List.of("ok"),
+                GitRefs.pktLines("0006ok0010abc".getBytes(StandardCharsets.US_ASCII)));
+    }
+
+
+    /** A line that starts with the capability separator carries no ref, so no tag. */
+    @Test
+    void aLineWithNothingBeforeItsNulIsNoRef()
+    {
+        String body = pkt("\0 refs/tags/v9.9.9\n") + pkt(sha(2) + " refs/tags/v1.0.0\n") + "0000";
+        assertEquals(List.of("v1.0.0"), GitRefs.parseTags(body.getBytes(StandardCharsets.UTF_8)));
+    }
+
+
+    /** A suffix that is a prefix of the other is the older one. */
+    @Test
+    void aSuffixThatIsAPrefixOfTheOtherIsOlder()
+    {
+        List<String> tags = new ArrayList<>(
+                List.of("v1.0.0-rc", "v1.0.0-rc1", "v2.0.0-rc1", "v2.0.0-rc"));
+        tags.sort(GitRefs.NEWEST_FIRST);
+        assertEquals(List.of("v2.0.0-rc1", "v2.0.0-rc", "v1.0.0-rc1", "v1.0.0-rc"), tags);
+    }
+
+
+    /**
+     * A request the server breaks off (it closes the connection without an answer) fails naming the
+     * advertisement URL and the client's own reason.
+     */
+    @Test
+    void aConnectionClosedWithoutAnAnswerFailsWithTheClientsReason() throws IOException
+    {
+        URI repo = serve(HttpExchange::close);
+        IOException e = assertThrows(IOException.class,
+                () -> GitRefs.fetchTags(repo, Duration.ofSeconds(10)));
+
+        assertTrue(e.getCause() instanceof ExecutionException, String.valueOf(e.getCause()));
+        Throwable reason = e.getCause().getCause();
+        assertEquals("tag listing failed for " + repo + "/info/refs?service=git-upload-pack: "
+                + reason.getMessage(), e.getMessage());
+    }
+
+
+    /** An interrupted caller gets an InterruptedIOException and keeps its interrupt status. */
+    @Test
+    void anInterruptedCallerKeepsItsInterruptStatus() throws IOException
+    {
+        URI repo = serve(x -> answer(x, ADVERTISEMENT_TYPE, advertisement()));
+        Thread.currentThread().interrupt();
+        try
+        {
+            assertThrows(java.io.InterruptedIOException.class,
+                    () -> GitRefs.fetchTags(repo, Duration.ofSeconds(10)));
+            assertTrue(Thread.currentThread().isInterrupted(), "the interrupt status is restored");
+        }
+        finally
+        {
+            Thread.interrupted();
+        }
+    }
 }

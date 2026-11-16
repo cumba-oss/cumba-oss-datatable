@@ -150,6 +150,9 @@ class CodetableFolderReaderTest
                         "GF_Codetable_Mapping_2026-09-25", "NEWCL")),
                 read.offRoster(),
                 "only the codelist off the roster is reported; GFTSDTL is on it (UNCLASSIFIED)");
+        assertTrue(read.lines(folder).contains("codetables: codelist NEWCL is not on the role"
+                + " roster, read as UNCLASSIFIED: GF@2026-09-25 \"GF_Codetable_Mapping_2026-09-25\""),
+                read.lines(folder).toString());
     }
 
 
@@ -351,6 +354,72 @@ class CodetableFolderReaderTest
                         + " nothing");
         assertEquals(List.of("3", "4"),
                 read.malformed().stream().map(CodetableFolderReader.SheetNote::detail).toList());
+        assertEquals(List.of(
+                "codetables: malformed pairing cell in row 3, kept as UNCLASSIFIED: SC@2026-09-25"
+                        + " \"SC_Codetable_Mapping 2026-09-25\"",
+                "codetables: malformed pairing cell in row 4, kept as UNCLASSIFIED: SC@2026-09-25"
+                        + " \"SC_Codetable_Mapping 2026-09-25\""),
+                read.lines(folder).stream().filter(l -> l.contains("malformed")).toList());
+    }
+
+
+    /**
+     * Only regular files are considered: a directory named like a workbook is neither read nor
+     * named; the files that are named come in file-name order, whatever the listing order.
+     */
+    @Test
+    void onlyRegularFilesAreConsideredAndTheyAreNamedInFileNameOrder() throws IOException
+    {
+        Files.createDirectories(folder.resolve("folder.xlsx"));
+        for (String name : List.of("d.xlsx", "b.xlsx", "f.xlsx", "a.xlsx", "e.xlsx", "c.xlsx"))
+        {
+            Files.writeString(folder.resolve(name), "named, never opened");
+        }
+        CodetableFolderReader.Result read = CodetableFolderReader.read(folder);
+
+        assertEquals(List.of("a.xlsx", "b.xlsx", "c.xlsx", "d.xlsx", "e.xlsx", "f.xlsx"),
+                read.ignoredFiles());
+    }
+
+
+    /** Every row up to the last, each with exactly its cells: no phantom cell past the last one. */
+    @Test
+    void aWorkbookIsReadToItsLastRowAndCell() throws IOException
+    {
+        Path file = new CodetableWorkbooks()
+                .sheet("S", List.of(List.of("a", "b"), List.of("c"), List.of("d", "e", "f")))
+                .write(folder.resolve("x.xlsx"));
+        assertEquals(
+                java.util.Map.of("S",
+                        List.of(List.of("a", "b"), List.of("c"), List.of("d", "e", "f"))),
+                CodetableFolderReader.readWorkbook(file, Files.readAllBytes(file)));
+    }
+
+
+    /**
+     * A cell's canonical text: a formula's cached result, a boolean as {@code TRUE} /
+     * {@code FALSE}, a string stripped of white space and space separators (NBSP included) at both
+     * ends.
+     */
+    @Test
+    void cellTextsByType() throws IOException
+    {
+        try (org.apache.poi.xssf.usermodel.XSSFWorkbook wb = new org.apache.poi.xssf.usermodel.XSSFWorkbook())
+        {
+            org.apache.poi.ss.usermodel.Row row = wb.createSheet("S").createRow(0);
+            row.createCell(0).setCellValue(true);
+            row.createCell(1).setCellValue(false);
+            org.apache.poi.ss.usermodel.Cell formula = row.createCell(2);
+            formula.setCellFormula("\" X\"&\"Y \"");
+            wb.getCreationHelper().createFormulaEvaluator().evaluateFormulaCell(formula);
+
+            assertEquals("TRUE", CodetableFolderReader.text(row.getCell(0)));
+            assertEquals("FALSE", CodetableFolderReader.text(row.getCell(1)));
+            assertEquals("XY", CodetableFolderReader.text(formula));
+        }
+        assertEquals("a b", CodetableFolderReader.strip("\u00a0 a b\t"));
+        assertEquals("", CodetableFolderReader.strip(" \u00a0 "));
+        assertEquals("", CodetableFolderReader.strip(""));
     }
 
 

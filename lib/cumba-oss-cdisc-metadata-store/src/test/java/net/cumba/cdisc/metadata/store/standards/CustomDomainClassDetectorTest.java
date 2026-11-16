@@ -49,6 +49,22 @@ class CustomDomainClassDetectorTest
 
 
     @Test
+    void detectClass_setOverload_interventionsViaDomainPrefixedTrt()
+    {
+        Set<String> cols = Set.of("STUDYID", "DOMAIN", "USUBJID", "MYCMTRT", "MYCMDOSE");
+        assertEquals("INTERVENTIONS", CustomDomainClassDetector.detectClass(cols, "MYCM"));
+    }
+
+
+    @Test
+    void detectClass_setOverload_aDomainWithoutAnyTopicVariable_returnsNull()
+    {
+        Set<String> cols = Set.of("STUDYID", "DOMAIN", "USUBJID", "MYXXSEQ", "MYXXORRES");
+        assertNull(CustomDomainClassDetector.detectClass(cols, "MYXX"));
+    }
+
+
+    @Test
     void detectClass_setOverload_findingsAboutWhenObjPresent()
     {
         Set<String> cols = Set.of("DOMAIN", "MYFATESTCD", "MYFAOBJ");

@@ -31,4 +31,21 @@ class DomainClassMapSingletonTest
             DomainClassMap.restoreForTesting(previous);
         }
     }
+
+
+    /** The reset hands back the very instance it dropped, so a restore puts that one back. */
+    @Test
+    void theResetHandsBackTheInstanceItDropped()
+    {
+        DomainClassMap loaded = DomainClassMap.getInstance();
+        DomainClassMap previous = DomainClassMap.resetForTesting();
+        try
+        {
+            assertSame(loaded, previous);
+        }
+        finally
+        {
+            DomainClassMap.restoreForTesting(previous);
+        }
+    }
 }

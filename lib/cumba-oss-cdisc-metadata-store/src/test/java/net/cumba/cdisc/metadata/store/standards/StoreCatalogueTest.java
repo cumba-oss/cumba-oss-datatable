@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import net.cumba.cdisc.metadata.store.MetadataProductKeys;
 import net.cumba.cdisc.metadata.store.MetadataStore;
 import net.cumba.cdisc.metadata.store.MetadataStoreWriter;
@@ -227,6 +228,8 @@ class StoreCatalogueTest
             assertTrue(binding.byCCode("C71620").orElseThrow().extensible());
             assertEquals(3, binding.count());
             assertEquals(3, binding.codelists().size());
+            assertTrue(binding.names().containsAll(Set.of("Sex", "Sex Other")),
+                    binding.names().toString());
             // the reverse order: NEW wins
             CtBinding reverse = new StoreCatalogue(store).ctBinding(List.of(NEW, OLD));
             assertEquals("Sex Revised", reverse.byCCode("C66731").orElseThrow().preferredTerm());

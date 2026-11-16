@@ -158,4 +158,21 @@ class DomainClassMapTest
             }
         }
     }
+
+
+    /**
+     * No domain code, an empty one, or a code no family maps resolves to nothing; an unknown family
+     * scans every family (case-insensitively).
+     */
+    @Test
+    void aMissingEmptyOrUnmappedDomainResolvesToNothing()
+    {
+        DomainClassMap map = DomainClassMap.loadFrom(null);
+
+        assertNull(map.classFor("sdtm", null));
+        assertNull(map.classFor(null, ""));
+        assertNull(map.classFor(null, "ZQ"));
+        assertNull(map.classFor("no-such-family", "ZQ"));
+        assertEquals("SPECIAL PURPOSE", map.classFor("no-such-family", "dm"));
+    }
 }

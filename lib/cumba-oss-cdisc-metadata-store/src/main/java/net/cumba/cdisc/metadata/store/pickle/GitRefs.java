@@ -465,8 +465,10 @@ public final class GitRefs
     };
 
     /**
-     * Compares two suffixes run by run: two digit runs numerically, otherwise as text; a digit run
-     * sorts before a text run; a suffix that is a prefix of the other sorts first.
+     * Compares two suffixes run by run: two digit runs numerically, two text runs as text; a suffix
+     * that is a prefix of the other sorts first. Two runs at one position are always of one kind:
+     * {@link #VERSION}'s numbers take every leading digit, so a suffix starts with a text run, and
+     * the runs alternate from there while the suffixes agree.
      */
     private static int compareSuffixes(String aLeft, String aRight)
     {
@@ -482,21 +484,7 @@ public final class GitRefs
             }
             String cl = l.group();
             String cr = r.group();
-            boolean dl = Character.isDigit(cl.charAt(0));
-            boolean dr = Character.isDigit(cr.charAt(0));
-            int c;
-            if (dl && dr)
-            {
-                c = compareDigits(cl, cr);
-            }
-            else if (dl != dr)
-            {
-                c = dl ? -1 : 1;
-            }
-            else
-            {
-                c = cl.compareTo(cr);
-            }
+            int c = Character.isDigit(cl.charAt(0)) ? compareDigits(cl, cr) : cl.compareTo(cr);
             if (c != 0)
             {
                 return c;

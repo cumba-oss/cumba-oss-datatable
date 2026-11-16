@@ -527,6 +527,30 @@ class HttpArchivePickleSourceTest
 
 
     /**
+     * When the copy fails and its cleanup fails too, the copy's failure is what the caller gets,
+     * with the cleanup's failure attached: here the target name is taken by a non-empty directory,
+     * which can be neither written as a file nor deleted.
+     */
+    @Test
+    void aFailedCleanupIsAttachedToTheCopyFailureNotInsteadOfIt(@TempDir Path work)
+        throws IOException
+    {
+        archive = tarGz(pkl(TOP + "/resources/cache/sdtmct-2024-09-27.pkl", "package"));
+        Path out = work.resolve("out");
+        Files.createDirectories(out.resolve("sdtmct-2024-09-27.pkl").resolve("occupied"));
+
+        try (HttpArchivePickleSource s = source(out))
+        {
+            IOException e = assertThrows(IOException.class, s::resolve);
+            assertFalse(e instanceof java.nio.file.DirectoryNotEmptyException, e.toString());
+            assertEquals(1, e.getSuppressed().length, e.toString());
+            assertTrue(e.getSuppressed()[0] instanceof java.nio.file.DirectoryNotEmptyException,
+                    e.getSuppressed()[0].toString());
+        }
+    }
+
+
+    /**
      * The total cap is consulted <em>before</em> the entry that would breach it is copied, so a run
      * can no longer overshoot by a whole entry — the M6 finding.
      */
