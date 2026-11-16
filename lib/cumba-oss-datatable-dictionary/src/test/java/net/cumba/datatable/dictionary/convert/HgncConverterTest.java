@@ -318,4 +318,52 @@ class HgncConverterTest
         assertTrue(level(doc, "HGNCID").has(ValueMapDictionary.fold("HGNC:2")));
         assertEquals(1, RawDictionaryFiles.droppedTermCount());
     }
+
+    // ------------------------------------------------------------------
+    // The column edges: a record of exactly the needed width, the column a malformed cell is
+    // named by, a date_modified in the first column or past a short record
+    // ------------------------------------------------------------------
+
+
+    @Test
+    void aRecordOfExactlyTheNeededCellsIsRead() throws IOException
+    {
+        write("hgnc_id\tsymbol\tstatus\nHGNC:5\tA1BG\tApproved\n");
+        ObjectNode doc = converter.convert(raw);
+        assertEquals("A1BG", doc.path("pairs").path("hgnc").path("HGNC:5").asText());
+    }
+
+
+    @Test
+    void aMalformedIdNamesItsOneBasedColumn() throws IOException
+    {
+        write("symbol\thgnc_id\tstatus\nA1BG\tX:5\tApproved\n");
+        IOException e = assertThrows(IOException.class, () -> converter.convert(raw));
+        assertTrue(e.getMessage().contains("(column 2) is not an HGNC ID"), e.getMessage());
+    }
+
+
+    @Test
+    void theVersionIsReadFromAFirstDateColumn() throws IOException
+    {
+        write("date_modified\thgnc_id\n2026-01-02\tHGNC:1\n2026-03-04\tHGNC:2\n2026-02-03\tHGNC:3\n");
+        assertEquals("2026-03-04", converter.versionOf(raw));
+    }
+
+
+    @Test
+    void aRecordShortOfTheDateColumnIsUndated() throws IOException
+    {
+        write("hgnc_id\tsymbol\tdate_modified\nHGNC:1\tA\t2026-01-02\nHGNC:2\tB\n");
+        assertEquals("2026-01-02", converter.versionOf(raw));
+    }
+
+
+    @Test
+    void aMalformedDateNamesItsOneBasedColumn() throws IOException
+    {
+        write("hgnc_id\tsymbol\tdate_modified\nHGNC:1\tA\t02.01.2026\n");
+        IOException e = assertThrows(IOException.class, () -> converter.versionOf(raw));
+        assertTrue(e.getMessage().contains("(column 3) is not a yyyy-MM-dd"), e.getMessage());
+    }
 }

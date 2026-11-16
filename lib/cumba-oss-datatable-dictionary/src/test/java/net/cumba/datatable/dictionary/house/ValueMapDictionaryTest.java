@@ -5,7 +5,9 @@ package net.cumba.datatable.dictionary.house;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -279,8 +281,7 @@ class ValueMapDictionaryTest
         Files.writeString(file, "{\"type\":\"meddra\",\"levels\":{\"PT\":{\"A\":\"A\"}}}",
                 StandardCharsets.UTF_8);
         ValueMapDictionary format = HouseDictionaryReader.read(file);
-        IllegalArgumentException ex = org.junit.jupiter.api.Assertions.assertThrows(
-                IllegalArgumentException.class,
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
                 () -> new RuntimeDictionaryProvider(Map.of("meddra", format)));
         assertTrue(ex.getMessage().contains("FORMAT"), ex.getMessage());
         assertTrue(new RuntimeDictionaryProvider(Map.of("meddra", ValueMapDictionary.load(file)))
@@ -581,5 +582,86 @@ class ValueMapDictionaryTest
         assertFalse(ValueMapDictionary.foldEquals("\u212A", "k"));
         assertTrue(ValueMapDictionary.foldEquals("Headache", "HEADACHE"));
         assertFalse(ValueMapDictionary.foldEquals("Headache", "Nausea"));
+    }
+
+    // ------------------------------------------------------------------
+    // The code<->decode lookups at their edges: a registry the dictionary does not hold, a named
+    // registry that disagrees, the level-scoped decodes and their folded twin, a FORMAT load, and
+    // the runtime provider's answer for a type that is not level-scoped or not loaded
+    // ------------------------------------------------------------------
+
+    /** Two pairs registries, no attributes; MedDRA-typed with PT decodes of lower-case codes. */
+    private static final String PAIR_EDGE_MEDDRA = "{\"type\":\"meddra\",\"house_format\":2,"
+            + "\"levels\":{\"PT\":{\"HEADACHE\":\"Headache\"}},"
+            + "\"pairs\":{\"meddra\":{\"c1\":\"Headache\"},\"other\":{\"c2\":\"Nausea\"}},"
+            + "\"decodes\":{\"PTCD\":{\"c1\":\"Headache\"}}}";
+
+    private static final String PAIR_EDGE_UNII = "{\"type\":\"unii\",\"levels\":{\"NAME\":{\"X\":\"X\"}},"
+            + "\"pairs\":{\"unii\":{\"U1\":\"Water\"}}}";
+
+    private static ValueMapDictionary parseEdge(String aJson) throws Exception
+    {
+        return ValueMapDictionary.parse(MAPPER.readTree(aJson));
+    }
+
+
+    @Test
+    void aNamedRegistryIsOnlyAPreference() throws Exception
+    {
+        ValueMapDictionary d = parseEdge(PAIR_EDGE_MEDDRA);
+        assertTrue(d.codeDecodePair("meddra", "c1", "Headache", true));
+        assertTrue(d.codeDecodePair("nosuch", "c2", "Nausea", true),
+                "a registry the file does not hold falls through to every other");
+        assertTrue(d.codeDecodePair("meddra", "c2", "Nausea", true),
+                "a miss in the named registry falls through too");
+        assertFalse(d.codeDecodePair("meddra", "c1", "Nausea", true),
+                "the named registry's other decode is no pair");
+        assertTrue(d.hasDecode("nosuch", "c2", true));
+        assertTrue(d.hasDecode("meddra", "c1", true));
+        assertFalse(d.hasDecode("nosuch", "c3", true));
+    }
+
+
+    @Test
+    void theLevelDecodesAreReadVerbatimOrFolded() throws Exception
+    {
+        ValueMapDictionary d = parseEdge(PAIR_EDGE_MEDDRA);
+        assertTrue(d.answersPairAt("PTCD"));
+        assertEquals("Headache", d.codeDecodeAtLevel("PTCD", "c1", true));
+        assertEquals("Headache", d.codeDecodeAtLevel("PTCD", "C1", false));
+        assertNull(d.codeDecodeAtLevel("PTCD", "C1", true), "verbatim: another code");
+        assertNull(d.codeDecodeAtLevel("PTCD", null, true), "no code, no decode");
+        Map<String, String> verbatim = d.pairDecodes("PTCD", false);
+        assertNotNull(verbatim);
+        assertEquals(Map.of("c1", "Headache"), verbatim);
+        Map<String, String> folded = d.pairDecodes("PTCD", true);
+        assertNotNull(folded);
+        assertEquals(Map.of("C1", "Headache"), folded);
+        assertNull(d.pairDecodes("PT", false), "a name level holds no pair decodes");
+    }
+
+
+    @Test
+    void aFormatLoadCannotAnswerAPairLevel(@TempDir Path dir) throws Exception
+    {
+        Path file = dir.resolve("meddra.json");
+        Files.writeString(file, PAIR_EDGE_MEDDRA, StandardCharsets.UTF_8);
+        ValueMapDictionary d = ValueMapDictionary.load(file, ValueMapDictionary.Profile.FORMAT);
+        IllegalStateException e = assertThrows(IllegalStateException.class,
+                () -> d.answersPairAt("PTCD"));
+        assertTrue(e.getMessage().startsWith("answersPairAt needs a FULL or ENGINE load"),
+                e.getMessage());
+    }
+
+
+    @Test
+    void theProviderAsksATypeThatIsNotLevelScopedForItsPairs() throws Exception
+    {
+        RuntimeDictionaryProvider p = new RuntimeDictionaryProvider(
+                Map.of("unii", parseEdge(PAIR_EDGE_UNII)));
+        assertFalse(RuntimeDictionaryProvider.levelScopedPair("unii"));
+        assertTrue(p.codeDecodePairAt("unii", null, "U1", "Water", true));
+        assertFalse(p.codeDecodePairAt("unii", null, "U1", "Ice", true));
+        assertFalse(p.codeDecodePairAt("loinc", "X", "U1", "Water", true), "not loaded");
     }
 }
