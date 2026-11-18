@@ -400,6 +400,28 @@ class StoreStandardsViewTest
     // ------------------------------------------------------------------
 
 
+    /**
+     * The ADaM Expected accessor reads Req or Exp, as its interface states: ADaM has no Exp core
+     * today (ADaMIG: Req / Cond / Perm), but a product carrying one is honoured, never narrowed to
+     * the Required set.
+     */
+    @Test
+    void theAdamExpectedAccessorHonoursAnExpCore()
+    {
+        StoredProduct withExp = StoredProduct.builder().key(OCCDS).version("1-1")
+                .dataStructures(List.of(structure("OCCDS", AdamDataStructureDetector.OCCDS, null,
+                        v("USUBJID", "1", "Req", "x"), v("AETERM", "2", "Exp", "x"),
+                        v("AESEQ", "3", "Perm", "x"))))
+                .build();
+        StoreStandardsView view = new StoreStandardsView("adamig", "1-3", null, null,
+                List.of(new DeclaredAdamProduct(OCCDS, withExp)), null, null, null);
+        assertEquals(List.of("USUBJID", "AETERM"),
+                view.expectedForStructure(AdamDataStructureDetector.OCCDS, List.of()));
+        assertEquals(List.of("USUBJID"),
+                view.requiredForStructure(AdamDataStructureDetector.OCCDS, List.of()));
+    }
+
+
     @Test
     void theGoverningChainLetTheSubclassGovernAndTheBaseFillTheRest()
     {

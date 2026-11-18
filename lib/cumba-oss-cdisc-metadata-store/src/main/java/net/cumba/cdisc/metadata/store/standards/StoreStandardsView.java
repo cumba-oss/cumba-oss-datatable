@@ -411,8 +411,9 @@ public final class StoreStandardsView implements StandardsView
     @Override
     public @Nullable List<String> expectedForStructure(String aToken, List<String> aSubclassTokens)
     {
-        // ADaM has no `Exp` core value at all (Req / Cond / Perm), so this is deliberately the same
-        // predicate as the Required accessor rather than a widened one.
+        // Req or Exp, as the interface states and as the SDTM accessor reads. ADaM has no `Exp`
+        // core value today (ADaMIG: Req / Cond / Perm), so on the Library's data this answers what
+        // the Required accessor answers; an `Exp` core in a later ADaM product is still honoured.
         return adamNamesWhereCore(aToken, aSubclassTokens,
                 core -> "Req".equals(core) || "Exp".equals(core));
     }
