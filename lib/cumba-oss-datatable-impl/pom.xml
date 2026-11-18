@@ -150,6 +150,14 @@
                             <excludes>
                                 <exclude>**/KeyCellReaderAllocationTest.java</exclude>
                                 <exclude>**/ColumnReaderAllocationTest.java</exclude>
+                                <!-- the nested-class excludes, re-added: this list replaces Surefire's
+                                     default **/*$*, so without them a class nested in a test class would
+                                     run standalone (check_surefire_dollar_tests.py) -->
+                                <exclude>**/*Test$*</exclude>
+                                <exclude>**/*Tests$*</exclude>
+                                <exclude>**/*TestCase$*</exclude>
+                                <exclude>**/Test*$*</exclude>
+                                <exclude>**/*IT$*</exclude>
                             </excludes>
                         </configuration>
                     </execution>
