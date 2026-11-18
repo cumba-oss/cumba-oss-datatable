@@ -434,7 +434,8 @@ public final class MedDraConverter implements DictionaryConverter
     private static void add(Map<String, Map<String, Map<String, Set<String>>>> aByLevel,
             String aLevel, String aKey, String aParentLevel, String aTerm)
     {
-        aByLevel.computeIfAbsent(aLevel, _ -> new LinkedHashMap<>())
+        // every level map exists: primaryPaths creates all eight before any add
+        Objects.requireNonNull(aByLevel.get(aLevel), aLevel)
                 .computeIfAbsent(aKey, _ -> new LinkedHashMap<>())
                 .computeIfAbsent(aParentLevel, _ -> new LinkedHashSet<>()).add(aTerm);
     }

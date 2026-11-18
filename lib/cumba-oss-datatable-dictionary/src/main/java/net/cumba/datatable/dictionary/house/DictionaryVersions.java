@@ -136,7 +136,7 @@ public final class DictionaryVersions
         {
             keyed.add(new Keyed(i.token(), parse(aType, i.token()), i));
         }
-        keyed.sort(Comparator.<Keyed> naturalOrder().reversed());
+        keyed.sort(Keyed.ORDER.reversed());
         List<String> out = new ArrayList<>(keyed.size());
         for (Keyed k : keyed)
         {
@@ -262,9 +262,16 @@ public final class DictionaryVersions
         return null;
     }
 
-    /** A token with its parsed key; parsable above unparsable, then key, then date, then text. */
-    private static final class Keyed implements Comparable<Keyed>
+    /**
+     * A token with its parsed key, ordered by {@link #ORDER}: parsable above unparsable, then key,
+     * then date, then text. A private sort key only: no {@code Comparable}, so it needs no
+     * {@code equals} / {@code hashCode} (nothing hashes or compares it for equality).
+     */
+    private static final class Keyed
     {
+
+        /** The ascending order of the keys. */
+        static final Comparator<Keyed> ORDER = Keyed::compare;
 
         private final String token;
 
@@ -296,8 +303,7 @@ public final class DictionaryVersions
         }
 
 
-        @Override
-        public int compareTo(Keyed aOther)
+        private int compare(Keyed aOther)
         {
             boolean mineParsed = key.length > 0;
             boolean theirsParsed = aOther.key.length > 0;
@@ -328,20 +334,6 @@ public final class DictionaryVersions
                 return mine != null ? 1 : -1;
             }
             return token.compareTo(aOther.token);
-        }
-
-
-        @Override
-        public boolean equals(@Nullable Object aOther)
-        {
-            return aOther instanceof Keyed k && compareTo(k) == 0;
-        }
-
-
-        @Override
-        public int hashCode()
-        {
-            return token.hashCode();
         }
     }
 }

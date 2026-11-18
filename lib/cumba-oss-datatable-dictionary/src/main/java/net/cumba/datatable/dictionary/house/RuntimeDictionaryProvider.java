@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
@@ -242,12 +243,8 @@ public final class RuntimeDictionaryProvider
 
     private static boolean isJsonFile(Path p)
     {
-        Path name = p.getFileName();
-        if (name == null)
-        {
-            return false;
-        }
-        String s = name.toString();
+        // an entry of a directory listing, never a root: it always has a file name
+        String s = Objects.requireNonNull(p.getFileName(), "file name").toString();
         return s.endsWith(".json") || s.endsWith(".json.gz");
     }
 
