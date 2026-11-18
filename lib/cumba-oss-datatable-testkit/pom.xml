@@ -41,13 +41,19 @@
         <!--
             Stated explicitly rather than inherited silently: this module carries real gates on
             its MAIN code, and the gates it is measured against should be readable in the module
-            that has to clear them. JaCoCo: the measured line
-            ratio minus 0.02, truncated (TS-Q1). Pitest floors (test-strength
-            programme, TS-Q1 / TS-Q3): the cold KILLED-only measurement minus 2 points, truncated;
-            never lowered, re-seated from a cold run after every kill wave. Tune only against a
-            real measured number, never a guess.
+            that has to clear them.
         -->
-        <jacoco.line.coverage>0.96</jacoco.line.coverage>
+        <!--
+            Floors (build-gates.md, "The floor rule", owner 2026-11-17): each of the four floors
+            is min(90, measured - 10 points, truncated), the JaCoCo line floor as a ratio. Pitest
+            mutation is measured on the KILLED-only rate (pitest scores TIMED_OUT and RUN_ERROR as
+            kills), test strength and line coverage from the repo's final cold Pitest run, JaCoCo
+            from a full gate run. A re-measurement moves a floor both ways; the goal stays every
+            mutant KILLED, the floor is CI's safety net. Measured figures live in the gate
+            evidence, never in this pom. Never pass -Dpitest.mutation.threshold or
+            -Djacoco.line.coverage on the command line: it clobbers every module's override.
+        -->
+        <jacoco.line.coverage>0.89</jacoco.line.coverage>
         <pitest.coverage.target>96</pitest.coverage.target>
         <pitest.mutation.target>95</pitest.mutation.target>
         <pitest.test.strength.target>95</pitest.test.strength.target>

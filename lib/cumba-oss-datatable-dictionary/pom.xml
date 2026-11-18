@@ -44,10 +44,16 @@
         <pitest.excludedTestClasses>net.cumba.datatable.dictionary.convert.SelectionManifestLineEndingTest</pitest.excludedTestClasses>
 
         <!--
-            Floors of a new module, set from ONE COLD full-module run; never lowered. ⛔ Never pass
-            -Dpitest.mutation.threshold or -Djacoco.line.coverage on the command line.
+            Floors (build-gates.md, "The floor rule", owner 2026-11-17): each of the four floors
+            is min(90, measured - 10 points, truncated), the JaCoCo line floor as a ratio. Pitest
+            mutation is measured on the KILLED-only rate (pitest scores TIMED_OUT and RUN_ERROR as
+            kills), test strength and line coverage from the repo's final cold Pitest run, JaCoCo
+            from a full gate run. A re-measurement moves a floor both ways; the goal stays every
+            mutant KILLED, the floor is CI's safety net. Measured figures live in the gate
+            evidence, never in this pom. Never pass -Dpitest.mutation.threshold or
+            -Djacoco.line.coverage on the command line: it clobbers every module's override.
         -->
-        <jacoco.line.coverage>0.91</jacoco.line.coverage>
+        <jacoco.line.coverage>0.87</jacoco.line.coverage>
         <pitest.mutation.target>86</pitest.mutation.target>
         <pitest.coverage.target>90</pitest.coverage.target>
         <pitest.test.strength.target>92</pitest.test.strength.target>
