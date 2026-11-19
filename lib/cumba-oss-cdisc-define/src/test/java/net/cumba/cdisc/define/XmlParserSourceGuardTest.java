@@ -64,13 +64,24 @@ class XmlParserSourceGuardTest
     private static final String MAIN_ANCHOR = "src/main/java/net/cumba/cdisc/define/DefineXmlParser.java";
 
     /** The XML parser sites of this module, one entry per site: file, site, what it parses. */
-    private static final List<Allowed> ALLOWED = List.of(new Allowed("src/main/java/net/cumba/cdisc/define/DefineDomIo.java", "DocumentBuilderFactory.new", "parse: defines read for convert, prune and conformance"),
-            new Allowed("src/main/java/net/cumba/cdisc/define/DefineDomIo.java", "TransformerFactory.new", "write: serialises our own DOM"),
-            new Allowed("src/main/java/net/cumba/cdisc/define/DefineXmlParser.java", "XMLInputFactory.new", "the Define-XML parser's StAX factory (hardened in harden)"),
-            new Allowed("src/main/java/net/cumba/cdisc/define/DefineXmlParser.java", "XmlFactory.builder", "the mapper factory over that StAX factory"),
-            new Allowed("src/main/java/net/cumba/cdisc/define/DefineXmlParser.java", "new XmlMapper", "the Define-XML mapper over that factory"),
-            new Allowed("src/main/java/net/cumba/cdisc/define/ItemGroupClassDisambiguationModule.java", "new XmlMapper", "tree mapper: treeToValue only, parses no text"),
-            new Allowed("src/main/java/net/cumba/cdisc/define/OriginDisambiguationModule.java", "new XmlMapper", "tree mapper: treeToValue only, parses no text"));
+    private static final List<Allowed> ALLOWED = List.of(
+            new Allowed("src/main/java/net/cumba/cdisc/define/DefineDomIo.java",
+                    "DocumentBuilderFactory.new",
+                    "parse: defines read for convert, prune and conformance"),
+            new Allowed("src/main/java/net/cumba/cdisc/define/DefineDomIo.java",
+                    "TransformerFactory.new", "write: serialises our own DOM"),
+            new Allowed("src/main/java/net/cumba/cdisc/define/DefineXmlParser.java",
+                    "XMLInputFactory.new",
+                    "the Define-XML parser's StAX factory (hardened in harden)"),
+            new Allowed("src/main/java/net/cumba/cdisc/define/DefineXmlParser.java",
+                    "XmlFactory.builder", "the mapper factory over that StAX factory"),
+            new Allowed("src/main/java/net/cumba/cdisc/define/DefineXmlParser.java",
+                    "new XmlMapper", "the Define-XML mapper over that factory"),
+            new Allowed(
+                    "src/main/java/net/cumba/cdisc/define/ItemGroupClassDisambiguationModule.java",
+                    "new XmlMapper", "tree mapper: treeToValue only, parses no text"),
+            new Allowed("src/main/java/net/cumba/cdisc/define/OriginDisambiguationModule.java",
+                    "new XmlMapper", "tree mapper: treeToValue only, parses no text"));
 
     private static final String NEW = "\\s*(?:\\.|::)\\s*new\\w*";
 

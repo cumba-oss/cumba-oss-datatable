@@ -45,8 +45,8 @@ import org.junit.jupiter.api.io.TempDir;
  * from the same fixture file and read by a deliberately unhardened StAX reader, do expand the
  * marker and do call the server), the PIN (the library read fails, calls nothing, leaks nothing),
  * and the READ-PROOF (the refusal of the parser that read that part is in the cause chain, so POI
- * read the part and refused it): the shared strings are read by POI's SAX parser, which refuses
- * the DOCTYPE; the sheet by POI's StAX factory ({@code supportDTD=false}), which skips the DTD and
+ * read the part and refused it): the shared strings are read by POI's SAX parser, which refuses the
+ * DOCTYPE; the sheet by POI's StAX factory ({@code supportDTD=false}), which skips the DTD and
  * fails on the undeclared entity.
  * </p>
  */
@@ -68,16 +68,15 @@ class XlsxXxeLibraryPinTest
 
     private Path secret;
 
-
     @BeforeEach
     void setUp() throws IOException
     {
         marker = "SECRET-" + UUID.randomUUID();
         secret = Files.writeString(dir.resolve("secret.txt"), marker, StandardCharsets.UTF_8);
-        attacker = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0),
-                0);
+        attacker = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         byte[] body = (marker + "-HTTP").getBytes(StandardCharsets.UTF_8);
-        attacker.createContext("/", exchange -> {
+        attacker.createContext("/", exchange ->
+        {
             requests.incrementAndGet();
             exchange.sendResponseHeaders(200, body.length);
             try (OutputStream out = exchange.getResponseBody())
