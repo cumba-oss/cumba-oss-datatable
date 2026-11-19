@@ -182,7 +182,23 @@ final class SuppMatcher
         @Override
         public int hashCode()
         {
-            return 31 * id + token.hashCode();
+            return 31 * id + mix(token.hashCode());
+        }
+
+
+        /**
+         * MurmurHash3 {@code fmix32}: the token's hash is mixed before the base-31 combine, which
+         * is linear and collides on keys stepping in id and token at once
+         * ({@code PLAN-datatable-sibling-key-hash-spread}).
+         */
+        private static int mix(int aHash)
+        {
+            int h = aHash;
+            h ^= h >>> 16;
+            h *= 0x85ebca6b;
+            h ^= h >>> 13;
+            h *= 0xc2b2ae35;
+            return h ^ (h >>> 16);
         }
     }
 

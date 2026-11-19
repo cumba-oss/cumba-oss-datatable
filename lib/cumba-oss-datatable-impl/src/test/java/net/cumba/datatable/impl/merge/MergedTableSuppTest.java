@@ -17,7 +17,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.ref.WeakReference;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import net.cumba.datatable.DataTableColumnMeta;
@@ -1002,5 +1004,38 @@ class MergedTableSuppTest
         assertNotEquals(a, b);
         assertNotEquals(a, c);
         assertNotEquals(b, c);
+    }
+
+
+    /**
+     * Dense subject ids stepping with sequence tokens keep their probe hashes apart. The plain
+     * {@code 31 * id + token.hashCode()} gives 18 482 distinct hashes for these 108 000 keys (max
+     * 6); the token mixed first gives 108 000.
+     */
+    @Test
+    void probeKeySpreadsDenseIdsAndSequenceTokens()
+    {
+        Map<Integer, Integer> perHash = new HashMap<>();
+        for (int id = 0; id < 1_800; id++)
+        {
+            for (int seq = 1; seq <= 60; seq++)
+            {
+                perHash.merge(new SuppMatcher.ProbeKey(id, Integer.toString(seq)).hashCode(), 1,
+                        Integer::sum);
+            }
+        }
+        int distinct = perHash.size();
+        int max = perHash.values().stream().mapToInt(Integer::intValue).max().orElseThrow();
+        assertTrue(distinct >= 107_000 && max <= 3,
+                "distinct hashes " + distinct + " of 108000, max keys per hash " + max);
+    }
+
+
+    /** The probe hash is the specified mix (golden values from the plan's reference script). */
+    @Test
+    void probeKeyHashIsTheSpecifiedMix()
+    {
+        assertEquals(0xece66b88, new SuppMatcher.ProbeKey(0, "1").hashCode());
+        assertEquals(0x1bd2ae2a, new SuppMatcher.ProbeKey(7, "12").hashCode());
     }
 }
