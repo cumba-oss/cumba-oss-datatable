@@ -1,21 +1,27 @@
 package net.cumba.datatable.io;
 
+// OSS-IDENTITY datatable-fileinfo: byte-identical in cumba-datatable and cumba-oss-datatable.
+// Edit in cumba-datatable, then copy; check_oss_identity.py fails on any divergence.
+
 import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
 import java.nio.charset.StandardCharsets;
-import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
 import lombok.Builder;
+import lombok.EqualsAndHashCode;
 import lombok.NonNull;
 import lombok.Value;
 import lombok.extern.jackson.Jacksonized;
@@ -24,7 +30,12 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * A generic file info bean that can be used to build file filters in UIs or to simply understand
- * the file name conventions to be used for files to get handled correctly by a provider..
+ * the file name conventions to be used for files to get handled correctly by a provider.
+ * <p>
+ * It crosses the remote protocol. Its {@code fileBased} mark says whether the type is opened from a
+ * file; it was added after the other four properties, so an older peer's JSON lacks it (read as
+ * {@code true}) and it takes no part in equality - see {@link #offeredForFiles(FileInfo)} for the
+ * question a file chooser asks.
  */
 @Value
 @Builder(toBuilder = true, buildMethodName = "_build")
@@ -36,6 +47,9 @@ public class FileInfo
 {
 
     private static final Logger LOGGER = System.getLogger(FileInfo.class.getName());
+
+    /** The pattern {@code createFor("", ...)} gives: the shape of a type that is not a file. */
+    private static final String LEGACY_NON_FILE_PATTERN = "(?i).*\\.";
 
     /** The bound of the compiled-pattern cache. */
     private static final int MAX_CACHED_PATTERNS = 512;
@@ -59,11 +73,23 @@ public class FileInfo
 
     /**
      * Create a combined FileInfo that matches all elements that would match at least one of the
-     * given {@link FileInfo}s. Each extension is named once (compared ignoring case, the first
-     * spelling kept) and blank extensions - folder-type infos - are left out, so the label lists
-     * real extensions only. The UUID is derived from the pattern and the description, so the same
-     * combination always has the same one (UT-C8-7b: it used to be random, with a WARNING per
-     * call).
+     * given {@link FileInfo}s that are {@link #offeredForFiles offered for files}; a type that is
+     * not opened from a file, and a folder-type info (blank extension), is left out.
+     * <p>
+     * The pattern is {@code (?i).*\.(e1|e2|...)} over the types whose pattern is the standard one
+     * of {@link #createFor(String, String, String)} - each extension once, compared ignoring case,
+     * the first spelling kept, sorted - byte-identical to the pattern before non-standard patterns
+     * were honoured (the folder library's member filter is built from it). Each distinct
+     * non-standard pattern follows as a top-level alternative {@code |(?:<pattern>)} ({@code (?-i:}
+     * for one without its own {@code (?i)}), so Define-XML's {@code (?i)define.*\.xml} adds
+     * {@code define*.xml}, not every {@code *.xml}.
+     * <p>
+     * The label names globs: {@code *.<ext>} for a standard type, the glob spelled by a
+     * non-standard pattern ({@code define*.xml}; a pattern outside that grammar contributes
+     * {@code *.<ext>}), each glob once ignoring case (the first spelling kept; the standard ones
+     * first, each group sorted ignoring case), the first five, then {@code ;...}. The UUID is
+     * derived from the pattern and the description, so the same combination always has the same one
+     * (UT-C8-7b: it used to be random, with a WARNING per call).
      *
      * @param aFileInfos
      *            the list of file infos to combine.
@@ -75,20 +101,57 @@ public class FileInfo
             @Nullable String aDescriptionPrefix)
     {
         Map<String, String> unique = new TreeMap<>();
+        Set<String> otherPatterns = new TreeSet<>();
+        Map<String, String> otherGlobs = new TreeMap<>();
         for (FileInfo fi : aFileInfos)
         {
             String ext = fi.getFileExtension();
-            if (!CDT.isBlankOrNull(ext))
+            if (!offeredForFiles(fi) || CDT.isBlankOrNull(ext))
             {
-                String e = ext.strip();
+                continue;
+            }
+            String e = ext.strip();
+            if (isStandardPattern(fi) || compiled(fi.getFileNamePattern()) == null)
+            {
+                // the standard pattern; or none / no regular expression: the extension decides
+                // (matchesName), and a broken alternative must not break the combination
                 unique.putIfAbsent(e.toLowerCase(Locale.ROOT), e);
+            }
+            else
+            {
+                otherPatterns.add(fi.getFileNamePattern());
+                String glob = globOf(fi, e);
+                otherGlobs.putIfAbsent(glob.toLowerCase(Locale.ROOT), glob);
             }
         }
         String[] exts = unique.values().toArray(String[]::new);
-        String pattern = "(?i).*\\.(" + String.join("|", exts) + ")";
+        StringBuilder pb = new StringBuilder();
+        if (exts.length > 0 || otherPatterns.isEmpty())
+        {
+            pb.append("(?i).*\\.(").append(String.join("|", exts)).append(')');
+        }
+        for (String other : otherPatterns)
+        {
+            if (pb.length() > 0)
+            {
+                pb.append('|');
+            }
+            // an alternative without its own (?i) keeps its case: the leading (?i) would widen it
+            pb.append(other.startsWith("(?i)") ? "(?:" : "(?-i:").append(other).append(')');
+        }
+        String pattern = pb.toString();
 
-        String[] exts2 = Arrays.stream(exts)//
-                .map(s -> ".*" + s)//
+        Map<String, String> globs = new LinkedHashMap<>();
+        for (String e : exts)
+        {
+            String glob = "*." + e;
+            globs.putIfAbsent(glob.toLowerCase(Locale.ROOT), glob);
+        }
+        for (String glob : otherGlobs.values())
+        {
+            globs.putIfAbsent(glob.toLowerCase(Locale.ROOT), glob);
+        }
+        String[] labels = globs.values().stream()//
                 .limit(5)//
                 .toArray(String[]::new);
 
@@ -102,9 +165,9 @@ public class FileInfo
             sb.append(aDescriptionPrefix);
         }
         sb.append(" (")//
-                .append(String.join(";", exts2));
+                .append(String.join(";", labels));
 
-        if (exts.length > 5)
+        if (globs.size() > 5)
         {
             // we use only first 5 so we add a ;...
             sb.append(";...");
@@ -116,6 +179,88 @@ public class FileInfo
                 .nameUUIDFromBytes((pattern + "\n" + description).getBytes(StandardCharsets.UTF_8))
                 .toString();
         return create("", pattern, description, uuid);
+    }
+
+
+    /**
+     * Whether a type is offered where a FILE is chosen - the file choosers' type lists and the
+     * combined filter: it is file based ({@code isFileBased()}) and not the legacy non-file shape,
+     * a blank extension with the pattern {@code (?i).*\.} that {@code createFor("", ...)} produces.
+     * The shape arm keeps a newer client right against an older peer, whose infos carry no mark
+     * (the mark reads {@code true} when absent); it never matches the folder ({@code (?i)[^.]+}).
+     * Static on purpose: an instance getter would become a sixth JSON property of this transported
+     * bean.
+     *
+     * @param aFileInfo
+     *            the type.
+     * @return {@code true} when the type is opened from a file.
+     */
+    public static boolean offeredForFiles(FileInfo aFileInfo)
+    {
+        return aFileInfo.isFileBased() && !(CDT.isBlankOrNull(aFileInfo.getFileExtension())
+                && LEGACY_NON_FILE_PATTERN.equals(aFileInfo.getFileNamePattern()));
+    }
+
+
+    /**
+     * Create the info of a type that is not opened from a file (an API, a catalog, an environment):
+     * extension, pattern, description and UUID exactly as {@code createFor("", aName, aUUID)}
+     * builds them - so the info stays {@code equals} to the one an older peer knows - with
+     * {@code isFileBased()} {@code false}.
+     *
+     * @param aName
+     *            the type name.
+     * @param aUUID
+     *            the UUID identifying the type.
+     * @return the created file info.
+     */
+    public static FileInfo createNonFile(String aName, String aUUID)
+    {
+        return createFor("", aName, aUUID).toBuilder().fileBased(false).build();
+    }
+
+
+    private static boolean isStandardPattern(FileInfo aFileInfo)
+    {
+        return ("(?i).*\\." + aFileInfo.getFileExtension()).equals(aFileInfo.getFileNamePattern());
+    }
+
+
+    /**
+     * The glob a non-standard pattern spells: an optional leading {@code (?i)}, then {@code .*}
+     * (becomes {@code *}), {@code \.} (becomes {@code .}) and letters and digits; any other pattern
+     * gives {@code *.<extension>}.
+     */
+    private static String globOf(FileInfo aFileInfo, String aExtension)
+    {
+        String p = aFileInfo.getFileNamePattern();
+        String rest = p.startsWith("(?i)") ? p.substring(4) : p;
+        StringBuilder glob = new StringBuilder();
+        int i = 0;
+        while (i < rest.length())
+        {
+            char c = rest.charAt(i);
+            if (rest.startsWith(".*", i))
+            {
+                glob.append('*');
+                i += 2;
+            }
+            else if (rest.startsWith("\\.", i))
+            {
+                glob.append('.');
+                i += 2;
+            }
+            else if (Character.isLetterOrDigit(c))
+            {
+                glob.append(c);
+                i++;
+            }
+            else
+            {
+                return "*." + aExtension;
+            }
+        }
+        return glob.length() == 0 ? "*." + aExtension : glob.toString();
     }
 
 
@@ -300,6 +445,17 @@ public class FileInfo
      */
     @NonNull
     private final String uuid;
+
+    /**
+     * Whether the type is opened from a file; {@code false} for an API, a catalog or an environment
+     * ({@link #createNonFile(String, String)}). Outside {@code equals} / {@code hashCode}: the mark
+     * is a property of the type the UUID already identifies, so a marked info and an older peer's
+     * unmarked one stay equal. Defaults to {@code true}, also when JSON from an older peer lacks
+     * the property. Choosers ask {@link #offeredForFiles(FileInfo)}, not this mark alone.
+     */
+    @Builder.Default
+    @EqualsAndHashCode.Exclude
+    private final boolean fileBased = true;
 
     @Override
     public String toString()
