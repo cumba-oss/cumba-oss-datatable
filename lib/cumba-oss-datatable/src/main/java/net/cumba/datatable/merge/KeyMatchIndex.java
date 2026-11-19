@@ -5,6 +5,7 @@ package net.cumba.datatable.merge;
 
 import java.util.Arrays;
 import java.util.function.IntFunction;
+import net.cumba.datatable.values.MissingValue;
 
 import org.jspecify.annotations.Nullable;
 
@@ -163,7 +164,7 @@ public final class KeyMatchIndex
      */
     public int findComposite(Object[] aParts)
     {
-        int hash = Arrays.hashCode(aParts);
+        int hash = compositeHash(aParts);
         for (int slot = spread(hash) & slotMask;; slot = (slot + 1) & slotMask)
         {
             Object stored = slotKeys[slot];
@@ -245,12 +246,52 @@ public final class KeyMatchIndex
         return h ^ (h >>> 16);
     }
 
+
+    /**
+     * The composite key hash, of {@link CompositeKey} and {@link #findComposite(Object[])} both:
+     * each component's hash mixed, then combined base 31 from a seed of 1.
+     * {@link Arrays#hashCode(Object[])} is linear in the components and collides on keys stepping
+     * in two components at once ({@code PLAN-datatable-objkey-hash-spread}).
+     */
+    private static int compositeHash(Object[] aParts)
+    {
+        int h = 1;
+        for (Object part : aParts)
+        {
+            h = 31 * h + mix(partHash(part));
+        }
+        return h;
+    }
+
+
+    /** A component's own hash; a missing value's is stable across JVMs (its enum hash is not). */
+    private static int partHash(@Nullable Object aPart)
+    {
+        if (aPart == null)
+        {
+            return 0;
+        }
+        return aPart instanceof MissingValue missing ? missing.hashCodeStable() : aPart.hashCode();
+    }
+
+
+    /** MurmurHash3's 32-bit finaliser: every input bit reaches every output bit. */
+    private static int mix(int aHash)
+    {
+        int h = aHash;
+        h ^= h >>> 16;
+        h *= 0x85ebca6b;
+        h ^= h >>> 13;
+        h *= 0xc2b2ae35;
+        return h ^ (h >>> 16);
+    }
+
     /**
      * A multi-component join key: the component identities in key order and their hash, computed
-     * once. The hash is {@link Arrays#hashCode(Object[])} of the components, so
-     * {@link #findComposite(Object[])} can compute it from a scratch array. Equality is
-     * component-wise {@code Object.equals} on the identities — {@code KeyPart.equals} by the
-     * bijection.
+     * once. The hash mixes each component (MurmurHash3 {@code fmix32}) before the base-31 combine —
+     * {@code KeyMatchIndex.compositeHash}, which {@link #findComposite(Object[])} computes from a
+     * scratch array. Equality is component-wise {@code Object.equals} on the identities —
+     * {@code KeyPart.equals} by the bijection.
      *
      * <p>
      * ⚠ A class and not a record: a record's generated {@code equals} would compare the array by
@@ -276,7 +317,7 @@ public final class KeyMatchIndex
         public CompositeKey(Object[] aParts)
         {
             parts = aParts;
-            hash = Arrays.hashCode(aParts);
+            hash = compositeHash(aParts);
         }
 
 
