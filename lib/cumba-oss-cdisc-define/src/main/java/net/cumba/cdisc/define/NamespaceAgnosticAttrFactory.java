@@ -10,6 +10,7 @@ import javax.xml.stream.XMLEventReader;
 import javax.xml.stream.XMLInputFactory;
 import javax.xml.stream.XMLReporter;
 import javax.xml.stream.XMLResolver;
+import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamReader;
 import javax.xml.stream.util.StreamReaderDelegate;
@@ -27,9 +28,21 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * Only attribute namespace reporting is stripped — element namespace handling is delegated
  * unchanged, so XML document semantics (element scoping, default namespaces) are preserved.
+ *
+ * <p>
+ * The wrapped stream readers also <b>refuse a {@code DOCTYPE}</b>: {@link XMLStreamReader#next()}
+ * throws an {@link XMLStreamException} with the message {@value #DOCTYPE_REFUSED} when the next
+ * event is a {@link XMLStreamConstants#DTD DTD} (XXE hardening, see {@link DefineXmlParser}). A
+ * {@code DOCTYPE} can only stand in the prolog, which every consumer reads with {@code next()}
+ * (Jackson does), so this one method suffices. The message never quotes document content. Event
+ * readers are created by the delegate unwrapped.
  */
 public class NamespaceAgnosticAttrFactory extends XMLInputFactory
 {
+
+    /** The message a wrapped reader refuses a {@code DOCTYPE} declaration with. */
+    public static final String DOCTYPE_REFUSED = "Define-XML refused: the document carries a"
+            + " DOCTYPE declaration (not accepted, XXE hardening)";
 
     private final XMLInputFactory delegate;
 
@@ -55,6 +68,19 @@ public class NamespaceAgnosticAttrFactory extends XMLInputFactory
         }
         return new StreamReaderDelegate(aReader)
         {
+
+            // Refused: a DOCTYPE never reaches the consumer (XXE hardening).
+            @Override
+            public int next() throws XMLStreamException
+            {
+                int event = super.next();
+                if (event == DTD)
+                {
+                    throw new XMLStreamException(DOCTYPE_REFUSED);
+                }
+                return event;
+            }
+
 
             // Stripped: attribute namespace URI is intentionally reported as absent.
             @Override

@@ -10,6 +10,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
 import javax.xml.stream.XMLInputFactory;
+import javax.xml.stream.XMLResolver;
+import javax.xml.stream.XMLStreamException;
 import net.cumba.datatable.help.URIHelper;
 
 /**
@@ -20,9 +22,34 @@ import net.cumba.datatable.help.URIHelper;
  * Attribute namespace information is stripped on the way in so namespaced attributes such as
  * Define-XML 1.0's {@code def:StandardName} bind to the same {@code @JacksonXmlProperty} as the
  * unqualified Define-XML 2.x {@code StandardName}. See {@link NamespaceAgnosticAttrFactory}.
+ *
+ * <p>
+ * <b>XXE hardening.</b> A Define-XML document that carries a {@code DOCTYPE} declaration is
+ * <em>refused</em> with an {@link IOException} whose message starts with
+ * {@code Define-XML refused:} — the same answer {@code DefineDomIo} gives on the DOM side. No DTD
+ * is read and no external entity is ever resolved: the StAX factory has DTD support and external
+ * entities switched off and an {@link XMLResolver} that refuses every resolution, so nothing is
+ * fetched while the prolog is scanned, and the reader wrapper of
+ * {@link NamespaceAgnosticAttrFactory} refuses the {@code DTD} event itself. The predefined
+ * entities (such as {@code amp} and {@code lt}) and character references still resolve. Real
+ * Define-XML documents carry no {@code DOCTYPE}.
  */
 public class DefineXmlParser
 {
+
+    /** The start of every refusal message of the XXE hardening. */
+    static final String REFUSED_PREFIX = "Define-XML refused:";
+
+    /** The message of the refusal of an external entity or DTD the resolver was asked for. */
+    static final String RESOLUTION_REFUSED = REFUSED_PREFIX
+            + " an external entity or DTD was referenced (never resolved, XXE hardening)";
+
+    /** Refuses every external resolution; the message never names the requested location. */
+    private static final XMLResolver REFUSING_RESOLVER = (aPublicId, aSystemId, aBaseUri,
+            aNamespace) ->
+    {
+        throw new XMLStreamException(RESOLUTION_REFUSED);
+    };
 
     private final XmlMapper xmlMapper;
 
@@ -30,11 +57,26 @@ public class DefineXmlParser
      * Creates a parser whose mapper ignores unknown elements and attributes, strips attribute
      * namespaces ({@link NamespaceAgnosticAttrFactory}) and tells the Define-XML 2.0 attribute
      * forms of {@code Origin} and {@code def:Class} apart from their Define-XML 2.1 element forms.
+     * A document with a {@code DOCTYPE} is refused (see the class comment).
      */
     public DefineXmlParser()
     {
+        this(XMLInputFactory.newInstance());
+    }
+
+
+    /**
+     * Creates a parser over the given StAX factory, which is hardened in place first (see
+     * {@link #harden(XMLInputFactory)}). The tests use it to run the parser on more than one StAX
+     * implementation.
+     *
+     * @param aInputFactory
+     *            the StAX factory to read with; it is configured by this constructor.
+     */
+    DefineXmlParser(XMLInputFactory aInputFactory)
+    {
         XmlFactory xmlFactory = XmlFactory.builder()//
-                .xmlInputFactory(new NamespaceAgnosticAttrFactory(XMLInputFactory.newInstance()))//
+                .xmlInputFactory(new NamespaceAgnosticAttrFactory(harden(aInputFactory)))//
                 .build();
         this.xmlMapper = new XmlMapper(xmlFactory);
         // Ignore unknown properties for robustness
@@ -50,6 +92,24 @@ public class DefineXmlParser
 
 
     /**
+     * Switches DTD support and external entities off on the given factory and installs a resolver
+     * that refuses every resolution. Supplying our own factory to Jackson drops Jackson's own
+     * defaults (it sets them only on a factory it creates), so they are set here.
+     *
+     * @param aFactory
+     *            the factory to harden.
+     * @return the same factory.
+     */
+    static XMLInputFactory harden(XMLInputFactory aFactory)
+    {
+        aFactory.setProperty(XMLInputFactory.SUPPORT_DTD, false);
+        aFactory.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
+        aFactory.setXMLResolver(REFUSING_RESOLVER);
+        return aFactory;
+    }
+
+
+    /**
      * Parses the Define-XML document in the given file. The file is opened and closed by this
      * method.
      *
@@ -57,8 +117,8 @@ public class DefineXmlParser
      *            the define.xml file to read.
      * @return the root element of the parsed document.
      * @throws IOException
-     *             when the file cannot be read or its content cannot be bound to the {@link ODM}
-     *             model.
+     *             when the file cannot be read, its content cannot be bound to the {@link ODM}
+     *             model, or it carries a {@code DOCTYPE} (refused, see the class comment).
      */
     public ODM parse(File file) throws IOException
     {
