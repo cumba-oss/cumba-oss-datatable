@@ -243,7 +243,8 @@ class RelrecKeyRowsTest
 
     /**
      * The hash is the specified mix (golden values from the plan's reference script); a missing
-     * study or subject hashes by its stable hash, so the key's hash is the same in every JVM.
+     * study or subject hashes by its stable hash, so the key's hash is the same in every JVM (except
+     * a List subject holding a missing value, which keeps List.hashCode: gap G4).
      */
     @Test
     void relrecHashIsTheSpecifiedMix()
