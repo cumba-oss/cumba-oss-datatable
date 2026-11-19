@@ -4,12 +4,21 @@ package net.cumba.datatable.impl.merge;
 // Edit in cumba-datatable, then copy; check_oss_identity.py fails on any divergence.
 
 import java.util.Arrays;
+import net.cumba.datatable.values.MissingValue;
 import org.jspecify.annotations.Nullable;
 
 /**
  * A composite key over identity objects (a {@link String} or a {@code MissingValue} per component,
  * as {@code RelrecLinks.keyCell} classifies a cell), its hash computed once and compared first. A
  * class and not a record: a record's generated {@code equals} would compare the array by identity.
+ *
+ * <p>
+ * Each part's hash is mixed (MurmurHash3 {@code fmix32}) before the base-31 combine —
+ * {@link Arrays#hashCode(Object[])} is linear in the parts and collides on keys stepping in two
+ * parts at once, such as a subject one further on with a sequence number 31 hash-steps back
+ * ({@code PLAN-datatable-objkey-hash-spread}). A missing-value part hashes by
+ * {@link MissingValue#hashCodeStable()}, so the hash is the same in every JVM.
+ * </p>
  */
 final class ObjKey
 {
@@ -25,7 +34,35 @@ final class ObjKey
     ObjKey(Object[] aParts)
     {
         parts = aParts;
-        hash = Arrays.hashCode(aParts);
+        int h = 1;
+        for (Object part : aParts)
+        {
+            h = 31 * h + mix(partHash(part));
+        }
+        hash = h;
+    }
+
+
+    /** A part's own hash; a missing value's is stable across JVMs (its enum hash is not). */
+    private static int partHash(@Nullable Object aPart)
+    {
+        if (aPart == null)
+        {
+            return 0;
+        }
+        return aPart instanceof MissingValue missing ? missing.hashCodeStable() : aPart.hashCode();
+    }
+
+
+    /** MurmurHash3's 32-bit finaliser: every input bit reaches every output bit. */
+    private static int mix(int aHash)
+    {
+        int h = aHash;
+        h ^= h >>> 16;
+        h *= 0x85ebca6b;
+        h ^= h >>> 13;
+        h *= 0xc2b2ae35;
+        return h ^ (h >>> 16);
     }
 
 

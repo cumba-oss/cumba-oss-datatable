@@ -5,11 +5,17 @@ package net.cumba.datatable.impl.merge;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.HashMap;
+import java.util.Map;
 import net.cumba.datatable.values.MissingValue;
 import org.junit.jupiter.api.Test;
 
-/** The composite identity key: content equality over its parts, a stable text for messages. */
+/**
+ * The composite identity key: content equality over its parts, a stable text for messages, and a
+ * hash that mixes each part before the combine ({@code PLAN-datatable-objkey-hash-spread}).
+ */
 class ObjKeyTest
 {
 
@@ -39,5 +45,86 @@ class ObjKeyTest
         assertNotEquals(a, "S1");
         assertNotEquals(a, null);
         assertEquals("[S1, 01-001, .]", a.toString());
+    }
+
+
+    /**
+     * Keys stepping in two parts at once — ordinary CDISC numbering, a subject one further on and a
+     * sequence number 31 hash-steps back — keep their hashes apart. {@code Arrays.hashCode} gives
+     * 40 284 distinct hashes for these 108 000 keys (max 6 per hash); the mixed hash 107 998 (max
+     * 2).
+     */
+    @Test
+    void spreadsKeysSteppingInTwoParts()
+    {
+        Map<Integer, Integer> perHash = new HashMap<>();
+        int keys = 0;
+        for (int subject = 0; subject < 18; subject++)
+        {
+            for (int copy = 0; copy < 100; copy++)
+            {
+                String usubjid = String.format("01-7%02d-%04d", subject, copy);
+                for (int seq = 1; seq <= 60; seq++)
+                {
+                    ObjKey key = new ObjKey(new Object[]
+                    {
+                            "STUDY1", usubjid, Integer.toString(seq)
+                    });
+                    perHash.merge(key.hashCode(), 1, Integer::sum);
+                    keys++;
+                }
+            }
+        }
+        int distinct = perHash.size();
+        int max = perHash.values().stream().mapToInt(Integer::intValue).max().orElseThrow();
+        assertTrue(distinct >= 107_000 && max <= 3,
+                "distinct hashes " + distinct + " of " + keys + ", max keys per hash " + max);
+    }
+
+
+    /** The hash is the specified mix (golden values from the plan's reference script). */
+    @Test
+    void hashIsTheSpecifiedMix()
+    {
+        assertEquals(0xcf2816ba, new ObjKey(new Object[]
+        {
+                "S1", "01-001", "1"
+        }).hashCode());
+        assertEquals(0x01f04cb5, new ObjKey(new Object[]
+        {
+                "CDISC01", "CDISC01-1001"
+        }).hashCode());
+        assertEquals(0xe241ab32, new ObjKey(new Object[]
+        {
+                "S1", "01-001", ""
+        }).hashCode());
+    }
+
+
+    /**
+     * A missing-value part hashes by its stable hash, not its enum identity hash, so the key's hash
+     * is the same in every JVM; {@code MIS}, {@code MIS_A} and {@code ""} in one position stay
+     * three hashes.
+     */
+    @Test
+    void missingPartHashIsStable()
+    {
+        int mis = new ObjKey(new Object[]
+        {
+                "S1", "01-001", MissingValue.MIS
+        }).hashCode();
+        int misA = new ObjKey(new Object[]
+        {
+                "S1", "01-001", MissingValue.MIS_A
+        }).hashCode();
+        int empty = new ObjKey(new Object[]
+        {
+                "S1", "01-001", ""
+        }).hashCode();
+        assertEquals(0x0fae004f, mis);
+        assertEquals(0x6ae3f16e, misA);
+        assertNotEquals(mis, misA);
+        assertNotEquals(mis, empty);
+        assertNotEquals(misA, empty);
     }
 }
