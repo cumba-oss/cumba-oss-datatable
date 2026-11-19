@@ -199,4 +199,57 @@ class RelrecKeyRowsTest
         }
         assertEquals(0, KeyRows.buildSparse(50, _ -> null).keyCount());
     }
+
+
+    /**
+     * Keys stepping in subject and value at once keep their hashes apart, and every one is found.
+     * The plain base-31 combine gives 40 284 distinct hashes for these 108 000 keys (max 6 per
+     * hash); the mixed hash 107 998 (max 2). The distribution is asserted before the build, so a
+     * constant hash fails here instead of crawling one probe chain.
+     */
+    @Test
+    void relrecKeysSteppingInTwoPartsSpread()
+    {
+        RelrecKey[] keys = new RelrecKey[108_000];
+        int k = 0;
+        for (int subject = 0; subject < 18; subject++)
+        {
+            for (int copy = 0; copy < 100; copy++)
+            {
+                String usubjid = String.format("01-7%02d-%04d", subject, copy);
+                for (int seq = 1; seq <= 60; seq++)
+                {
+                    keys[k++] = new RelrecKey("STUDY1", usubjid, Integer.toString(seq));
+                }
+            }
+        }
+        Map<Integer, Integer> perHash = new HashMap<>();
+        for (RelrecKey key : keys)
+        {
+            perHash.merge(key.hashCode(), 1, Integer::sum);
+        }
+        int distinct = perHash.size();
+        int max = perHash.values().stream().mapToInt(Integer::intValue).max().orElseThrow();
+        assertTrue(distinct >= 107_000 && max <= 3, "distinct hashes " + distinct + " of "
+                + keys.length + ", max keys per hash " + max);
+        KeyRows index = KeyRows.build(keys.length, r -> keys[r]);
+        for (int r = 0; r < keys.length; r++)
+        {
+            RelrecKey probe = new RelrecKey(keys[r].study(), keys[r].subject(), keys[r].value());
+            assertEquals(r, index.find(probe), "key " + r);
+        }
+    }
+
+
+    /**
+     * The hash is the specified mix (golden values from the plan's reference script); a missing
+     * study or subject hashes by its stable hash, so the key's hash is the same in every JVM.
+     */
+    @Test
+    void relrecHashIsTheSpecifiedMix()
+    {
+        assertEquals(0xcf27a25b, new RelrecKey("S1", "01-001", "1").hashCode());
+        assertEquals(0x7fc8b5e0, new RelrecKey(MissingValue.MIS_A, "01-001", "1").hashCode());
+        assertEquals(0xb1158083, new RelrecKey("S1", MissingValue.MIS_A, "1").hashCode());
+    }
 }
