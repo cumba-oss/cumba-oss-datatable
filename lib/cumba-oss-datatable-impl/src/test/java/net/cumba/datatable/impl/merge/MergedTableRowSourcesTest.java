@@ -366,6 +366,31 @@ class MergedTableRowSourcesTest
     }
 
 
+    /**
+     * Case 3 across two stacked members — the subject-level row in SUPPQS, the record-level row in
+     * SUPPQS36: every record of the subject reads -2, held by both members (the conflict's member
+     * marking covers record-level rows as well as subject-level ones).
+     */
+    @Test
+    void case3_splitSupp_namesBothMembersForTheSubjectsRows()
+    {
+        IDataTable qs36 = table("QS36", "STUDYID,DOMAIN,USUBJID,QSSEQ:N", "S1,QS,01-001,1",
+                "S1,QS,01-001,2");
+        IDataTable recordLevel = table("SUPPQS36", SUPP_HEADER,
+                "S1,QS,01-001,QSSEQ,1,QSSTRF,Start,BEFORE");
+        IDataTable subjectLevel = table("SUPPQS", SUPP_HEADER, "S1,QS,01-001,,,QSSTRF,Start,AFTER");
+        MergedTable c = MergedTables.build(request(qs36, recordLevel, subjectLevel)
+                .supp(SuppMergeSpec.builder().build()).build());
+        assertEquals(List.of(
+                List.of(rec("QS36", null, 0), rec("SUPPQS36", "QS36", -2, "QSSTRF"),
+                        rec("SUPPQS", "QS36", -2, "QSSTRF")),
+                List.of(rec("QS36", null, 1), rec("SUPPQS36", "QS36", -2, "QSSTRF"),
+                        rec("SUPPQS", "QS36", -2, "QSSTRF"))),
+                allRows(c));
+        assertStepAgreesWithPartRows(c);
+    }
+
+
     /** MRN-T5 over the merge test set: keyed inner / left / n:m, child and the RELREC set above. */
     @Test
     void theStepAgreesWithPartRowOf_onEveryKindOfMerge()

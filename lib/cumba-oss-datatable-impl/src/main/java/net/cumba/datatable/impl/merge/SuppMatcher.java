@@ -47,7 +47,8 @@ import org.jspecify.annotations.Nullable;
  * </tr>
  * <tr>
  * <td>3 — a subject-level and a record-level row for one subject</td>
- * <td>every record of that subject not supplied; flagged</td>
+ * <td>every record of that subject not supplied; flagged, the rows named in ascending SUPP row
+ * order</td>
  * </tr>
  * <tr>
  * <td>6 — {@code IDVAR} names a column the base lacks</td>
@@ -148,7 +149,7 @@ final class SuppMatcher
      * mutable class, not a record: the stored keys are built once per entry, and one instance is
      * {@link #set re-aimed} per probe so the per-row lookup allocates nothing (T2 review L5).
      */
-    private static final class ProbeKey
+    static final class ProbeKey
     {
 
         private int id;
@@ -159,12 +160,6 @@ final class SuppMatcher
         {
             id = aId;
             token = aToken;
-        }
-
-
-        int id()
-        {
-            return id;
         }
 
 
@@ -415,39 +410,16 @@ final class SuppMatcher
             // Case 3: a subject-level and a record-level row for one subject — every record of
             // that subject is unsupplied and the issue names both rows.
             Set<Integer> conflicted = new LinkedHashSet<>();
-            // per conflicted subject, the members holding its conflicting rows (split SUPP only)
-            Map<Integer, int[]> conflictHeldBy = new HashMap<>();
             for (int id : recordSubjects)
             {
                 if (!subjectLevel.get(id).isEmpty())
                 {
                     conflicted.add(id);
-                    BitSet members = new BitSet();
-                    for (Keyed k : subjectLevel.get(id))
-                    {
-                        problems.conflicts.add(k.entry().row());
-                        markMember(members, k);
-                    }
-                    for (IdvarGroup g : recordGroups.values())
-                    {
-                        for (Map.Entry<ProbeKey, List<Keyed>> e : g.byKey().entrySet())
-                        {
-                            if (e.getKey().id() == id)
-                            {
-                                for (Keyed k : e.getValue())
-                                {
-                                    problems.conflicts.add(k.entry().row());
-                                    markMember(members, k);
-                                }
-                            }
-                        }
-                    }
-                    if (split != null)
-                    {
-                        conflictHeldBy.put(id, members.stream().toArray());
-                    }
                 }
             }
+            // per conflicted subject, the members holding its conflicting rows (split SUPP only)
+            Map<Integer, int[]> conflictHeldBy = conflicted.isEmpty() ? Map.of()
+                    : collectConflicts(aQnam, conflicted, recordGroups, problems);
             // -1: no SUPP row; -2: a duplicate or conflicting match, recorded per row so the row
             // source walk tells the two apart (PLAN-feature-merge-record-numbers MRN-D4); every
             // reader treats a negative row as unsupplied
@@ -498,6 +470,58 @@ final class SuppMatcher
             }
             String error = problems.message(suppName, aQnam, KeyedMatcher.nameOf(base), rowLabel);
             return new QnamColumn(aQnam, label, map, error, problems.rows(), heldBy);
+        }
+
+
+        /**
+         * Case 3's rows, in ascending SUPP row order: one pass over the qualifier's entries
+         * (already in SUPP row order) names every subject-level row of a conflicted subject and
+         * every record-level row of one whose {@code IDVAR} the base carries — the rows the
+         * subject's conflict covers; a row naming an unknown {@code IDVAR} is case 6's and a
+         * study-wide row is no subject's. The same pass marks each named row's stacked member
+         * (split SUPP only). Ordered by the SUPP and not by a hash, and linear in the entries
+         * ({@code PLAN-datatable-sibling-key-hash-spread} unit A).
+         *
+         * @return per conflicted subject, the members holding its named rows; empty unless the SUPP
+         *         is split.
+         */
+        private Map<Integer, int[]> collectConflicts(String aQnam, Set<Integer> aConflicted,
+                Map<String, IdvarGroup> aRecordGroups, Problems aProblems)
+        {
+            Map<Integer, BitSet> members = new HashMap<>();
+            for (SuppQnamIndex.Entry e : index.entries(aQnam))
+            {
+                boolean named = switch (e.level())
+                {
+                case SUBJECT -> true;
+                case RECORD ->
+                {
+                    IdvarGroup group = aRecordGroups.get(e.idvar());
+                    yield group != null && group.baseColumn() >= 0;
+                }
+                case STUDY_WIDE -> false;
+                };
+                if (!named)
+                {
+                    continue;
+                }
+                Integer id = fullIds.get(new ObjKey(e.key()));
+                if (id == null || !aConflicted.contains(id))
+                {
+                    continue;
+                }
+                aProblems.conflicts.add(e.row());
+                if (split != null)
+                {
+                    members.computeIfAbsent(id, _ -> new BitSet()).set(split.memberOf(e.row()));
+                }
+            }
+            Map<Integer, int[]> heldBy = new HashMap<>();
+            for (Map.Entry<Integer, BitSet> m : members.entrySet())
+            {
+                heldBy.put(m.getKey(), m.getValue().stream().toArray());
+            }
+            return heldBy;
         }
 
 
