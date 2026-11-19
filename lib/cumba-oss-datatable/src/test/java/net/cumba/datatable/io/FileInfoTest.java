@@ -363,11 +363,18 @@ class FileInfoTest
      * ({@code createFor("", name, uuid)} before the mark). Each real constant is pinned by its own
      * repository's supplier test (PLAN-bugfix-file-chooser-type-list case 5b).
      */
-    private static final String[][] NON_FILE_TYPES = {
-            {"Some Web API", "5db64680-7871-4bdc-afe6-0622dab359d3"},
-            {"Some catalog schema", "acfa3c46-0a19-4acd-a55d-b615b1aa0bed"},
-            {"Some environment", "583deab9-fd2d-4aa3-9dc1-344f90c4793c"}};
-
+    private static final String[][] NON_FILE_TYPES =
+    {
+            {
+                    "Some Web API", "5db64680-7871-4bdc-afe6-0622dab359d3"
+            },
+            {
+                    "Some catalog schema", "acfa3c46-0a19-4acd-a55d-b615b1aa0bed"
+            },
+            {
+                    "Some environment", "583deab9-fd2d-4aa3-9dc1-344f90c4793c"
+            }
+    };
 
     /**
      * Case 4 (R1): a type that is not a file leaves the combination - pattern and label - even with
@@ -426,11 +433,11 @@ class FileInfoTest
 
 
     /**
-     * Case 5b (RV-CC-4, F7): for a type that is not a file, the marked info is
-     * {@code equals} to the one before the mark ({@code createFor("", name, uuid)}) - four fields
-     * byte-identical - and so is its JSON as an older backend reads it (the unknown
-     * {@code fileBased} ignored, the lenient JSON-RPC mapper): an older supplier's
-     * {@code Objects.equals} still accepts what a newer client sends.
+     * Case 5b (RV-CC-4, F7): for a type that is not a file, the marked info is {@code equals} to
+     * the one before the mark ({@code createFor("", name, uuid)}) - four fields byte-identical -
+     * and so is its JSON as an older backend reads it (the unknown {@code fileBased} ignored, the
+     * lenient JSON-RPC mapper): an older supplier's {@code Objects.equals} still accepts what a
+     * newer client sends.
      */
     @Test
     void aMarkedTypeEqualsTheUnmarkedOne() throws Exception
@@ -466,8 +473,7 @@ class FileInfoTest
     @Test
     void offeredForFilesHonoursTheMarkAndTheLegacyShape()
     {
-        assertFalse(
-                FileInfo.offeredForFiles(FileInfo.createNonFile("Some Web API", "u")));
+        assertFalse(FileInfo.offeredForFiles(FileInfo.createNonFile("Some Web API", "u")));
         assertFalse(FileInfo.offeredForFiles(FileInfo.createFor("", "Some Web API", "u-legacy")),
                 "an older peer's unmarked non-file type");
         assertFalse(FileInfo.offeredForFiles(

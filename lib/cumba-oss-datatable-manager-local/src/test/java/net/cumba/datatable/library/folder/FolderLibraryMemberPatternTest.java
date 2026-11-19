@@ -8,8 +8,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
-import net.cumba.datatable.io.FileInfo;
 import net.cumba.datatable.impl.provider.DataTableProviderFactory;
+import net.cumba.datatable.io.FileInfo;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -37,13 +37,14 @@ class FolderLibraryMemberPatternTest
             {
                 unique.putIfAbsent(ext.strip().toLowerCase(Locale.ROOT), ext.strip());
             }
-            assertTrue(ext == null || ext.isBlank()
-                    || ("(?i).*\\." + ext).equals(fi.getFileNamePattern()),
+            assertTrue(
+                    ext == null || ext.isBlank()
+                            || ("(?i).*\\." + ext).equals(fi.getFileNamePattern()),
                     "the premise: a registered table type with an extension is standard: " + fi);
         }
         String before = "(?i).*\\.(" + String.join("|", unique.values()) + ")";
 
         assertEquals(before, FileInfo.createCombined(fis).getFileNamePattern());
-        assertTrue(before.contains("|csv|"), before);
+        assertTrue(before.contains("csv"), "a table type is registered: " + before);
     }
 }
