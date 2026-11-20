@@ -26,6 +26,7 @@ import net.cumba.datatable.merge.JoinToken;
 import net.cumba.datatable.merge.RelrecLinks;
 import net.cumba.datatable.merge.RelrecLinks.Link;
 import net.cumba.datatable.merge.RelrecLinks.SubjectId;
+import net.cumba.datatable.values.MissingValue;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -1027,7 +1028,11 @@ final class RelrecPairer
      * {@code MissingValue} constant; the subject a list of them over several subject columns) and
      * one text component — the normalised link value in a {@link KeyRows} index, {@code ""} in a
      * record-level scan. Equality is component-wise. A class and not a record: the hash is computed
-     * once and compared first, measured to matter on long USUBJIDs sharing a prefix.
+     * once and compared first, measured to matter on long USUBJIDs sharing a prefix. Each
+     * component's hash is mixed (MurmurHash3 {@code fmix32}) before the combine: the plain base-31
+     * combine is linear and collides on keys stepping in subject and value at once
+     * ({@code PLAN-datatable-objkey-hash-spread}); a missing-value component hashes by its stable
+     * hash.
      */
     static final class RelrecKey
     {
@@ -1045,7 +1050,31 @@ final class RelrecPairer
             study = aStudy;
             subject = aSubject;
             value = aValue;
-            hash = (31 * aStudy.hashCode() + aSubject.hashCode()) * 31 + aValue.hashCode();
+            hash = (31 * mix(partHash(aStudy)) + mix(partHash(aSubject))) * 31
+                    + mix(aValue.hashCode());
+        }
+
+
+        /**
+         * A component's own hash; a missing value's is stable across JVMs (its enum hash is not). A
+         * list subject keeps {@code List.hashCode()}.
+         */
+        private static int partHash(Object aPart)
+        {
+            return aPart instanceof MissingValue missing ? missing.hashCodeStable()
+                    : aPart.hashCode();
+        }
+
+
+        /** MurmurHash3's 32-bit finaliser: every input bit reaches every output bit. */
+        private static int mix(int aHash)
+        {
+            int h = aHash;
+            h ^= h >>> 16;
+            h *= 0x85ebca6b;
+            h ^= h >>> 13;
+            h *= 0xc2b2ae35;
+            return h ^ (h >>> 16);
         }
 
 

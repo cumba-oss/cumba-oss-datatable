@@ -9,7 +9,9 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import net.cumba.datatable.ColumnCachedDataTable;
 import net.cumba.datatable.DataTableColumnMeta;
 import net.cumba.datatable.DataTableMeta;
@@ -429,5 +431,92 @@ class KeyHashSupportKeyIdentityTest
         assertTrue(rep.matches(1));
         rep.setCurrentRow(1);
         assertTrue(rep.matches(0));
+    }
+
+
+    /** Distinct key hashes and the most keys sharing one, over every row of the table. */
+    private static int[] spread(IDataTable aTable)
+    {
+        Map<Integer, Integer> perHash = new HashMap<>();
+        for (long r = 0; r < aTable.getRowCount(); r++)
+        {
+            perHash.merge(hash(aTable, r), 1, Integer::sum);
+        }
+        return new int[]
+        {
+                perHash.size(),
+                perHash.values().stream().mapToInt(Integer::intValue).max().orElseThrow()
+        };
+    }
+
+
+    /**
+     * Keys stepping in two columns at once — a subject one further on and a sequence number 31
+     * hash-steps back — keep their hashes apart, with the sequence as text and as a LONG. The plain
+     * base-31 combine gives 40 284 (text) and 61 020 (LONG) distinct hashes for these 108 000 keys;
+     * every column after the first mixed gives 108 000 for both
+     * ({@code PLAN-datatable-sibling-key-hash-spread}).
+     */
+    @Test
+    void theKeyHashSpreadsKeysSteppingInTwoColumns()
+    {
+        for (DataValueType seqType : new DataValueType[]
+        {
+                DataValueType.STRING, DataValueType.LONG
+        })
+        {
+            Object[][] rows = new Object[108_000][];
+            int k = 0;
+            for (int subject = 0; subject < 18; subject++)
+            {
+                for (int copy = 0; copy < 100; copy++)
+                {
+                    String usubjid = String.format("01-7%02d-%04d", subject, copy);
+                    for (int seq = 1; seq <= 60; seq++)
+                    {
+                        rows[k++] = new Object[]
+                        {
+                                usubjid, seqType == DataValueType.LONG ? (Object) (long) seq
+                                        : Integer.toString(seq)
+                        };
+                    }
+                }
+            }
+            int[] s = spread(table(new DataValueType[]
+            {
+                    DataValueType.STRING, seqType
+            }, rows));
+            assertTrue(s[0] >= 107_000 && s[1] <= 3, seqType + ": distinct hashes " + s[0]
+                    + " of 108000, max keys per hash " + s[1]);
+        }
+    }
+
+
+    /**
+     * The key hash is the specified mix (golden values from the plan's reference script): the first
+     * column's cell hash, every further column folded, mixed and combined base 31; a single column
+     * hashes as its cell.
+     */
+    @Test
+    void theKeyHashIsTheSpecifiedMix()
+    {
+        DataValueType[] three =
+        {
+                DataValueType.STRING, DataValueType.STRING, DataValueType.STRING
+        };
+        assertEquals(0x96c58162, hash(table(three, new Object[]
+        {
+                "S1", "01-001", "1"
+        }), 0));
+        DataValueType[] two =
+        {
+                DataValueType.STRING, DataValueType.STRING
+        };
+        assertEquals(0xf7c671a4, hash(table(two, new Object[]
+        {
+                "CDISC01", "CDISC01-1001"
+        }), 0));
+        IDataTable one = column(DataValueType.STRING, "CDISC01-1001");
+        assertEquals("CDISC01-1001".hashCode(), hash(one, 0));
     }
 }

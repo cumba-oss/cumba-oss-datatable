@@ -10,13 +10,16 @@ import static net.cumba.datatable.impl.merge.MergeFixtures.request;
 import static net.cumba.datatable.impl.merge.MergeFixtures.table;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.ref.WeakReference;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import net.cumba.datatable.DataTableColumnMeta;
@@ -875,5 +878,164 @@ class MergedTableSuppTest
                         "a subject-level and a record-level row qualify one subject (rows 2, 3)"),
                 issue.message());
         assertEquals(List.of(1L, 2L), issue.sourceRows());
+    }
+
+
+    /** An AE table of one subject, AESEQ 1..n. */
+    private static IDataTable aeWithSeqs(int aCount)
+    {
+        String[] rows = new String[aCount];
+        for (int i = 0; i < aCount; i++)
+        {
+            rows[i] = "S1,AE,01-001," + (i + 1);
+        }
+        return table("AE", "STUDYID,DOMAIN,USUBJID,AESEQ:N", rows);
+    }
+
+
+    /**
+     * Case 3 names its rows in ascending SUPP row order — not in the order a hash map hands back
+     * the record-level rows (PLAN-datatable-sibling-key-hash-spread unit A).
+     */
+    @Test
+    void case3_namesRecordRowsInSuppRowOrder()
+    {
+        MergedTable t = merge(aeWithSeqs(3),
+                suppae("S1,AE,01-001,,,Q,L,N", "S1,AE,01-001,AESEQ,3,Q,L,A",
+                        "S1,AE,01-001,AESEQ,1,Q,L,B", "S1,AE,01-001,AESEQ,2,Q,L,C"));
+        MergeIssue issue = onlyIssue(t);
+        assertTrue(issue.message().contains(
+                "a subject-level and a record-level row qualify one subject (rows 1, 2, 3, 4)"),
+                issue.message());
+        assertEquals(List.of(0L, 1L, 2L, 3L), issue.sourceRows());
+    }
+
+
+    /** Past the cap the message names the first twenty rows in SUPP row order, then "...". */
+    @Test
+    void case3_beyondTwentyRows_namesTheFirstInSuppRowOrder()
+    {
+        String[] supp = new String[26];
+        supp[0] = "S1,AE,01-001,,,Q,L,N";
+        for (int i = 1; i <= 25; i++)
+        {
+            supp[i] = "S1,AE,01-001,AESEQ," + (26 - i) + ",Q,L,V" + i;
+        }
+        MergeIssue issue = onlyIssue(merge(aeWithSeqs(25), suppae(supp)));
+        assertTrue(issue.message()
+                .contains("a subject-level and a record-level row qualify one subject"
+                        + " (rows 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, ...)"),
+                issue.message());
+        assertEquals(26, issue.sourceRows().size());
+    }
+
+
+    /**
+     * The one ordering rule holds past the cap too: when twenty or more of a subject's record rows
+     * precede its subject-level row, the message names no subject-level row; the issue's rows still
+     * hold it, last.
+     */
+    @Test
+    void case3_subjectLevelRowLast_beyondTwentyRows_namesNoSubjectLevelRow()
+    {
+        String[] supp = new String[26];
+        for (int i = 0; i < 25; i++)
+        {
+            supp[i] = "S1,AE,01-001,AESEQ," + (25 - i) + ",Q,L,V" + i;
+        }
+        supp[25] = "S1,AE,01-001,,,Q,L,N";
+        MergeIssue issue = onlyIssue(merge(aeWithSeqs(25), suppae(supp)));
+        assertTrue(issue.message()
+                .contains("a subject-level and a record-level row qualify one subject"
+                        + " (rows 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, ...)"),
+                issue.message());
+        assertEquals(26, issue.sourceRows().size());
+        assertEquals(25L, issue.sourceRows().get(25));
+    }
+
+
+    /**
+     * Two conflicted subjects and two IDVAR groups interleaved in the SUPP: the rows are named in
+     * SUPP row order across subjects and groups, not subject by subject or group by group.
+     */
+    @Test
+    void case3_twoGroupsTwoSubjects_namesAllRowsInSuppRowOrder()
+    {
+        IDataTable ae = table("AE", "STUDYID,DOMAIN,USUBJID,AESEQ:N,AEGRPID", "S1,AE,01-001,1,G1",
+                "S1,AE,01-001,2,G2", "S1,AE,01-002,1,G1", "S1,AE,01-002,2,G2");
+        MergedTable t = merge(ae,
+                suppae("S1,AE,01-002,AEGRPID,G1,Q,L,A", "S1,AE,01-001,AESEQ,2,Q,L,B",
+                        "S1,AE,01-001,,,Q,L,C", "S1,AE,01-002,,,Q,L,D",
+                        "S1,AE,01-001,AEGRPID,G1,Q,L,E", "S1,AE,01-002,AESEQ,1,Q,L,F"));
+        assertEquals(List.of(UNSUPPLIED, UNSUPPLIED, UNSUPPLIED, UNSUPPLIED), column(t, "Q"));
+        MergeIssue issue = onlyIssue(t);
+        assertTrue(issue.message().contains(
+                "a subject-level and a record-level row qualify one subject (rows 1, 2, 3, 4, 5, 6)"),
+                issue.message());
+        assertEquals(List.of(0L, 1L, 2L, 3L, 4L, 5L), issue.sourceRows());
+    }
+
+
+    /** The probe key is equal by its id and its token, each. */
+    @Test
+    void probeKeyIsEqualByIdAndToken()
+    {
+        SuppMatcher.ProbeKey key = new SuppMatcher.ProbeKey(1, "1");
+        assertEquals(key, new SuppMatcher.ProbeKey(1, String.valueOf("1".toCharArray())));
+        assertNotEquals(key, new SuppMatcher.ProbeKey(1, "2"));
+        assertNotEquals(key, new SuppMatcher.ProbeKey(2, "1"));
+        assertNotEquals(new SuppMatcher.ProbeKey(1, "2"), new SuppMatcher.ProbeKey(2, "1"));
+        assertNotEquals(key, (Object) "1");
+    }
+
+
+    /**
+     * The probe key's hash, value-free: equal keys hash equal, and three keys differing in id or
+     * token hash apart (no hash value is pinned).
+     */
+    @Test
+    void probeKeyHashIsConsistentAndSeparates()
+    {
+        assertEquals(new SuppMatcher.ProbeKey(7, "12").hashCode(),
+                new SuppMatcher.ProbeKey(7, String.valueOf("12".toCharArray())).hashCode());
+        int a = new SuppMatcher.ProbeKey(0, "1").hashCode();
+        int b = new SuppMatcher.ProbeKey(0, "2").hashCode();
+        int c = new SuppMatcher.ProbeKey(1, "1").hashCode();
+        assertNotEquals(a, b);
+        assertNotEquals(a, c);
+        assertNotEquals(b, c);
+    }
+
+
+    /**
+     * Dense subject ids stepping with sequence tokens keep their probe hashes apart. The plain
+     * {@code 31 * id + token.hashCode()} gives 18 482 distinct hashes for these 108 000 keys (max
+     * 6); the token mixed first gives 108 000.
+     */
+    @Test
+    void probeKeySpreadsDenseIdsAndSequenceTokens()
+    {
+        Map<Integer, Integer> perHash = new HashMap<>();
+        for (int id = 0; id < 1_800; id++)
+        {
+            for (int seq = 1; seq <= 60; seq++)
+            {
+                perHash.merge(new SuppMatcher.ProbeKey(id, Integer.toString(seq)).hashCode(), 1,
+                        Integer::sum);
+            }
+        }
+        int distinct = perHash.size();
+        int max = perHash.values().stream().mapToInt(Integer::intValue).max().orElseThrow();
+        assertTrue(distinct >= 107_000 && max <= 3,
+                "distinct hashes " + distinct + " of 108000, max keys per hash " + max);
+    }
+
+
+    /** The probe hash is the specified mix (golden values from the plan's reference script). */
+    @Test
+    void probeKeyHashIsTheSpecifiedMix()
+    {
+        assertEquals(0xece66b88, new SuppMatcher.ProbeKey(0, "1").hashCode());
+        assertEquals(0x1bd2ae2a, new SuppMatcher.ProbeKey(7, "12").hashCode());
     }
 }

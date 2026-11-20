@@ -6,9 +6,13 @@ package net.cumba.datatable.merge;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import net.cumba.datatable.values.GroupKeyPolicy;
 import net.cumba.datatable.values.GroupKeyPolicy.KeyPart;
 import net.cumba.datatable.values.MissingValue;
@@ -195,6 +199,38 @@ class KeyMatchIndexTest
     }
 
 
+    /**
+     * Keys whose hashes collide share one probe chain ({@code "Aa"} and {@code "BB"} have one
+     * String hash, so do the composite keys built from them): each is still found, and
+     * {@code key(int)} answers each id's own key and refuses an id the index does not have.
+     */
+    @Test
+    void collidingKeysAreEachFound()
+    {
+        Object[][] keys =
+        {
+                {
+                        p("Aa"), p("x")
+                },
+                {
+                        p("BB"), p("x")
+                }
+        };
+        assertEquals(new KeyMatchIndex.CompositeKey(keys[0].clone()).hashCode(),
+                new KeyMatchIndex.CompositeKey(keys[1].clone()).hashCode());
+        KeyMatchIndex index = KeyMatchIndex.build(keys.length,
+                r -> new KeyMatchIndex.CompositeKey(keys[r].clone()));
+        assertEquals(List.of(0), rowsOf(index, index.findComposite(keys[0].clone())));
+        assertEquals(List.of(1), rowsOf(index, index.findComposite(keys[1].clone())));
+        KeyMatchIndex single = KeyMatchIndex.build(2, r -> r == 0 ? p("Aa") : p("BB"));
+        int bb = single.find(p("BB"));
+        assertEquals(List.of(1), rowsOf(single, bb));
+        assertEquals(p("BB"), single.key(bb));
+        assertEquals(p("Aa"), single.key(single.find(p("Aa"))));
+        assertThrows(IllegalArgumentException.class, () -> single.key(7));
+    }
+
+
     @Test
     void compositeKeyEqualityIsComponentWise()
     {
@@ -220,5 +256,80 @@ class KeyMatchIndexTest
         assertNotEquals(c, d, "the marker MIS is not the text \"MIS\"");
         assertNotEquals(a, p("P1"));
         assertEquals("[P1, ]", a.toString());
+    }
+
+
+    /**
+     * Composite keys stepping in two components at once keep their hashes apart, and every one is
+     * found from one reused scratch array — which pins
+     * {@link KeyMatchIndex#findComposite(Object[])} to the constructor's hash.
+     * {@code Arrays.hashCode} gives 40 284 distinct hashes for these 108 000 keys (max 6 per hash);
+     * the mixed hash 107 998 (max 2). The distribution is asserted before the build, so a constant
+     * hash fails here instead of crawling one probe chain. This tests the mixer: the keyed merges'
+     * numeric components are {@code Double} identities, which collide far less.
+     */
+    @Test
+    void compositeKeysSteppingInTwoPartsSpreadAndAreFound()
+    {
+        Object[][] keys = new Object[108_000][];
+        int k = 0;
+        for (int subject = 0; subject < 18; subject++)
+        {
+            for (int copy = 0; copy < 100; copy++)
+            {
+                String usubjid = String.format("01-7%02d-%04d", subject, copy);
+                for (int seq = 1; seq <= 60; seq++)
+                {
+                    keys[k++] = new Object[]
+                    {
+                            "STUDY1", usubjid, Integer.toString(seq)
+                    };
+                }
+            }
+        }
+        Map<Integer, Integer> perHash = new HashMap<>();
+        for (Object[] key : keys)
+        {
+            perHash.merge(new KeyMatchIndex.CompositeKey(key.clone()).hashCode(), 1, Integer::sum);
+        }
+        int distinct = perHash.size();
+        int max = perHash.values().stream().mapToInt(Integer::intValue).max().orElseThrow();
+        assertTrue(distinct >= 107_000 && max <= 3, "distinct hashes " + distinct + " of "
+                + keys.length + ", max keys per hash " + max);
+        KeyMatchIndex index = KeyMatchIndex.build(keys.length,
+                r -> new KeyMatchIndex.CompositeKey(keys[r].clone()));
+        Object[] scratch = new Object[3];
+        for (int r = 0; r < keys.length; r++)
+        {
+            System.arraycopy(keys[r], 0, scratch, 0, 3);
+            int id = index.findComposite(scratch);
+            assertEquals(r, id, "key " + r);
+        }
+    }
+
+
+    /** The composite hash is the specified mix (golden values from the plan's reference script). */
+    @Test
+    void compositeHashIsTheSpecifiedMix()
+    {
+        assertEquals(0xcf2816ba, new KeyMatchIndex.CompositeKey(new Object[]
+        {
+                "S1", "01-001", "1"
+        }).hashCode());
+        int mis = new KeyMatchIndex.CompositeKey(new Object[]
+        {
+                "S1", "01-001", MissingValue.MIS
+        }).hashCode();
+        int misA = new KeyMatchIndex.CompositeKey(new Object[]
+        {
+                "S1", "01-001", MissingValue.MIS_A
+        }).hashCode();
+        int empty = new KeyMatchIndex.CompositeKey(new Object[]
+        {
+                "S1", "01-001", ""
+        }).hashCode();
+        assertEquals(0x0fae004f, mis);
+        assertEquals(0x6ae3f16e, misA);
+        assertEquals(0xe241ab32, empty);
     }
 }

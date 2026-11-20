@@ -10,11 +10,10 @@ import net.cumba.datatable.impl.view.HashLookup;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The one <b>key identity of the datatable's hash structures</b>: the multi-column key hash and the
- * key equality every index, merge and split compares rows with. Used by the index factory (grouping
- * — the conformance engine's {@code group=}, {@code within=}, {@code keys=} and
- * {@code Grouping.Variables}), by the key-table merges (the manager's and the data browser's) and
- * by the statistics by-groups.
+ * The one <b>key identity of the datatable's hash index</b>: the key hash and the key equality of
+ * the hash index ({@code createHashIndex}) — the conformance engine's grouping ({@code group=},
+ * {@code within=}, {@code keys=} and {@code Grouping.Variables}), the statistics by-groups and the
+ * splits. (The keyed merge keys on {@code KeyMatchIndex}; the comparer has its own hash.)
  *
  * <p>
  * ⭐ <b>The contract: exact, and {@code -0.0}-aware</b> ({@code PLAN-grouping-key-identity}, owner
@@ -65,7 +64,10 @@ public final class KeyHashSupport
      * Compute a hash code for the key column values of a single row. Routes through
      * {@link IDataTable#hashCodeAt(long, int)} so buffer-backed tables use the non-boxing typed
      * hash path; a cell hash of {@code -0.0} is folded onto that of {@code 0.0}, so the hash agrees
-     * with {@link #keyEquals}.
+     * with {@link #keyEquals}. Every column after the first is mixed (MurmurHash3 {@code fmix32})
+     * after the {@code -0.0} fold and before the base-31 combine — the plain combine is linear and
+     * collides on keys stepping in two columns at once
+     * ({@code PLAN-datatable-sibling-key-hash-spread}); a single-column key hashes as its cell.
      *
      * @param aTable
      *            the table to read values from.
@@ -78,12 +80,25 @@ public final class KeyHashSupport
     public static int computeKeyHash(IDataTable aTable, long aRow, int[] aColIds)
     {
         int h = 0;
-        for (int colId : aColIds)
+        for (int i = 0; i < aColIds.length; i++)
         {
-            int cell = aTable.hashCodeAt(aRow, colId);
-            h = 31 * h + (cell == NEGATIVE_ZERO_HASH ? 0 : cell);
+            int cell = aTable.hashCodeAt(aRow, aColIds[i]);
+            int folded = cell == NEGATIVE_ZERO_HASH ? 0 : cell;
+            h = i == 0 ? folded : 31 * h + mix(folded);
         }
         return h != 0 ? h : 1;
+    }
+
+
+    /** MurmurHash3's 32-bit finaliser: every input bit reaches every output bit. */
+    private static int mix(int aHash)
+    {
+        int h = aHash;
+        h ^= h >>> 16;
+        h *= 0x85ebca6b;
+        h ^= h >>> 13;
+        h *= 0xc2b2ae35;
+        return h ^ (h >>> 16);
     }
 
 
