@@ -406,8 +406,8 @@ public record GroupKeyPolicy(boolean keepMissings, Blankness blankness)
         /**
          * A genuine missing marker — any {@link MissingValue}: the generic {@code MIS},
          * {@code MIS_UNKNOWN} / {@code MIS_ERROR}, the SAS special missings {@code ._} and
-         * {@code .A}–{@code .Z}, and the R / Python markers ({@code NA}, {@code None},
-         * {@code np.nan}, {@code pd.NA}, {@code pd.NaT}).
+         * {@code .A}–{@code .Z}, the R / Python markers ({@code NA}, {@code None}, {@code pd.NA},
+         * {@code pd.NaT}) and the non-finite kinds ({@code NaN}, {@code -Inf}, {@code Inf}).
          */
         record Missing(MissingValue marker) implements KeyPart
         {
@@ -468,9 +468,9 @@ public record GroupKeyPolicy(boolean keepMissings, Blankness blankness)
          * {@code MIS} / {@code MIS_UNKNOWN} / {@code MIS_ERROR}, so this switch was exhaustive and
          * the method never allocated. The full {@code MissingValue} carries every marker — the SAS
          * missings ({@code .}, {@code ._}, {@code .A}–{@code .Z}), the R and Python ones
-         * ({@code NA}, {@code None}, {@code np.nan}, {@code pd.NA}, {@code pd.NaT}) and
-         * {@code MIS_UNKNOWN} / {@code MIS_ERROR} — so the switch needs a default arm, and every
-         * marker but the three interned ones allocates.
+         * ({@code NA}, {@code None}, {@code pd.NA}, {@code pd.NaT}), the non-finite kinds
+         * ({@code NaN}, {@code -Inf}, {@code Inf}) and {@code MIS_UNKNOWN} / {@code MIS_ERROR} — so
+         * the switch needs a default arm, and every marker but the three interned ones allocates.
          * </p>
          *
          * <p>
