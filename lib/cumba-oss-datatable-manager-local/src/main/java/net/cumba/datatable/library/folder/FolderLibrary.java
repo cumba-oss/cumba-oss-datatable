@@ -7,7 +7,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
@@ -71,10 +70,19 @@ public class FolderLibrary extends AbstractDataTableLibrary
      */
     public FolderLibrary(Path aFolder, String aName)
     {
+        this(aFolder, aName, DataTableProviderFactory.getFactory().getFileInfos());
+    }
+
+
+    /**
+     * {@link #FolderLibrary(Path, String)} over the given table types instead of the registered
+     * ones (the member pattern is their combination).
+     */
+    FolderLibrary(Path aFolder, String aName, List<FileInfo> aTableInfos)
+    {
         super(aName, aName, aFolder.toUri(), FolderLibrarySupplier.FI_FOLDER);
         folder = aFolder;
-        List<FileInfo> fis = DataTableProviderFactory.getFactory().getFileInfos();
-        fileInfo = FileInfo.createCombined(fis);
+        fileInfo = FileInfo.createCombined(aTableInfos);
         fileInfoPattern = Pattern.compile(fileInfo.getFileNamePattern());
     }
 
@@ -89,7 +97,7 @@ public class FolderLibrary extends AbstractDataTableLibrary
     /**
      * Lists the members of the library, read from the folder on every call. A member is every entry
      * directly in the folder that is not a directory (no subfolders, but any other entry type
-     * counts) whose lower-cased file name matches the combined file-name pattern of the data table
+     * counts) whose file name (as it is) matches the combined file-name pattern of the data table
      * providers registered when the library was created. The members are sorted by
      * {@code LibraryMemberComparator}.
      *
@@ -139,8 +147,9 @@ public class FolderLibrary extends AbstractDataTableLibrary
         {
             return false;
         }
-        String name = aPath.getFileName().toString().toLowerCase(Locale.ROOT);
-        return fileInfoPattern.matcher(name).matches();
+        // the name as it is: the combined pattern carries each type's own case flags (the
+        // extension group is (?i), a case-sensitive alternative keeps its case - RV-P08)
+        return fileInfoPattern.matcher(aPath.getFileName().toString()).matches();
     }
 
 }

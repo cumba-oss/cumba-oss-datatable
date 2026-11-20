@@ -4,6 +4,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -11,6 +14,7 @@ import java.util.TreeMap;
 import net.cumba.datatable.impl.provider.DataTableProviderFactory;
 import net.cumba.datatable.io.FileInfo;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * PLAN-bugfix-file-chooser-type-list case 11 (guard, F4): the folder library's member pattern - the
@@ -46,5 +50,29 @@ class FolderLibraryMemberPatternTest
 
         assertEquals(before, FileInfo.createCombined(fis).getFileNamePattern());
         assertTrue(before.contains("csv"), "a table type is registered: " + before);
+    }
+
+
+    /**
+     * RV-P08 (the Note, coordinator ruling (a)): the member test matches the file name as it is - a
+     * case-sensitive alternative ({@code (?-i:README\.txt)}) with an uppercase literal takes
+     * {@code README.txt}, a standard {@code (?i)} type keeps taking {@code A.CSV}. Red before: the
+     * name was lower-cased first, so {@code README.txt} was no member.
+     */
+    @Test
+    void theMemberTestMatchesTheNameAsItIs(@TempDir Path aFolder) throws Exception
+    {
+        for (String name : List.of("README.txt", "other.txt", "A.CSV"))
+        {
+            Files.writeString(aFolder.resolve(name), "ID\n1\n", StandardCharsets.UTF_8);
+        }
+        List<FileInfo> types = List.of(FileInfo.createFor("csv", "Comma Separated Values", "u-csv"),
+                FileInfo.create("txt", "README\\.txt", "Read me", "u-readme"));
+
+        try (FolderLibrary lib = new FolderLibrary(aFolder, "f", types))
+        {
+            List<String> members = lib.getMembers().map(FolderMember::getName).sorted().toList();
+            assertEquals(List.of("A", "README"), members);
+        }
     }
 }

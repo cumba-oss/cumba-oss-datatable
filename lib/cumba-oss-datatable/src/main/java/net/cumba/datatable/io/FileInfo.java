@@ -51,6 +51,9 @@ public class FileInfo
     /** The pattern {@code createFor("", ...)} gives: the shape of a type that is not a file. */
     private static final String LEGACY_NON_FILE_PATTERN = "(?i).*\\.";
 
+    /** A leading inline-flag group, {@code (?i)}, {@code (?iu)}, ...: no part of a glob. */
+    private static final Pattern LEADING_FLAGS = Pattern.compile("^\\(\\?[a-z]+\\)");
+
     /** The bound of the compiled-pattern cache. */
     private static final int MAX_CACHED_PATTERNS = 512;
 
@@ -111,10 +114,11 @@ public class FileInfo
                 continue;
             }
             String e = ext.strip();
-            if (isStandardPattern(fi) || compiled(fi.getFileNamePattern()) == null)
+            if (isStandardPattern(fi) || !joinsAsAlternative(fi.getFileNamePattern()))
             {
-                // the standard pattern; or none / no regular expression: the extension decides
-                // (matchesName), and a broken alternative must not break the combination
+                // the standard pattern; or none / no regular expression / one that cannot stand
+                // as an alternative: the extension decides (matchesName), and a broken alternative
+                // must not break the combination
                 unique.putIfAbsent(e.toLowerCase(Locale.ROOT), e);
             }
             else
@@ -136,8 +140,7 @@ public class FileInfo
             {
                 pb.append('|');
             }
-            // an alternative without its own (?i) keeps its case: the leading (?i) would widen it
-            pb.append(other.startsWith("(?i)") ? "(?:" : "(?-i:").append(other).append(')');
+            pb.append(alternative(other));
         }
         String pattern = pb.toString();
 
@@ -227,14 +230,66 @@ public class FileInfo
 
 
     /**
-     * The glob a non-standard pattern spells: an optional leading {@code (?i)}, then {@code .*}
-     * (becomes {@code *}), {@code \.} (becomes {@code .}) and letters and digits; any other pattern
-     * gives {@code *.<extension>}.
+     * The top-level alternative a non-standard pattern becomes: {@code (?:<pattern>)}, or
+     * {@code (?-i:<pattern>)} for one without its own {@code (?i)} - it keeps its case, the leading
+     * {@code (?i)} of the extension group would widen it.
+     */
+    private static String alternative(String aPattern)
+    {
+        return (aPattern.startsWith("(?i)") ? "(?:" : "(?-i:") + aPattern + ")";
+    }
+
+
+    /**
+     * Whether a non-standard pattern can join the combination as its own alternative (RV-P08): it
+     * compiles WRAPPED - an unterminated {@code \Q} or comments mode {@code (?x)} compiles alone
+     * but swallows the closing parenthesis - and has no numbered backreference, which would refer
+     * to the extension group (group 1) once combined.
+     */
+    private static boolean joinsAsAlternative(@Nullable String aPattern)
+    {
+        if (aPattern == null || compiled(aPattern) == null)
+        {
+            return false;
+        }
+        return !hasNumberedBackreference(aPattern) && compiled(alternative(aPattern)) != null;
+    }
+
+
+    /** Whether a pattern holds {@code \1} .. {@code \9} outside an escaped backslash. */
+    private static boolean hasNumberedBackreference(String aPattern)
+    {
+        int i = 0;
+        while (i < aPattern.length() - 1)
+        {
+            if (aPattern.charAt(i) == '\\')
+            {
+                char next = aPattern.charAt(i + 1);
+                if (next >= '1' && next <= '9')
+                {
+                    return true;
+                }
+                // the escaped character is consumed: \\1 is a backslash and a digit
+                i += 2;
+            }
+            else
+            {
+                i++;
+            }
+        }
+        return false;
+    }
+
+
+    /**
+     * The glob a non-standard pattern spells: an optional leading inline-flag group ({@code (?i)},
+     * {@code (?iu)}, ...), then {@code .*} (becomes {@code *}), {@code \.} (becomes {@code .}),
+     * letters, digits, {@code _} and {@code -}; any other pattern gives {@code *.<extension>}.
      */
     private static String globOf(FileInfo aFileInfo, String aExtension)
     {
         String p = aFileInfo.getFileNamePattern();
-        String rest = p.startsWith("(?i)") ? p.substring(4) : p;
+        String rest = LEADING_FLAGS.matcher(p).replaceFirst("");
         StringBuilder glob = new StringBuilder();
         int i = 0;
         while (i < rest.length())
@@ -250,7 +305,7 @@ public class FileInfo
                 glob.append('.');
                 i += 2;
             }
-            else if (Character.isLetterOrDigit(c))
+            else if (Character.isLetterOrDigit(c) || c == '_' || c == '-')
             {
                 glob.append(c);
                 i++;

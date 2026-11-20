@@ -358,6 +358,89 @@ class FileInfoTest
         assertEquals("All Supported types (*.sas7bdat;define*.xml)", combined.getDescription());
     }
 
+
+    /**
+     * RV-P08 LOW-1: a pattern that compiles alone but not as the wrapped alternative - an
+     * unterminated {@code \Q} quotes the closing parenthesis, comments mode swallows it - joins the
+     * extension group, so the combined pattern still compiles. Red before: "Unclosed group".
+     */
+    @Test
+    void aPatternBrokenOnlyWhenWrappedJoinsTheExtensionGroup()
+    {
+        FileInfo csv = FileInfo.createFor("csv", "Comma Separated Values", "u-csv");
+        FileInfo quoted = FileInfo.create("xml", "(?i)\\Qdefine.xml", "Quoted", "u-quoted");
+        FileInfo comments = FileInfo.create("dat", "(?x)define\\.dat # c", "Comments", "u-x");
+
+        FileInfo combined = FileInfo.createCombined(java.util.List.of(csv, quoted, comments));
+
+        assertEquals("(?i).*\\.(csv|dat|xml)", combined.getFileNamePattern());
+        assertEquals("All Supported types (*.csv;*.dat;*.xml)", combined.getDescription());
+        Pattern p = Pattern.compile(combined.getFileNamePattern());
+        assertTrue(p.matcher("A.CSV").matches());
+        assertTrue(p.matcher("pom.xml").matches(), "its extension alone decides");
+        assertFalse(p.matcher("readme.txt").matches());
+    }
+
+
+    /**
+     * RV-P08 LOW-2: a numbered backreference would refer to the extension group (group 1) once
+     * combined, so such a pattern joins the extension group; an escaped backslash before a digit is
+     * no backreference and keeps its pattern. Red before: {@code aa.xml} did not match.
+     */
+    @Test
+    void aPatternWithABackreferenceJoinsTheExtensionGroup()
+    {
+        FileInfo csv = FileInfo.createFor("csv", "Comma Separated Values", "u-csv");
+        FileInfo backref = FileInfo.create("xml", "(?i)(a)\\1\\.xml", "Backref", "u-backref");
+
+        FileInfo combined = FileInfo.createCombined(java.util.List.of(csv, backref));
+
+        assertEquals("(?i).*\\.(csv|xml)", combined.getFileNamePattern());
+        assertTrue(combined.matchesName("aa.xml"));
+
+        FileInfo escaped = FileInfo.create("txt", "(?i)a\\\\1\\.txt", "Escaped", "u-escaped");
+        assertEquals("(?i).*\\.(csv)|(?:(?i)a\\\\1\\.txt)",
+                FileInfo.createCombined(java.util.List.of(csv, escaped)).getFileNamePattern());
+    }
+
+
+    /**
+     * RV-P08 LOW-3: the label spells the glob of a pattern with {@code _} or {@code -} literals and
+     * with any leading inline-flag group, not the widened {@code *.xml}. Red before: the label fell
+     * back to {@code *.xml}.
+     */
+    @Test
+    void theLabelSpellsUnderscoresHyphensAndAnyLeadingFlags()
+    {
+        FileInfo unicode = FileInfo.create("xml", "(?iu)define.*\\.xml", "Unicode", "u-1");
+        FileInfo underscore = FileInfo.create("xml", "(?i)define_.*\\.xml", "Underscore", "u-2");
+        FileInfo hyphen = FileInfo.create("xml", "(?i)define-v.*\\.xml", "Hyphen", "u-3");
+
+        assertEquals("All Supported types (define*.xml)",
+                FileInfo.createCombined(java.util.List.of(unicode)).getDescription());
+        assertEquals("All Supported types (define-v*.xml;define_*.xml)",
+                FileInfo.createCombined(java.util.List.of(underscore, hyphen)).getDescription());
+    }
+
+
+    /**
+     * RV-P08 minor gap (guard): a case-sensitive alternative beside the standard group keeps its
+     * case - the leading {@code (?i)} of the extension group does not reach into {@code (?-i:}.
+     */
+    @Test
+    void aCaseSensitiveAlternativeBesideTheStandardGroupKeepsItsCase()
+    {
+        FileInfo exact = FileInfo.create("txt", "README\\.txt", "Read me", "u-readme");
+        FileInfo combined = FileInfo.createCombined(java.util.List
+                .of(FileInfo.createFor("csv", "Comma Separated Values", "u-csv"), exact));
+
+        assertEquals("(?i).*\\.(csv)|(?-i:README\\.txt)", combined.getFileNamePattern());
+        assertTrue(combined.matchesName("A.CSV"));
+        assertTrue(combined.matchesName("README.txt"));
+        assertFalse(combined.matchesName("readme.txt"));
+        assertFalse(combined.matchesName("README.TXT"));
+    }
+
     /**
      * Types that are not files, by name and UUID, in the shape their suppliers declare them
      * ({@code createFor("", name, uuid)} before the mark). Each real constant is pinned by its own
