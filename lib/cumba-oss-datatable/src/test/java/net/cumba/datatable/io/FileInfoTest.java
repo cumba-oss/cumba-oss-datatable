@@ -1,5 +1,8 @@
 package net.cumba.datatable.io;
 
+// OSS-IDENTITY datatable-fileinfo: byte-identical in cumba-datatable and cumba-oss-datatable.
+// Edit in cumba-datatable, then copy; check_oss_identity.py fails on any divergence.
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -223,7 +226,7 @@ class FileInfoTest
         FileInfo combined = FileInfo.createCombined(infos, "Validation Reports");
 
         assertEquals("(?i).*\\.(json|xlsx)", combined.getFileNamePattern());
-        assertEquals("Validation Reports (.*json;.*xlsx)", combined.getDescription());
+        assertEquals("Validation Reports (*.json;*.xlsx)", combined.getDescription());
         assertTrue(combined.matchesName("report.XLSX"));
         assertTrue(combined.matchesName("dm.json"));
         assertFalse(combined.matchesName("folder."), "a blank extension adds no alternative");
@@ -234,6 +237,252 @@ class FileInfoTest
         assertNotEquals(combined.getUuid(),
                 FileInfo.createCombined(infos.subList(0, 1), "Validation Reports").getUuid(),
                 "another combination has another UUID");
+    }
+
+    // ==================== PLAN-bugfix-file-chooser-type-list ====================
+
+    /** The Define-XML type as its supplier builds it ({@code DefineXmlLibrarySupplier}). */
+    private static final FileInfo DEFINE = FileInfo.create("xml", "(?i)define.*\\.xml",
+            "Define XML (define*.xml)", "u-define");
+
+    /**
+     * Case 1 (R3): the combined label names globs - {@code *.cdt}, never the regular expression
+     * fragment {@code .*cdt}. Red before the fix: {@code (.*cdt;.*csv)}.
+     */
+    @Test
+    void combinedLabelUsesGlobs()
+    {
+        FileInfo combined = FileInfo.createCombined(
+                java.util.List.of(FileInfo.createFor("cdt", "Cumba Data Table", "u-cdt"),
+                        FileInfo.createFor("csv", "Comma Separated Values", "u-csv")));
+
+        assertEquals("All Supported types (*.cdt;*.csv)", combined.getDescription());
+        assertFalse(combined.getDescription().contains(".*"));
+    }
+
+
+    /**
+     * Case 2 (R4): Define-XML's own pattern joins the combination, so {@code pom.xml} is not
+     * offered and {@code Define_v2.XML} is; the label spells its glob. Red before the fix: the
+     * combination knew only the extension {@code xml}, so every {@code *.xml} matched.
+     */
+    @Test
+    void combinedDoesNotWidenDefineToEveryXml()
+    {
+        FileInfo combined = FileInfo.createCombined(java.util.List.of(DEFINE,
+                FileInfo.createFor("dblib", "Data Browser Library", "u-dblib")));
+
+        assertEquals("(?i).*\\.(dblib)|(?:(?i)define.*\\.xml)", combined.getFileNamePattern());
+        assertEquals("All Supported types (*.dblib;define*.xml)", combined.getDescription());
+        assertTrue(combined.matchesName("define.xml"));
+        assertTrue(combined.matchesName("Define_v2.XML"));
+        assertTrue(combined.matchesName("s.dblib"));
+        assertFalse(combined.matchesName("pom.xml"));
+        assertFalse(combined.matchesName("mydefine.xml"));
+    }
+
+
+    /**
+     * Only non-standard patterns: the extension group is left out and the alternatives stand alone;
+     * a pattern without its own {@code (?i)} keeps its case.
+     */
+    @Test
+    void combinedOfOnlyNonStandardPatterns()
+    {
+        FileInfo exact = FileInfo.create("txt", "README\\.txt", "Read me", "u-readme");
+        FileInfo combined = FileInfo.createCombined(java.util.List.of(DEFINE, exact, DEFINE));
+
+        assertEquals("(?:(?i)define.*\\.xml)|(?-i:README\\.txt)", combined.getFileNamePattern());
+        assertEquals("All Supported types (define*.xml;README.txt)", combined.getDescription());
+        assertTrue(combined.matchesName("README.txt"));
+        assertFalse(combined.matchesName("readme.txt"), "its case is kept");
+        assertTrue(combined.matchesName("DEFINE.xml"));
+        assertFalse(combined.matchesName("a.txt"));
+    }
+
+
+    /**
+     * A pattern outside the glob grammar contributes {@code *.<ext>} to the label, its pattern to
+     * the combination; one that is no regular expression contributes its extension (it decides
+     * alone, as in {@link FileInfo#matchesName}) so it cannot break the combined pattern.
+     */
+    @Test
+    void combinedLabelFallsBackToTheExtension()
+    {
+        FileInfo odd = FileInfo.create("dat", "(?i)[a-z]+\\.dat", "Odd", "u-odd");
+        FileInfo broken = FileInfo.create("bad", "(broken", "Broken", "u-broken");
+        FileInfo combined = FileInfo.createCombined(java.util.List.of(odd, broken));
+
+        assertEquals("(?i).*\\.(bad)|(?:(?i)[a-z]+\\.dat)", combined.getFileNamePattern());
+        assertEquals("All Supported types (*.bad;*.dat)", combined.getDescription());
+        assertTrue(combined.matchesName("x.bad"));
+        assertTrue(combined.matchesName("abc.dat"));
+        assertFalse(combined.matchesName("a1.dat"));
+    }
+
+
+    /**
+     * Case 3 (guard, F4): over standard types only the pattern is byte-identical to the one before
+     * the fix - the folder library's member filter and the OS-open member test are built from it.
+     * Green before and after.
+     */
+    @Test
+    void combinedPatternOfStandardTypesIsUnchanged()
+    {
+        FileInfo combined = FileInfo.createCombined(
+                java.util.List.of(FileInfo.createFor("xpt", "SAS v5 Xport Format", "u-xpt"),
+                        FileInfo.createFor("cdt", "Cumba Data Table", "u-cdt"),
+                        FileInfo.createFor("CSV", "Comma Separated Values", "u-csv"),
+                        FileInfo.createFor("csv", "Other CSV", "u-csv2"),
+                        FileInfo.create("", "(?i)[^.]+", "Local Folder", "u-folder")));
+
+        assertEquals("(?i).*\\.(cdt|CSV|xpt)", combined.getFileNamePattern());
+        assertEquals("(?i).*\\.()",
+                FileInfo.createCombined(java.util.List.of()).getFileNamePattern(),
+                "no type at all: the empty group, as before");
+    }
+
+
+    /**
+     * Case 7 (guard, R4): a glob shared by several types - also in another case - is named once.
+     */
+    @Test
+    void combinedNamesEachGlobOnce()
+    {
+        FileInfo combined = FileInfo.createCombined(
+                java.util.List.of(FileInfo.createFor("sas7bdat", "Sas7bDat Files", "u-1"),
+                        FileInfo.createFor("sas7bdat", "SAS DataSet v7", "u-2"),
+                        FileInfo.createFor("SAS7BDAT", "Upper", "u-3"), DEFINE,
+                        FileInfo.create("xml", "(?i)DEFINE.*\\.XML", "Define upper", "u-4")));
+
+        assertEquals("All Supported types (*.sas7bdat;define*.xml)", combined.getDescription());
+    }
+
+    /**
+     * Types that are not files, by name and UUID, in the shape their suppliers declare them
+     * ({@code createFor("", name, uuid)} before the mark). Each real constant is pinned by its own
+     * repository's supplier test (PLAN-bugfix-file-chooser-type-list case 5b).
+     */
+    private static final String[][] NON_FILE_TYPES =
+    {
+            {
+                    "Some Web API", "5db64680-7871-4bdc-afe6-0622dab359d3"
+            },
+            {
+                    "Some catalog schema", "acfa3c46-0a19-4acd-a55d-b615b1aa0bed"
+            },
+            {
+                    "Some environment", "583deab9-fd2d-4aa3-9dc1-344f90c4793c"
+            }
+    };
+
+    /**
+     * Case 4 (R1): a type that is not a file leaves the combination - pattern and label - even with
+     * a real extension. Red before the fix: no mark.
+     */
+    @Test
+    void combinedLeavesOutTypesThatAreNotFiles()
+    {
+        FileInfo store = FileInfo.createFor("zip", "Store", "u-store").toBuilder().fileBased(false)
+                .build();
+        FileInfo combined = FileInfo.createCombined(java.util.List.of(store,
+                FileInfo.createFor("csv", "Comma Separated Values", "u-csv"),
+                FileInfo.createNonFile("Some Web API", "u-osb")));
+
+        assertEquals("(?i).*\\.(csv)", combined.getFileNamePattern());
+        assertEquals("All Supported types (*.csv)", combined.getDescription());
+        assertFalse(combined.matchesName("store.zip"));
+    }
+
+
+    /**
+     * Case 5 (RV-CC-9, F8): the wire shape. A default {@code ObjectMapper} writes exactly five
+     * properties - the static {@code offeredForFiles} adds none - and reads them back; JSON without
+     * {@code fileBased} (an older peer's) reads as file based; the mark takes no part in equality.
+     */
+    @Test
+    void theMarkCrossesTheWireAndStaysOutOfEquality() throws Exception
+    {
+        com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        FileInfo osb = FileInfo.createNonFile("Some Web API", "u-osb");
+        String json = mapper.writeValueAsString(osb);
+
+        com.fasterxml.jackson.databind.JsonNode tree = mapper.readTree(json);
+        java.util.List<String> names = new java.util.ArrayList<>();
+        tree.fieldNames().forEachRemaining(names::add);
+        java.util.Collections.sort(names);
+        assertEquals(java.util.List.of("description", "fileBased", "fileExtension",
+                "fileNamePattern", "uuid"), names, json);
+        assertFalse(tree.get("fileBased").asBoolean(true), json);
+
+        FileInfo back = mapper.readValue(json, FileInfo.class);
+        assertFalse(back.isFileBased());
+        assertEquals(osb, back);
+
+        String old = "{\"fileExtension\":\"csv\",\"fileNamePattern\":\"(?i).*\\\\.csv\","
+                + "\"description\":\"CSV (*.csv)\",\"uuid\":\"u-csv\"}";
+        FileInfo fromOldPeer = mapper.readValue(old, FileInfo.class);
+        assertTrue(fromOldPeer.isFileBased(), "an absent mark reads as file based");
+        assertEquals(FileInfo.createFor("csv", "CSV", "u-csv"), fromOldPeer);
+
+        FileInfo marked = osb.toBuilder().fileBased(true).build();
+        assertEquals(osb, marked);
+        assertEquals(osb.hashCode(), marked.hashCode());
+        assertTrue(FileInfo.createFor("csv", "CSV", "u-csv").isFileBased(), "the default");
+    }
+
+
+    /**
+     * Case 5b (RV-CC-4, F7): for a type that is not a file, the marked info is {@code equals} to
+     * the one before the mark ({@code createFor("", name, uuid)}) - four fields byte-identical -
+     * and so is its JSON as an older backend reads it (the unknown {@code fileBased} ignored, the
+     * lenient JSON-RPC mapper): an older supplier's {@code Objects.equals} still accepts what a
+     * newer client sends.
+     */
+    @Test
+    void aMarkedTypeEqualsTheUnmarkedOne() throws Exception
+    {
+        com.fasterxml.jackson.databind.ObjectMapper lenient = new com.fasterxml.jackson.databind.ObjectMapper()
+                .configure(
+                        com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES,
+                        false);
+        for (String[] type : NON_FILE_TYPES)
+        {
+            FileInfo before = FileInfo.createFor("", type[0], type[1]);
+            FileInfo marked = FileInfo.createNonFile(type[0], type[1]);
+
+            assertEquals("", marked.getFileExtension(), type[0]);
+            assertEquals("(?i).*\\.", marked.getFileNamePattern(), type[0]);
+            assertEquals(type[0] + " (*.)", marked.getDescription(), type[0]);
+            assertEquals(type[1], marked.getUuid(), type[0]);
+            assertEquals(before, marked, type[0]);
+            assertFalse(marked.isFileBased(), type[0]);
+
+            com.fasterxml.jackson.databind.node.ObjectNode tree = lenient.valueToTree(marked);
+            tree.remove("fileBased");
+            assertEquals(marked, lenient.treeToValue(tree, FileInfo.class),
+                    type[0] + ": as an older backend reads it");
+        }
+    }
+
+
+    /**
+     * Case 6 (C4): the one predicate the choosers ask. The marked type and the legacy non-file
+     * shape of an older peer are not offered; the folder and a file type are.
+     */
+    @Test
+    void offeredForFilesHonoursTheMarkAndTheLegacyShape()
+    {
+        assertFalse(FileInfo.offeredForFiles(FileInfo.createNonFile("Some Web API", "u")));
+        assertFalse(FileInfo.offeredForFiles(FileInfo.createFor("", "Some Web API", "u-legacy")),
+                "an older peer's unmarked non-file type");
+        assertFalse(FileInfo.offeredForFiles(
+                FileInfo.createFor("zip", "Store", "u-z").toBuilder().fileBased(false).build()));
+        assertTrue(FileInfo
+                .offeredForFiles(FileInfo.create("", "(?i)[^.]+", "Local Folder", "u-folder")));
+        assertTrue(FileInfo.offeredForFiles(FileInfo.createFor("csv", "CSV", "u-csv")));
+        assertTrue(FileInfo.offeredForFiles(FileInfo.create(" ", "(?i).*", "blank", "u-b")),
+                "only the exact legacy pattern counts");
     }
 
     // ==================== findByFileName ====================
