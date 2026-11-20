@@ -16,6 +16,7 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.zip.ZipEntry;
@@ -47,7 +48,9 @@ import org.junit.jupiter.api.io.TempDir;
  * and the READ-PROOF (the refusal of the parser that read that part is in the cause chain, so POI
  * read the part and refused it): the shared strings are read by POI's SAX parser, which refuses the
  * DOCTYPE; the sheet by POI's StAX factory ({@code supportDTD=false}), which skips the DTD and
- * fails on the undeclared entity.
+ * fails on the undeclared entity. That factory is Woodstox wherever it is on the classpath (the
+ * product's is: {@code jackson-dataformat-xml} brings it), the JDK's StAX otherwise, so the sheet's
+ * read-proof accepts the undeclared-entity message of either.
  * </p>
  */
 class XlsxXxeLibraryPinTest
@@ -205,8 +208,11 @@ class XlsxXxeLibraryPinTest
     }
 
 
-    /** The pin and the read-proof: the library read fails with {@code aRefusal} in its chain. */
-    private void assertRefusedByTheLibrary(Path aFixture, String aRefusal)
+    /**
+     * The pin and the read-proof: the library read fails with one of {@code aRefusals} in its
+     * chain.
+     */
+    private void assertRefusedByTheLibrary(Path aFixture, String... aRefusals)
     {
         Throwable failure = null;
         try
@@ -232,11 +238,15 @@ class XlsxXxeLibraryPinTest
         for (Throwable t = failure; t != null; t = t.getCause())
         {
             assertFalse(String.valueOf(t).contains(marker), "leaked: " + t);
-            refused |= String.valueOf(t.getMessage()).contains(aRefusal);
+            String message = String.valueOf(t.getMessage());
+            for (String refusal : aRefusals)
+            {
+                refused |= message.contains(refusal);
+            }
         }
         if (!refused)
         {
-            fail("no '" + aRefusal + "' in the cause chain of " + failure);
+            fail("none of " + List.of(aRefusals) + " in the cause chain of " + failure, failure);
         }
     }
 
@@ -255,6 +265,7 @@ class XlsxXxeLibraryPinTest
     {
         Path fixture = fixture(SHEET);
         assertTheFixtureIsLive(fixture, SHEET);
-        assertRefusedByTheLibrary(fixture, "was referenced, but not declared");
+        assertRefusedByTheLibrary(fixture, "Undeclared general entity", // Woodstox
+                "was referenced, but not declared"); // the JDK's StAX
     }
 }
