@@ -14,7 +14,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * The composite identity key: content equality over its parts, a stable text for messages, and a
- * hash that mixes each part before the combine ({@code PLAN-datatable-objkey-hash-spread}).
+ * hash that mixes every part but the last before the combine
+ * ({@code PLAN-datatable-objkey-hash-spread}).
  */
 class ObjKeyTest
 {
@@ -51,8 +52,8 @@ class ObjKeyTest
     /**
      * Keys stepping in two parts at once — ordinary CDISC numbering, a subject one further on and a
      * sequence number 31 hash-steps back — keep their hashes apart. {@code Arrays.hashCode} gives
-     * 40 284 distinct hashes for these 108 000 keys (max 6 per hash); the mixed hash 107 998 (max
-     * 2).
+     * 40 284 distinct hashes for these 108 000 keys (max 6 per hash); the mixed hash 108 000 (max
+     * 1).
      */
     @Test
     void spreadsKeysSteppingInTwoParts()
@@ -82,15 +83,15 @@ class ObjKeyTest
     }
 
 
-    /** The hash is the specified mix (golden values from the plan's reference script). */
+    /** The hash is the specified mix (golden values computed from the formula). */
     @Test
     void hashIsTheSpecifiedMix()
     {
-        assertEquals(0xcf2816ba, new ObjKey(new Object[]
+        assertEquals(0xe241ab63, new ObjKey(new Object[]
         {
                 "S1", "01-001", "1"
         }).hashCode());
-        assertEquals(0x01f04cb5, new ObjKey(new Object[]
+        assertEquals(0x852a5f2c, new ObjKey(new Object[]
         {
                 "CDISC01", "CDISC01-1001"
         }).hashCode());
@@ -98,6 +99,12 @@ class ObjKeyTest
         {
                 "S1", "01-001", ""
         }).hashCode());
+        // a single part is the last part, unmixed; no part is the seed alone
+        assertEquals(31 + "S1".hashCode(), new ObjKey(new Object[]
+        {
+                "S1"
+        }).hashCode());
+        assertEquals(1, new ObjKey(new Object[0]).hashCode());
     }
 
 
@@ -121,10 +128,45 @@ class ObjKeyTest
         {
                 "S1", "01-001", ""
         }).hashCode();
-        assertEquals(0x0fae004f, mis);
-        assertEquals(0x6ae3f16e, misA);
+        assertEquals(0x70201772, mis);
+        assertEquals(0x0e579123, misA);
         assertNotEquals(mis, misA);
         assertNotEquals(mis, empty);
         assertNotEquals(misA, empty);
+    }
+
+
+    /**
+     * The last part enters the combine unmixed, so keys that differ only in it — the rows of one
+     * subject in sorted order — differ in hash by their last parts' hashes and fill neighbouring
+     * {@code HashMap} buckets. A mixed last part scattered sorted input across the table and made
+     * the merge index slower than the colliding linear hash (the plan's M3 microbench).
+     */
+    @Test
+    void lastPartEntersUnmixed()
+    {
+        int one = new ObjKey(new Object[]
+        {
+                "S1", "01-001", "1"
+        }).hashCode();
+        int two = new ObjKey(new Object[]
+        {
+                "S1", "01-001", "2"
+        }).hashCode();
+        int ten = new ObjKey(new Object[]
+        {
+                "S1", "01-001", "10"
+        }).hashCode();
+        int empty = new ObjKey(new Object[]
+        {
+                "S1", "01-001", ""
+        }).hashCode();
+        int mis = new ObjKey(new Object[]
+        {
+                "S1", "01-001", MissingValue.MIS
+        }).hashCode();
+        assertEquals("2".hashCode() - "1".hashCode(), two - one);
+        assertEquals("10".hashCode() - "1".hashCode(), ten - one);
+        assertEquals(MissingValue.MIS.hashCodeStable(), mis - empty);
     }
 }

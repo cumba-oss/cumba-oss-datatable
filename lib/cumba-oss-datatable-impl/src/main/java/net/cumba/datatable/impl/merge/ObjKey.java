@@ -13,11 +13,14 @@ import org.jspecify.annotations.Nullable;
  * class and not a record: a record's generated {@code equals} would compare the array by identity.
  *
  * <p>
- * Each part's hash is mixed (MurmurHash3 {@code fmix32}) before the base-31 combine —
+ * Every part's hash but the last is mixed (MurmurHash3 {@code fmix32}) before the base-31 combine —
  * {@link Arrays#hashCode(Object[])} is linear in the parts and collides on keys stepping in two
  * parts at once, such as a subject one further on with a sequence number 31 hash-steps back
- * ({@code PLAN-datatable-objkey-hash-spread}). A missing-value part hashes by
- * {@link MissingValue#hashCodeStable()}, so the hash is the same in every JVM.
+ * ({@code PLAN-datatable-objkey-hash-spread}). The last part, the pointer token of a merge key,
+ * enters unmixed: the rows of one subject in sorted order then fill neighbouring {@code HashMap}
+ * buckets, and a mixed last part, scattering them over the whole table, measured slower than the
+ * colliding linear hash. A missing-value part hashes by {@link MissingValue#hashCodeStable()}, so
+ * the hash is the same in every JVM.
  * </p>
  */
 final class ObjKey
@@ -35,11 +38,12 @@ final class ObjKey
     {
         parts = aParts;
         int h = 1;
-        for (Object part : aParts)
+        int last = aParts.length - 1;
+        for (int i = 0; i < last; i++)
         {
-            h = 31 * h + mix(partHash(part));
+            h = 31 * h + mix(partHash(aParts[i]));
         }
-        hash = h;
+        hash = last < 0 ? h : 31 * h + partHash(aParts[last]);
     }
 
 
