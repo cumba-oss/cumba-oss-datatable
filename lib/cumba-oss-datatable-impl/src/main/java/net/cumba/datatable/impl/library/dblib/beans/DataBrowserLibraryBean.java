@@ -1,5 +1,8 @@
 package net.cumba.datatable.impl.library.dblib.beans;
 
+// OSS-IDENTITY datatable-dblib: byte-identical in cumba-datatable and cumba-oss-datatable.
+// Edit in cumba-datatable, then copy; check_oss_identity.py fails on any divergence.
+
 import java.util.Map;
 import lombok.Builder;
 import lombok.EqualsAndHashCode;
@@ -18,6 +21,14 @@ import org.jspecify.annotations.Nullable;
 @Jacksonized
 public class DataBrowserLibraryBean
 {
+
+    /**
+     * The format version of the file (PLAN-library-groups-dblib-jdbc-databricks LGX-C2): absent or
+     * {@code 1} for a file without groups - every file before version 2 - and {@code 2} for a file
+     * with {@link #groups}. A writer emits it only with groups (LGX-D1), so a file without groups
+     * stays readable by every older reader.
+     */
+    private final @Nullable Integer version;
 
     /**
      * The name of the library.
@@ -82,5 +93,12 @@ public class DataBrowserLibraryBean
      * {@link net.cumba.datatable.library.ILibraryProvider#getLibraryAttribute( net.cumba.datatable.library.IDataTableLibrary, String)}.
      */
     private final @Nullable Map<String, String> attributes;
+
+    /**
+     * The library's groups (version 2 only): each with its own sources, sub-groups, settings and
+     * format catalog. The top-level {@link #sources} stay the members at the library's root; the
+     * member and column metadata stay top-level and keyed by URI, serving every group.
+     */
+    private final DataBrowserGroupBean @Nullable [] groups;
 
 }

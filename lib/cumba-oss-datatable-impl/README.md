@@ -30,6 +30,24 @@ contract module, which the conformance engine compiles against alone.
   via `META-INF/services/net.cumba.datatable.library.ILibrarySupplier` — makes
   the `.dblib` library format loadable through `LibraryProviderFactory`.
 
+## The `.dblib` format, versions 1 and 2
+
+A version 2 `.dblib` adds `"version": 2` and a nested `groups` array to the
+version 1 file; each group has its own `sources` and sub-`groups`, and its
+members carry the group path (`maxGroupDepth` is the declared tree's depth).
+`DataBrowserLibraryFiles` is the one reader, with the version gate: a file
+without `version` reads as before; `groups` without `"version": 2`, any other
+version, duplicated sibling groups, an unknown setting name and a source URI
+listed twice are refused, naming the file.
+
+A group's `settings` (`Define-XML`, `Standard`, `CT Packages`,
+`Use Standard Catalog`), `formatCatalogUris` and `formats` are **read, checked
+and ignored** here: this stack has no per-group settings and no group format
+catalogs, so a grouped `.dblib` validated through it (for example by
+`cumba-oss-corej-rest`) uses no per-group define or standard. The library,
+member, bean and reader classes are byte-identical with the internal stack
+(identity set `datatable-dblib`); the provider is a hand port.
+
 ## Dependencies
 
 | Module | Scope | Why |

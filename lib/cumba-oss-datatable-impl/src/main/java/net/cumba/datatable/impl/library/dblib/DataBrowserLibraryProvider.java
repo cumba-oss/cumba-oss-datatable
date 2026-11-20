@@ -1,6 +1,5 @@
 package net.cumba.datatable.impl.library.dblib;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.io.InputStream;
 import java.math.BigDecimal;
@@ -39,6 +38,13 @@ import org.jspecify.annotations.Nullable;
  * Provider that reads a {@code .dblib} JSON file and creates a {@link DataBrowserLibrary} instance.
  * Handles member listing delegation and column metadata resolution (including
  * {@code displayFormat}) from both internal and external sources.
+ * <p>
+ * A version 2 file declares groups ({@link DataBrowserLibraryFiles}, the one reader and its version
+ * gate): its members carry their group paths and {@link #maxGroupDepth} is the declared tree's
+ * depth. A group's {@code settings}, {@code formatCatalogUris} and {@code formats} are read and
+ * checked as the file's, then ignored here: this stack has no per-group settings or group catalogs
+ * (PLAN-library-groups-dblib-jdbc-databricks LGX-C15).
+ * </p>
  */
 @CustomLog
 public class DataBrowserLibraryProvider extends AbstractLibraryProvider
@@ -87,8 +93,7 @@ public class DataBrowserLibraryProvider extends AbstractLibraryProvider
     {
         try (InputStream in = URIHelper.openStream(aUri))
         {
-            DataBrowserLibraryBean bean = new ObjectMapper().readValue(in,
-                    DataBrowserLibraryBean.class);
+            DataBrowserLibraryBean bean = DataBrowserLibraryFiles.read(in, aUri);
 
             String resolvedName = ILibraryProvider.resolveLibraryName(aUri, aFileInfo, aProperties,
                     bean.getName());
@@ -120,8 +125,7 @@ public class DataBrowserLibraryProvider extends AbstractLibraryProvider
         {
             try (InputStream in = URIHelper.openStream(aUri))
             {
-                DataBrowserLibraryBean bean = new ObjectMapper().readValue(in,
-                        DataBrowserLibraryBean.class);
+                DataBrowserLibraryBean bean = DataBrowserLibraryFiles.read(in, aUri);
                 return bean.getName();
             }
         }
@@ -132,6 +136,16 @@ public class DataBrowserLibraryProvider extends AbstractLibraryProvider
                     "Failed to pre-load .dblib for default library name: {0}", aUri, ex);
             return null;
         }
+    }
+
+
+    /**
+     * The depth of the file's declared group tree (LGX-C5): {@code 0} for a version 1 file.
+     */
+    @Override
+    public int maxGroupDepth(IDataTableLibrary aLibrary)
+    {
+        return aLibrary instanceof DataBrowserLibrary dbLib ? dbLib.getDeclaredGroupDepth() : 0;
     }
 
 

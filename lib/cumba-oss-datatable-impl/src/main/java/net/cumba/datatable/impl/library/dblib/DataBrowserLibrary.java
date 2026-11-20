@@ -10,8 +10,10 @@ import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.stream.Stream;
 
 import lombok.CustomLog;
@@ -20,8 +22,11 @@ import lombok.NonNull;
 import net.cumba.datatable.help.CDT;
 import net.cumba.datatable.impl.library.AbstractDataTableLibrary;
 import net.cumba.datatable.impl.library.LibraryMemberComparator;
+import net.cumba.datatable.impl.library.dblib.beans.DataBrowserGroupBean;
 import net.cumba.datatable.impl.library.dblib.beans.DataBrowserLibraryBean;
 import net.cumba.datatable.impl.library.dblib.beans.DataBrowserSourceBean;
+import net.cumba.datatable.library.GroupPath;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A configurable library implementation that supports multiple source types including local files,
@@ -29,6 +34,16 @@ import net.cumba.datatable.impl.library.dblib.beans.DataBrowserSourceBean;
  * {@code .dblib} extension.
  * <p>
  * File system sources are re-evaluated on each member listing to reflect backend changes.
+ * </p>
+ * <p>
+ * A version 2 file declares groups (PLAN-library-groups-dblib-jdbc-databricks LGX-C5): each group's
+ * sources resolve as the top-level ones, their members carrying the group's path. Member URIs are
+ * unique in a version 2 listing (LGX-C6): a member a later source finds again - a directory source
+ * of one group and a file in that directory named by another - is kept where it was first declared
+ * (the root's sources first, then the groups depth-first in file order), and the listing's
+ * {@link #getListingNotes() notes} name the URI and both places. A version 1 file lists as it
+ * always did.
+ * </p>
  */
 @CustomLog
 public class DataBrowserLibrary extends AbstractDataTableLibrary
@@ -36,6 +51,9 @@ public class DataBrowserLibrary extends AbstractDataTableLibrary
 
     @Getter
     private final DataBrowserLibraryBean bean;
+
+    /** The notes of the latest listing (LGX-C6), replaced as a whole by every listing. */
+    private volatile List<String> listingNotes = List.of();
 
     /**
      * Create the library described by a parsed {@code .dblib} definition; its name and label are
@@ -64,33 +82,130 @@ public class DataBrowserLibrary extends AbstractDataTableLibrary
      * Resolves all configured sources to library members. File system paths are evaluated against
      * the current file system state on each call.
      *
-     * @return a stream of resolved library members, sorted by name.
+     * @return a stream of resolved library members, sorted by group path and name.
      * @throws IOException
      *             if an I/O error occurs during directory listing.
      */
     public Stream<DataBrowserMember> getMembers() throws IOException
     {
-        DataBrowserSourceBean[] sources = bean.getSources();
-        if (CDT.isEmptyOrNull(sources))
-        {
-            return Stream.empty();
-        }
-
         List<DataBrowserMember> members = new ArrayList<>();
-        for (DataBrowserSourceBean source : sources)
+        resolveSources(bean.getSources(), GroupPath.ROOT, members);
+        resolveGroups(bean.getGroups(), GroupPath.ROOT, members);
+        if (DataBrowserLibraryFiles.isVersion2(bean))
         {
-            if (source == null)
-            {
-                continue;
-            }
-            resolveSource(source, members);
+            members = withoutOverlaps(members);
         }
         members.sort(new LibraryMemberComparator());
         return members.stream();
     }
 
 
-    private void resolveSource(DataBrowserSourceBean aSource, List<DataBrowserMember> aMembers)
+    /**
+     * The notes of the latest {@link #getMembers() listing}: one line per member URI a later source
+     * found again (version 2 only, LGX-C6). Read without listing.
+     *
+     * @return the notes; empty for none.
+     */
+    public List<String> getListingNotes()
+    {
+        return listingNotes;
+    }
+
+
+    /**
+     * How deep the file's declared groups go: {@code 0} for a file without groups.
+     *
+     * @return the depth of the declared group tree.
+     */
+    public int getDeclaredGroupDepth()
+    {
+        return depth(bean.getGroups());
+    }
+
+
+    private static int depth(DataBrowserGroupBean @Nullable [] aGroups)
+    {
+        int max = 0;
+        if (aGroups != null)
+        {
+            for (DataBrowserGroupBean group : aGroups)
+            {
+                if (group != null)
+                {
+                    max = Math.max(max, 1 + depth(group.getGroups()));
+                }
+            }
+        }
+        return max;
+    }
+
+
+    private void resolveSources(DataBrowserSourceBean @Nullable [] aSources, GroupPath aPath,
+            List<DataBrowserMember> aMembers)
+    {
+        if (aSources == null)
+        {
+            return;
+        }
+        for (DataBrowserSourceBean source : aSources)
+        {
+            if (source == null)
+            {
+                continue;
+            }
+            resolveSource(source, aPath, aMembers);
+        }
+    }
+
+
+    private void resolveGroups(DataBrowserGroupBean @Nullable [] aGroups, GroupPath aParent,
+            List<DataBrowserMember> aMembers)
+    {
+        if (aGroups == null)
+        {
+            return;
+        }
+        for (DataBrowserGroupBean group : aGroups)
+        {
+            String name = group == null ? null : group.getName();
+            if (name == null || name.isBlank())
+            {
+                continue;
+            }
+            GroupPath path = aParent.child(name);
+            resolveSources(group.getSources(), path, aMembers);
+            resolveGroups(group.getGroups(), path, aMembers);
+        }
+    }
+
+
+    /**
+     * The members with every URI once, the first found kept (LGX-C6); sets the listing's notes.
+     */
+    private List<DataBrowserMember> withoutOverlaps(List<DataBrowserMember> aMembers)
+    {
+        Map<String, DataBrowserMember> first = new LinkedHashMap<>();
+        List<String> notes = new ArrayList<>();
+        for (DataBrowserMember member : aMembers)
+        {
+            String key = DataBrowserLibraryFiles.identityKey(member.getUri());
+            DataBrowserMember kept = first.putIfAbsent(key, member);
+            if (kept != null)
+            {
+                GroupPath keptAt = GroupPath.of(kept.getGroupPath());
+                notes.add(member.getUri() + " is found in " + DataBrowserLibraryFiles.where(keptAt)
+                        + " and in "
+                        + DataBrowserLibraryFiles.where(GroupPath.of(member.getGroupPath()))
+                        + "; it is listed in " + DataBrowserLibraryFiles.where(keptAt) + " only");
+            }
+        }
+        listingNotes = List.copyOf(notes);
+        return new ArrayList<>(first.values());
+    }
+
+
+    private void resolveSource(DataBrowserSourceBean aSource, GroupPath aPath,
+            List<DataBrowserMember> aMembers)
     {
         URI sourceUri;
         try
@@ -106,16 +221,16 @@ public class DataBrowserLibrary extends AbstractDataTableLibrary
 
         if ("file".equalsIgnoreCase(sourceUri.getScheme()))
         {
-            resolveFileSource(sourceUri, aSource, aMembers);
+            resolveFileSource(sourceUri, aSource, aPath, aMembers);
         }
         else
         {
-            resolveSingleMember(sourceUri, aSource, aMembers);
+            resolveSingleMember(sourceUri, aSource, aPath, aMembers);
         }
     }
 
 
-    private void resolveFileSource(URI aUri, DataBrowserSourceBean aSource,
+    private void resolveFileSource(URI aUri, DataBrowserSourceBean aSource, GroupPath aPath,
             List<DataBrowserMember> aMembers)
     {
         Path path;
@@ -141,7 +256,7 @@ public class DataBrowserLibrary extends AbstractDataTableLibrary
 
         if (Files.isDirectory(path))
         {
-            resolveDirectorySource(path, aMembers);
+            resolveDirectorySource(path, aPath, aMembers);
         }
         else
         {
@@ -162,7 +277,8 @@ public class DataBrowserLibrary extends AbstractDataTableLibrary
                     name = CDT.getBeforeLast(fileName, '.').toUpperCase(Locale.ROOT);
                 }
             }
-            aMembers.add(new DataBrowserMember(this, aUri, name, aSource.getLabel()));
+            aMembers.add(
+                    new DataBrowserMember(this, aUri, name, aSource.getLabel(), aPath.segments()));
         }
     }
 
@@ -189,7 +305,8 @@ public class DataBrowserLibrary extends AbstractDataTableLibrary
     }
 
 
-    private void resolveDirectorySource(Path aDirectory, List<DataBrowserMember> aMembers)
+    private void resolveDirectorySource(Path aDirectory, GroupPath aPath,
+            List<DataBrowserMember> aMembers)
     {
         try (DirectoryStream<Path> stream = Files.newDirectoryStream(aDirectory))
         {
@@ -200,7 +317,8 @@ public class DataBrowserLibrary extends AbstractDataTableLibrary
                     String fileName = entry.getFileName() != null ? entry.getFileName().toString()
                             : entry.toString();
                     String name = CDT.getBeforeLast(fileName, '.').toUpperCase(Locale.ROOT);
-                    aMembers.add(new DataBrowserMember(this, entry.toUri(), name, null));
+                    aMembers.add(new DataBrowserMember(this, entry.toUri(), name, null,
+                            aPath.segments()));
                 }
             }
         }
@@ -212,7 +330,7 @@ public class DataBrowserLibrary extends AbstractDataTableLibrary
     }
 
 
-    private void resolveSingleMember(URI aUri, DataBrowserSourceBean aSource,
+    private void resolveSingleMember(URI aUri, DataBrowserSourceBean aSource, GroupPath aPath,
             List<DataBrowserMember> aMembers)
     {
         String name = aSource.getName();
@@ -220,7 +338,7 @@ public class DataBrowserLibrary extends AbstractDataTableLibrary
         {
             name = aUri.toString();
         }
-        aMembers.add(new DataBrowserMember(this, aUri, name, aSource.getLabel()));
+        aMembers.add(new DataBrowserMember(this, aUri, name, aSource.getLabel(), aPath.segments()));
     }
 
 }
