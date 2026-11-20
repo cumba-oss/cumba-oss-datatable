@@ -50,5 +50,14 @@ Read-only CSV provider for the Cumba OSS data-table SPI. Built on
   `STRING` and keeps every cell's text. Unquoted cells keep the usual
   inference. Past the scanned rows the types are fixed, so a quoted number in
   a column already typed `DOUBLE` is parsed as that number.
+- **NaN and the infinities** (owner rulings IF-D4 / IF-D6, 2026-11-15): an
+  **unquoted** NaN or infinity token — `NaN`, `Inf`, `-Inf`, `+Inf`,
+  `Infinity`, `+Infinity`, `-Infinity`, in any case, as R (`Inf`, `NaN`) and
+  pandas (`inf`, `nan`) write them — reads as `MissingValue.NAN`, `POS_INF` or
+  `NEG_INF` in a `DOUBLE` column and is no type evidence either way. A quoted
+  token is text: text evidence in the scanned rows and `MIS_ERROR` past them
+  (owner, 2026-11-17: "quoted means text"). A literal that merely overflows a
+  double (`1e400`) is no infinity and stays `MIS_ERROR`; a signed `+NaN` /
+  `-NaN` is `NAN`.
 
 See the root [README](../../README.md) for project-wide context.

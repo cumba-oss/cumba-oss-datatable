@@ -1,6 +1,7 @@
 package net.cumba.datatable.provider.dsj;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -43,8 +44,14 @@ import org.junit.jupiter.params.provider.EnumSource;
  * 2026-11-10). Only a decimal column carries its values as strings, so only there is {@code ""} a
  * missing. Spaces only there is a real data error too (owner, CX-D48 O2: a JSON string where a
  * number belongs).</li>
- * <li>The TEXT {@code "NaN"} in a numeric column is {@code MIS_ERROR}: JSON has no NaN value
- * (owner, CX-D48 O6).</li>
+ * <li>A decimal column's string may spell a missing kind (owner ruling IF-D7, 2026-11-15: <i>"a
+ * decimal column with a string of Inf, +Inf, -Inf or NaN is allowed and any other missing value as
+ * well"</i>): {@code "Inf"} is {@code POS_INF}, {@code "-Inf"} {@code NEG_INF}, {@code "NaN"}
+ * {@code NAN}, {@code ".A"} {@code MIS_A}, {@code "NA"} {@code NA}, ... It supersedes CX-D48 O6
+ * there.</li>
+ * <li>The TEXT {@code "NaN"} / {@code "Inf"} in a NUMBER-typed column ({@code integer},
+ * {@code double}, {@code float}) stays {@code MIS_ERROR}: a string where a JSON number belongs
+ * (owner, CX-D48 O6, kept there).</li>
  * </ul>
  *
  * <p>
@@ -116,8 +123,72 @@ class DsjNumericMissingTest
             "[\"  \",\"  \",3,4,5.5,6.5,\"1960-01-02\",\"e\"]",
             // 7 -- spaces only where a JSON number is expected: a real violation (O2)
             "[\"1.5\",\"2.5\",\"  \",\"  \",\"  \",\"  \",\"1960-01-02\",\"f\"]",
-            // 8 -- the TEXT "NaN" in every numeric column: JSON has no NaN value (O6)
-            "[\"NaN\",\"NaN\",\"NaN\",\"NaN\",\"NaN\",\"NaN\",\"1960-01-02\",\"g\"]"
+            // 8 -- the TEXT "NaN" in every numeric column: the NaN kind in a decimal column
+            // (IF-D7), an error where a JSON number is expected (O6)
+            "[\"NaN\",\"NaN\",\"NaN\",\"NaN\",\"NaN\",\"NaN\",\"1960-01-02\",\"g\"]",
+            // 9 -- the TEXT "Inf" likewise, and in the character column, where it is text
+            "[\"Inf\",\"Inf\",\"Inf\",\"Inf\",\"Inf\",\"Inf\",\"1960-01-02\",\"Inf\"]",
+            // 10.. -- decimal strings spelling a missing kind (IF-D7), one pair per row
+            "[\"-Inf\",\"-Inf\",3,4,5.5,6.5,\"1960-01-02\",\"h\"]",
+            "[\"+Inf\",\"+Infinity\",3,4,5.5,6.5,\"1960-01-02\",\"i\"]",
+            "[\"nan\",\" Infinity\",3,4,5.5,6.5,\"1960-01-02\",\"j\"]",
+            "[\"inf\",\"-INFINITY\",3,4,5.5,6.5,\"1960-01-02\",\"k\"]",
+            "[\".A\",\".Z\",3,4,5.5,6.5,\"1960-01-02\",\"l\"]",
+            "[\".\",\"._\",3,4,5.5,6.5,\"1960-01-02\",\"m\"]",
+            "[\"NA\",\"None\",3,4,5.5,6.5,\"1960-01-02\",\"n\"]",
+            "[\"<ERR>\",\"<UKN>\",3,4,5.5,6.5,\"1960-01-02\",\"o\"]",
+            "[\"+NaN\",\"-NaN\",3,4,5.5,6.5,\"1960-01-02\",\"p\"]",
+            // 19 -- a decimal string that overflows a double: no source infinity (IF-Q3)
+            "[\"1e400\",\"-1e400\",3,4,5.5,6.5,\"1960-01-02\",\"q\"]",
+            // 20 -- near-tokens and a lower-case sentinel: text that is no number
+            "[\"Info\",\".a\",3,4,5.5,6.5,\"1960-01-02\",\"r\"]"
+    };
+
+    /**
+     * What the two decimal columns hold in the rows from {@link #ROW_NAN_TEXT} on: block row,
+     * {@code DEC} ({@code targetDataType=decimal}), {@code DECL} ({@code dataType=decimal} only).
+     */
+    private static final Object[][] DECIMAL_KINDS =
+    {
+            {
+                    8, MissingValue.NAN, MissingValue.NAN
+            },
+            {
+                    9, MissingValue.POS_INF, MissingValue.POS_INF
+            },
+            {
+                    10, MissingValue.NEG_INF, MissingValue.NEG_INF
+            },
+            {
+                    11, MissingValue.POS_INF, MissingValue.POS_INF
+            },
+            {
+                    12, MissingValue.NAN, MissingValue.POS_INF
+            },
+            {
+                    13, MissingValue.POS_INF, MissingValue.NEG_INF
+            },
+            {
+                    14, MissingValue.MIS_A, MissingValue.MIS_Z
+            },
+            {
+                    15, MissingValue.MIS, MissingValue.MIS__
+            },
+            {
+                    16, MissingValue.NA, MissingValue.None
+            },
+            {
+                    17, MissingValue.MIS_ERROR, MissingValue.MIS_UNKNOWN
+            },
+            {
+                    18, MissingValue.NAN, MissingValue.NAN
+            },
+            {
+                    19, MissingValue.MIS_ERROR, MissingValue.MIS_ERROR
+            },
+            {
+                    20, MissingValue.MIS_ERROR, MissingValue.MIS_ERROR
+            }
     };
 
     private static final int ROW_PRESENT = 0;
@@ -137,6 +208,8 @@ class DsjNumericMissingTest
     private static final int ROW_SPACES_NUMBER = 7;
 
     private static final int ROW_NAN_TEXT = 8;
+
+    private static final int ROW_INF_TEXT = 9;
 
     private static final int INT = 2;
 
@@ -364,17 +437,57 @@ class DsjNumericMissingTest
     }
 
 
+    /**
+     * <i>Pin</i> (CX-D48 O6, kept for a number-typed column): the text {@code "NaN"} or
+     * {@code "Inf"} where a JSON number is expected is a string in a number's place.
+     */
     @ParameterizedTest
     @EnumSource(Transport.class)
-    void theTextNanInANumericColumnIsAnError(Transport aTransport) throws IOException
+    void theTextNanOrInfInANumberTypedColumnIsAnError(Transport aTransport) throws IOException
     {
         IDataTable table = load(aTransport);
-        for (long row : rowsOf(ROW_NAN_TEXT))
+        for (int blockRow : new int[]
         {
-            for (int c = DEC; c <= FLT; c++)
+                ROW_NAN_TEXT, ROW_INF_TEXT
+        })
+        {
+            for (long row : rowsOf(blockRow))
             {
-                assertEquals(MissingValue.MIS_ERROR, table.getValue(row, c),
-                        COLUMNS[c][0] + ", row " + row);
+                for (int c = INT; c <= FLT; c++)
+                {
+                    assertEquals(MissingValue.MIS_ERROR, table.getValue(row, c),
+                            COLUMNS[c][0] + ", row " + row);
+                }
+            }
+        }
+        for (long row : rowsOf(ROW_INF_TEXT))
+        {
+            assertEquals("Inf", table.getValue(row, STR), "in a character column Inf is text");
+        }
+    }
+
+
+    /**
+     * IF-R10 (owner ruling IF-D7): a decimal column's string that spells a missing kind reads as
+     * that kind, in both shapes of a decimal column; a string that overflows a double, a near-token
+     * and a lower-case sentinel stay {@code MIS_ERROR}.
+     */
+    @ParameterizedTest
+    @EnumSource(Transport.class)
+    void aDecimalStringSpellingAMissingKindReadsAsThatKind(Transport aTransport) throws IOException
+    {
+        IDataTable table = load(aTransport);
+        assertEquals(BLOCK.length - ROW_NAN_TEXT, DECIMAL_KINDS.length,
+                "every row from the NaN text on is expected");
+        for (Object[] expected : DECIMAL_KINDS)
+        {
+            int blockRow = (Integer) expected[0];
+            for (long row : rowsOf(blockRow))
+            {
+                assertSame(expected[1], table.getValue(row, DEC),
+                        "targetDataType=decimal, block row " + blockRow + ", row " + row);
+                assertSame(expected[2], table.getValue(row, DECL),
+                        "decimal without targetDataType, block row " + blockRow + ", row " + row);
             }
         }
     }

@@ -457,9 +457,11 @@ public class DataValueSupport
         if (aValue instanceof String str && readsNotation(aType))
         {
             // A missing value's notation is read BEFORE the type's own parse (owner ruling #11,
-            // PLAN-databrowser-ui-test-campaign): "NaN" is R's NaN, not the number parse's bare
-            // NaN (which reads as MIS) nor the boolean parse's true. No other notation parses as
-            // a number, so for every other text the order changes nothing.
+            // PLAN-databrowser-ui-test-campaign): "NaN" is the NaN kind, not the number parse's
+            // bare NaN (which reads as MIS) nor the boolean parse's true, and "Infinity" /
+            // "-Infinity" are the infinity kinds, not the number parse's infinite double (owner
+            // rulings IF-D1 / IF-D5: they are missing values). No other notation parses as a
+            // number, so for every other text the order changes nothing.
             MissingValue byNotation = missingByNotation(str);
             if (byNotation != null)
             {
@@ -489,7 +491,13 @@ public class DataValueSupport
         {
             // here this is a STRING but should be wrapped into something else (e.g. LONG or DOUBLE)
 
-            // try to parse as missing by its constant's name (its notation was read above)
+            // try to parse as missing by its constant's name (its notation was read above); a
+            // retired name (R_NAN, NP_NAN) is the constant it was merged into
+            MissingValue retired = MissingValue.forRetiredName(str);
+            if (retired != null)
+            {
+                return new DataValueMissing(retired);
+            }
             try
             {
                 MissingValue mv = MissingValue.valueOf(str);
@@ -639,15 +647,19 @@ public class DataValueSupport
     /**
      * The missing value a text spells by its notation - the display string a person types and a
      * cell shows, of EVERY missing value: {@code .}, {@code ._}, {@code .A} &hellip; {@code .Z},
-     * {@code NA}, {@code NaN}, {@code None}, {@code np.nan}, {@code pd.NA}, {@code pd.NaT},
-     * {@code <UKN>} and {@code <ERR>} (owner ruling #11, 2026-11-15,
+     * {@code NA}, {@code NaN}, {@code -Inf}, {@code Inf}, {@code None}, {@code pd.NA},
+     * {@code pd.NaT}, {@code <UKN>} and {@code <ERR>} (owner ruling #11, 2026-11-15,
      * PLAN-databrowser-ui-test-campaign; it reverses the coordinator's U18-R10, which read only the
-     * SAS forms and {@code NA}). The parse used to read a missing value by its enum NAME only, so
-     * {@code "."} never parsed as missing. The match is exact - case and white space included
-     * ({@code "nan"} and {@code " NA"} are no notation): a caller that takes typed text trims it
-     * first. The enum name ({@code "MIS"}, {@code "MIS_A"}) is still read after the type's parse,
-     * for a caller that passes the name. No display string is another constant's name; {@code NA}
-     * and {@code None} are their own constant's name too.
+     * SAS forms and {@code NA}) - and the aliases {@link MissingValue#forValue(String)} reads:
+     * {@code np.nan} for {@code NaN}, {@code Infinity} / {@code +Infinity} / {@code +Inf} for
+     * {@code Inf}, {@code -Infinity} for {@code -Inf}. The parse used to read a missing value by
+     * its enum NAME only, so {@code "."} never parsed as missing. The match is exact - case and
+     * white space included ({@code "nan"}, {@code "inf"} and {@code " NA"} are no notation): a
+     * caller that takes typed text trims it first. The enum name ({@code "MIS"}, {@code "MIS_A"},
+     * {@code "NAN"}) is still read after the type's parse, for a caller that passes the name, and
+     * so are the retired names {@code "R_NAN"} and {@code "NP_NAN"} (as {@code NAN}). No display
+     * string is another constant's name; {@code NA} and {@code None} are their own constant's name
+     * too.
      *
      * @param aText
      *            the text, taken as it is (not trimmed).
@@ -684,10 +696,16 @@ public class DataValueSupport
         if (aValue instanceof String str)
         {
             // try to parse String as missing: first by its notation, then by its constant's name
+            // (a retired name is the constant it was merged into)
             MissingValue byNotation = missingByNotation(str);
             if (byNotation != null)
             {
                 return new DataValueMissing(byNotation);
+            }
+            MissingValue retired = MissingValue.forRetiredName(str);
+            if (retired != null)
+            {
+                return new DataValueMissing(retired);
             }
             try
             {

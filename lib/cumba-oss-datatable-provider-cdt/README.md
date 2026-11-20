@@ -66,6 +66,14 @@ is (the shared `DataTableMetaSupport`):
   `cumba-datatable` (identity set `datatable-column-meta`) — serialises a
   table back to `.cdt` for the rule-test tooling (`cumba-oss-corej-ruletest`
   `CdtLoader`, `ScenarioCapture`).
+- **NaN and the infinities** (owner rulings IF-D4 / IF-D6, 2026-11-15): a
+  `Num` column — and only a `Num` column — holds `MissingValue.NAN`,
+  `NEG_INF` and `POS_INF` as the unquoted tokens `NaN`, `-Inf` and `Inf`; the
+  reader takes them in any case and also as `+Inf`, `Infinity`, `+Infinity`,
+  `-Infinity`, and a signed `+NaN` as `NAN`. A literal that merely overflows a
+  double (`1e400`) is `MIS_ERROR`. In a `Char` column the same text is text;
+  `CdtWriter` writes a kind there as `.`, and in a `Date` / `Time` /
+  `DateTime` column as `.` with one warning per column.
 - The module's JaCoCo line and Pitest floors are set in its `pom.xml`.
 
 See the root [README](../../README.md) for project-wide context.

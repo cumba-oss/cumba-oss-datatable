@@ -1,6 +1,7 @@
 package net.cumba.datatable.provider.sas.sas7bdat;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -117,6 +118,64 @@ class BdatVarParserTest
                 bits(parser.parseDouble(bytes(0xFFFF_8000_0000_0000L))), "and with its 0x80 alias");
         assertEquals(bits(MissingValue.MIS.asDouble()),
                 bits(parser.parseDouble(bytes(0xFFFF_FE00_0000_0000L))), "SAS '.' is MIS as ever");
+    }
+
+
+    /**
+     * ReadStat's tag scheme (the library behind R's {@code haven}): the tag byte is the complement
+     * of the missing's ASCII character &mdash; {@code ~'.'} = {@code 0xD1}, {@code ~'_'} =
+     * {@code 0xA0}, {@code ~'A'}..{@code ~'Z'} = {@code 0xBE}..{@code 0xA5} &mdash; where SAS
+     * writes the complement of 1, 0, 2..27. {@code 0x7FF8D10000000000} is what
+     * {@code haven::write_sas} stores for every {@code NA} (measured, haven 2.5.5); it read
+     * {@code MIS_UNKNOWN} until 2026-11-19, so every missing cell of a haven-written file showed
+     * {@code <UKN>}. The neighbours of each tag are no tag of either scheme and stay unknown.
+     */
+    @Test
+    void readStatsAsciiTagSchemeIsDecoded()
+    {
+        BdatVarParser parser = createNumericParser(0, 8, ByteOrder.BIG_ENDIAN);
+        assertEquals(bits(MissingValue.MIS.asDouble()),
+                bits(parser.parseDouble(bytes(0x7FF8_D100_0000_0000L))), "haven's '.'");
+        assertEquals(bits(MissingValue.MIS__.asDouble()),
+                bits(parser.parseDouble(bytes(0x7FF8_A000_0000_0000L))), "~'_'");
+        assertEquals(bits(MissingValue.MIS_A.asDouble()),
+                bits(parser.parseDouble(bytes(0x7FF8_BE00_0000_0000L))), "~'A'");
+        assertEquals(bits(MissingValue.MIS_B.asDouble()),
+                bits(parser.parseDouble(bytes(0x7FF8_BD00_0000_0000L))), "~'B'");
+        assertEquals(bits(MissingValue.MIS_Z.asDouble()),
+                bits(parser.parseDouble(bytes(0x7FF8_A500_0000_0000L))), "~'Z'");
+        assertEquals(bits(MissingValue.MIS.asDouble()),
+                bits(parser.parseDouble(bytes(0xFFFF_D100_0000_0000L))),
+                "on SAS's own prefix too: only the tag byte names the missing");
+        for (long neighbour : new long[]
+        {
+                0x7FF8_D000_0000_0000L, 0x7FF8_D200_0000_0000L, 0x7FF8_A100_0000_0000L,
+                0x7FF8_9F00_0000_0000L, 0x7FF8_BF00_0000_0000L, 0x7FF8_A400_0000_0000L
+        })
+        {
+            assertEquals(bits(MissingValue.MIS_UNKNOWN.asDouble()),
+                    bits(parser.parseDouble(bytes(neighbour))), Long.toHexString(neighbour));
+        }
+    }
+
+
+    /**
+     * An IEEE infinity is the payload of its kind (owner rulings IF-D4 / IF-D6, 2026-11-15; it was
+     * {@code MIS_ERROR}'s under B2-Q1), which both store sites decode with
+     * {@code MissingValue.forNaN}; the largest finite doubles stay numbers.
+     */
+    @Test
+    void anInfinityIsThePayloadOfItsKind()
+    {
+        BdatVarParser parser = createNumericParser(0, 8, ByteOrder.BIG_ENDIAN);
+        double positive = parser.parseDouble(bytes(0x7FF0_0000_0000_0000L));
+        double negative = parser.parseDouble(bytes(0xFFF0_0000_0000_0000L));
+        assertEquals(bits(MissingValue.POS_INF.asDouble()), bits(positive));
+        assertEquals(bits(MissingValue.NEG_INF.asDouble()), bits(negative));
+        assertSame(MissingValue.POS_INF, MissingValue.forNaN(positive));
+        assertSame(MissingValue.NEG_INF, MissingValue.forNaN(negative));
+        assertEquals(Double.MAX_VALUE, parser.parseDouble(bytes(bits(Double.MAX_VALUE))));
+        assertEquals(-Double.MAX_VALUE, parser.parseDouble(bytes(bits(-Double.MAX_VALUE))));
     }
 
 

@@ -44,6 +44,13 @@ and Apache POI.
   blank text (`""`, spaces only, a formula whose cached result is `""`) and
   the text `NA` are no evidence; `.` is text. In a text column an error cell
   shows its code.
+- **NaN and the infinities** (owner rulings IF-D4 / IF-D6, 2026-11-15): Excel
+  has no infinity and no NaN, so a sheet holds one only as a text cell: in a
+  numeric column the text `NaN`, `Inf`, `-Inf`, `+Inf`, `Infinity`,
+  `+Infinity` or `-Infinity` (any case; pandas writes `inf`) reads as
+  `MissingValue.NAN`, `POS_INF` or `NEG_INF`, and for type inference such a
+  cell is no evidence. A number that merely overflows a double (a stored
+  `1E+400`, the text `1e400`) is no infinity and stays `MIS_ERROR`.
 - **Number formats** (`PLAN-xlsx-format-catalog`): a numeric column whose
   sampled data cells all carry the same Excel number format gets the SAS
   display format `ExcelFormatMapping` maps it to, and its values are converted

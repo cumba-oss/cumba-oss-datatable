@@ -117,6 +117,51 @@ class CsvRecordReaderTest
 
 
     /**
+     * A NaN / infinity token cell is flagged past the sample like a sentinel (owner, 2026-11-17:
+     * <i>"quoted means text"</i>): unquoted it is the kind, quoted it is text. A record is re-read
+     * only when it holds a token AND a quote character -- a token-free record with quotes, and a
+     * token record without any, cost no second parse.
+     */
+    @Test
+    void tokenCellsAreFlaggedAndOnlyTheirRecordsWithAQuoteAreReRead()
+    {
+        CsvRecordReader r = reader("x,NaN\n\"x\",1.5\n\"x\",-inf\ny,\"NaN\"\nz,\" Infinity \"\n");
+        try
+        {
+            CsvRecord bare = Objects.requireNonNull(r.next());
+            assertEquals(0, r.reReadCount(), "a token, no quote character: nothing to re-read");
+            assertSame(MissingValue.NAN, bare.getUnquotedNumberToken(1));
+
+            CsvRecord noToken = Objects.requireNonNull(r.next());
+            assertEquals(0, r.reReadCount(), "a quote, no flagged cell: nothing to re-read");
+            assertNull(noToken.getUnquotedNumberToken(1));
+
+            CsvRecord beside = Objects.requireNonNull(r.next());
+            assertEquals(1, r.reReadCount(), "a token beside a quoted cell");
+            assertFalse(beside.isQuoted(1));
+            assertSame(MissingValue.NEG_INF, beside.getUnquotedNumberToken(1),
+                    "the unquoted token stays the kind");
+
+            CsvRecord quoted = Objects.requireNonNull(r.next());
+            assertEquals(2, r.reReadCount());
+            assertTrue(quoted.isQuoted(1));
+            assertNull(quoted.getUnquotedNumberToken(1), "a quoted token is text");
+            assertEquals("NaN", quoted.getValue(1));
+
+            CsvRecord padded = Objects.requireNonNull(r.next());
+            assertEquals(3, r.reReadCount(), "the quote does not touch the token");
+            assertTrue(padded.isQuoted(1));
+            assertNull(padded.getUnquotedNumberToken(1));
+            assertNull(r.next());
+        }
+        finally
+        {
+            r.stopParsing();
+        }
+    }
+
+
+    /**
      * K7c: a record of the type-guessing sample has EVERY quoted cell flagged -- a quoted empty
      * value included -- and is re-read only when its raw text holds the quote character at all. A
      * record past the sample keeps the cheaper sentinel-only reading.

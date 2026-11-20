@@ -41,6 +41,8 @@ import org.jspecify.annotations.Nullable;
 public final class CdtWriter
 {
 
+    private static final System.Logger LOGGER = System.getLogger(CdtWriter.class.getName());
+
     /** The fence used to open and close every data block. */
     public static final String FENCE = CdtFence.DEFAULT;
 
@@ -315,6 +317,9 @@ public final class CdtWriter
     {
         int colCount = aMeta.getColumnCount();
         long rowCount = aTable.getRowCount();
+        // One warning per column whose NaN / infinity cells the format cannot spell (a date, time
+        // or date-time column): set on the column's first such cell.
+        boolean[] nonFiniteWarned = new boolean[colCount];
         for (long r = 0; r < rowCount; r++)
         {
             StringBuilder row = new StringBuilder(64);
@@ -325,6 +330,16 @@ public final class CdtWriter
                     row.append(" | ");
                 }
                 Object raw = extractRaw(aTable.getValue(r, c));
+                if (!nonFiniteWarned[c] && raw instanceof MissingValue mv && isNonFiniteKind(mv)
+                        && isTemporal(aKinds[c]))
+                {
+                    nonFiniteWarned[c] = true;
+                    LOGGER.log(System.Logger.Level.WARNING,
+                            "CDT export: column {0} holds NaN or infinity values, which a {1} "
+                                    + "column cannot hold; they are written as the missing value "
+                                    + "\".\" (first at row {2})",
+                            aMeta.getColumn(c).getName(), aKinds[c], Long.toString(r));
+                }
                 String rendered = renderValue(raw, aKinds[c], r, aMeta.getColumn(c).getName());
                 // A MissingValue renders as its bare sentinel (".", "._", ".A"...) and must NOT be
                 // quoted - quoting it is exactly how it would read back as a literal dot. Every
@@ -446,7 +461,7 @@ public final class CdtWriter
         }
         if (aValue instanceof MissingValue mv)
         {
-            return renderMissing(mv);
+            return renderMissing(mv, aKind);
         }
         return switch (aKind)
         {
@@ -460,12 +475,23 @@ public final class CdtWriter
 
 
     /**
-     * Render a missing value as the {@code .cdt} sentinel that reads back as the same constant: its
-     * own display string for the 28 SAS forms ({@code .}, {@code ._}, {@code .A}..{@code .Z}).
+     * Render a missing value as the {@code .cdt} text that reads back as the same constant: its own
+     * display string for the 28 SAS forms ({@code .}, {@code ._}, {@code .A}..{@code .Z}), and
+     * &mdash; in a <b>Num</b> column only &mdash; the unquoted token {@code NaN}, {@code -Inf} or
+     * {@code Inf} for {@link MissingValue#NAN}, {@link MissingValue#NEG_INF} and
+     * {@link MissingValue#POS_INF}, which the reader's Num arm reads back as the kind (owner
+     * rulings IF-D4, 2026-11-15, and PLAN-feature-infinity-missing-values IF-C7).
      *
      * <p>
-     * The format has no spelling for the non-SAS constants {@link MissingValue#NA}, {@code None},
-     * {@code np.nan}, {@code pd.NA}, {@code pd.NaT}, {@code <UKN>} and {@code <ERR>}, and must not
+     * Everywhere else those three degrade to the generic {@code .}: in a <b>Char</b> column a token
+     * would read back as text, and the <b>Date / Time / DateTime</b> arms read no token at all
+     * &mdash; one there would fail the whole file on load (the writer warns once per such column,
+     * {@code writeRows}).
+     * </p>
+     *
+     * <p>
+     * The format has no spelling for the other non-SAS constants {@link MissingValue#NA},
+     * {@code None}, {@code pd.NA}, {@code pd.NaT}, {@code <UKN>} and {@code <ERR>}, and must not
      * borrow their display strings: {@code NA} is a legitimate CDISC null-flavour <em>value</em> in
      * character data, so writing it would turn a missing cell into a real one. They degrade to the
      * generic {@code .} — the flavour is lost, the missingness is not. Before this method existed
@@ -473,10 +499,28 @@ public final class CdtWriter
      * column silently became the empty string.
      * </p>
      */
-    private static String renderMissing(MissingValue aValue)
+    private static String renderMissing(MissingValue aValue, CdtKind aKind)
     {
         String text = aValue.getDisplayString();
+        if (aKind == CdtKind.NUM && isNonFiniteKind(aValue))
+        {
+            return text;
+        }
         return CdtValues.isMissingSentinel(text) ? text : MissingValue.MIS.getDisplayString();
+    }
+
+
+    /** Whether the constant is one of the three kinds a Num column spells as a token. */
+    private static boolean isNonFiniteKind(MissingValue aValue)
+    {
+        return aValue == MissingValue.NAN || aValue == MissingValue.NEG_INF
+                || aValue == MissingValue.POS_INF;
+    }
+
+
+    private static boolean isTemporal(CdtKind aKind)
+    {
+        return aKind == CdtKind.DATE || aKind == CdtKind.TIME || aKind == CdtKind.DATETIME;
     }
 
 

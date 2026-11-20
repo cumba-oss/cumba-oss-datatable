@@ -49,10 +49,17 @@ Missing and malformed cells (owner rulings 2026-09-25 and CX-D48, 2026-11-10):
 - In a decimal column (`dataType` or `targetDataType` is `decimal`; its values are JSON strings) an
   empty or blank string is `MissingValue.MIS` too: Dataset-JSON has no other way to write a missing
   decimal.
+- In a decimal column a string may also spell a missing kind (owner ruling IF-D7, 2026-11-15): a
+  `MissingValue` display string or alias, exactly (`"."`, `".A"`, `"NA"`, `"NaN"`, `"Inf"`,
+  `"+Inf"`, `"-Inf"`, `"<ERR>"`, ...), or a NaN / infinity token in any case, as another tool writes
+  it (`"nan"`, `"inf"`, `"-Infinity"`). It is read as that kind - `"Inf"` as `POS_INF`, `"-Inf"` as
+  `NEG_INF`, `"NaN"` as `NAN`. A decimal string that merely overflows a double (`"1e400"`) is no
+  infinity and stays `MIS_ERROR`.
 - A present value that violates the column type is `MissingValue.MIS_ERROR` in that cell, never a
   failed load: an unparseable or misplaced-comma decimal string (`"abc"`, `"1,5"`), an empty or
   blank string where a JSON number is expected (`integer`, `float`, `double`), the text `"NaN"`
-  (JSON has no NaN value), a non-finite or inexact number, a non-boolean in a `boolean` column, a
+  or `"Inf"` in such a number-typed column (a string is no JSON number), a non-finite or inexact
+  number, a non-boolean in a `boolean` column, a
   date the mapper cannot read.
 - A blank string in a date / time column mapped to a SAS number is `MIS`.
 - An empty string in a character column stays `""` (distinct from a `null`, `MIS`).

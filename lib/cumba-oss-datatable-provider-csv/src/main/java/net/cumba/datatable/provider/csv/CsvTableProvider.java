@@ -768,8 +768,13 @@ public class CsvTableProvider extends AbstractDataTableProvider
                 // above). ⚠ CX-D48 (owner, 2026-11-10): an unquoted NA, as R and pandas write a
                 // missing number, is missing too -- no evidence either way, where it used to veto
                 // a numeric column and turn every number in it into text.
+                //
+                // ⚠ An unquoted NaN / infinity token (NaN, Inf, -Infinity, ... as R and pandas
+                // write them) is a missing kind of a numeric column and so no evidence either way
+                // as well (owner rulings IF-D4, 2026-11-15): Inf used to veto a numeric column,
+                // so an exported column holding one reopened as text.
                 boolean blankOrDot = CDT.isBlankOrNull(cell) || row.getUnquotedMissing(i) != null
-                        || row.isUnquotedNa(i);
+                        || row.isUnquotedNa(i) || row.getUnquotedNumberToken(i) != null;
                 if (!blankOrDot)
                 {
                     sawNumericEvidence = true;
@@ -922,27 +927,36 @@ public class CsvTableProvider extends AbstractDataTableProvider
          * is no value.</li>
          * <li>An unquoted {@code NA} is {@code MIS}, as R and pandas write a missing number
          * (CX-D48); a quoted {@code "NA"} is text (K7c), so {@code MIS_ERROR} below.</li>
-         * <li>A number is that number; {@code "NaN"} is {@code MIS} (owner ruling BNM E5, a bare
-         * NaN is {@code MIS}).</li>
+         * <li>An unquoted NaN / infinity <b>token</b> &mdash; {@code NaN}, {@code Inf},
+         * {@code -Inf}, {@code +Inf}, {@code Infinity}, {@code -Infinity} in any case, as R and
+         * pandas write them &mdash; is its missing kind: {@link MissingValue#NAN},
+         * {@link MissingValue#POS_INF}, {@link MissingValue#NEG_INF} (owner rulings IF-D4 / IF-D6,
+         * 2026-11-15; they supersede BNM E5's {@code MIS} for {@code NaN} and RVS OQ2's
+         * {@code MIS_ERROR} for an infinity token). A quoted token is text, so {@code MIS_ERROR}
+         * (owner, 2026-11-17: <i>"quoted means text"</i>).</li>
+         * <li>A number is that number. A signed NaN ({@code +NaN}), which only the number parse
+         * reads, is {@code NAN}.</li>
          * <li>Anything else is a value present but not readable as a number, so
          * {@link MissingValue#MIS_ERROR} (owner ruling BNM-F7, 2026-10-12: <i>"same here, should
          * already be aligned if not, then yes MIS_ERROR."</i>), as SAS and Dataset-JSON store it:
-         * text that does not parse, a QUOTED value that is blank, a sentinel or {@code "NA"} (any
-         * quoted value is text, K7c; owner, CX-D48 O1, 2026-11-10: a quoted blank past the sample
-         * is a data defect), and a number whose parsed value is infinite -- {@code "Infinity"},
-         * {@code "-Infinity"} and an overflowing literal such as {@code "1e400"} alike (owner,
-         * 2026-10-12: <i>"Should CSV/XLSX text Infinity also become MIS_ERROR: yes."</i>).</li>
+         * text that does not parse, a QUOTED value that is blank, a sentinel, {@code "NA"} or a
+         * token (any quoted value is text, K7c; owner, CX-D48 O1, 2026-11-10: a quoted blank past
+         * the sample is a data defect), and a number whose parsed value <b>overflows</b> to an
+         * infinity, such as {@code "1e400"} (owner ruling IF-Q3, 2026-11-16: <i>"yes stay an
+         * error."</i> &mdash; an overflow is no source infinity).</li>
          * </ul>
-         * The quote flag of a blank, a sentinel and an {@code NA} cell is exact past the sample:
-         * {@link CsvRecordReader} re-reads a record holding one next to its quoted trace.
+         * The quote flag of a blank, a sentinel, an {@code NA} and a token cell is exact past the
+         * sample: {@link CsvRecordReader} re-reads a record holding one next to its quoted trace.
          */
         private static Object numericCell(CsvRecord aRow, int aColumnIndex)
         {
             String text = aRow.getValue(aColumnIndex);
             if (aRow.isQuoted(aColumnIndex))
             {
-                // K7c: a quoted value is text; a blank or sentinel one cannot be a number.
-                if (CDT.isBlankOrNull(text) || CsvRecord.isMissingSentinel(text))
+                // K7c: a quoted value is text; a blank, a sentinel or a NaN / infinity token
+                // cannot be a number.
+                if (CDT.isBlankOrNull(text) || CsvRecord.isMissingSentinel(text)
+                        || CsvRecord.isNumberToken(text))
                 {
                     return MissingValue.MIS_ERROR;
                 }
@@ -956,6 +970,15 @@ public class CsvTableProvider extends AbstractDataTableProvider
                 // CX-D48: an unquoted NA in a numeric column is the normal missing.
                 return MissingValue.MIS;
             }
+            else
+            {
+                // Asked BEFORE the parse: that is how Infinity is told from an overflowing 1e400.
+                MissingValue token = MissingValue.forNumberToken(text);
+                if (token != null)
+                {
+                    return token;
+                }
+            }
             double parsed;
             try
             {
@@ -967,7 +990,7 @@ public class CsvTableProvider extends AbstractDataTableProvider
             }
             if (Double.isNaN(parsed))
             {
-                return MissingValue.MIS;
+                return MissingValue.NAN;
             }
             return Double.isInfinite(parsed) ? MissingValue.MIS_ERROR : parsed;
         }

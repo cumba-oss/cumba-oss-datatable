@@ -571,15 +571,15 @@ class DsjTableProviderNumericAndMalformedValueTest
 
 
     @Test
-    void nonFiniteLenientNumericStringBecomesMisErrorNotARawValue(@TempDir Path tmp)
+    void nonFiniteDecimalStringIsItsMissingKindNotARawValueAndAnOverflowAnError(@TempDir Path tmp)
         throws IOException
     {
-        // "NaN"/"Infinity" both parse successfully via Double.parseDouble -- they must not be
-        // stored as literal non-finite data. This is deliberately NOT a claim about what a
-        // Dataset-JSON WRITER should emit for a missing value (open question, out of scope for
-        // this module) -- it is a READER-side robustness fix: neither string represents real
-        // numeric data, so neither may be treated as though it does, independent of why the
-        // string is there.
+        // "NaN" / "Infinity" both parse successfully via Double.parseDouble -- they must not be
+        // stored as literal non-finite data. In a DECIMAL column, whose values are strings, they
+        // are the missing kinds a source NaN / infinity reads as (owner ruling IF-D7, 2026-11-15;
+        // MIS_ERROR until then). A decimal string that merely overflows a double is no source
+        // infinity and stays MIS_ERROR (owner ruling IF-Q3): the token is asked before the parse,
+        // after which "Infinity" and "1e400" are the same double.
         String json = """
                 {
                   "datasetJSONCreationDateTime": "2026-09-08T10:00:00",
@@ -587,13 +587,15 @@ class DsjTableProviderNumericAndMalformedValueTest
                   "itemGroupOID": "IG.LEN4",
                   "name": "LEN4",
                   "label": "Non-finite numeric strings",
-                  "records": 2,
+                  "records": 4,
                   "columns": [
                     {"itemOID": "IT.VAL", "name": "VAL", "label": "Value", "dataType": "decimal"}
                   ],
                   "rows": [
                     ["NaN"],
-                    ["Infinity"]
+                    ["Infinity"],
+                    ["-Infinity"],
+                    ["1e400"]
                   ]
                 }
                 """;
@@ -601,8 +603,10 @@ class DsjTableProviderNumericAndMalformedValueTest
 
         IDataTable table = new DsjTableProvider().provide(uri, DsjProviderSupplier.FI_DSJ_JSON);
 
-        assertEquals(MissingValue.MIS_ERROR, table.getValue(0, 0));
-        assertEquals(MissingValue.MIS_ERROR, table.getValue(1, 0));
+        assertEquals(MissingValue.NAN, table.getValue(0, 0));
+        assertEquals(MissingValue.POS_INF, table.getValue(1, 0));
+        assertEquals(MissingValue.NEG_INF, table.getValue(2, 0));
+        assertEquals(MissingValue.MIS_ERROR, table.getValue(3, 0));
     }
 
     // ---- A syntactically valid but out-of-range JSON number token (Number-branch, not string) -

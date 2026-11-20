@@ -220,7 +220,7 @@ class ParquetTableProviderCoverageTest
 
 
     @Test
-    void testNaNDoubleProducesMissing() throws Exception
+    void testNaNDoubleProducesTheNanKind() throws Exception
     {
         MessageType schema = Types.buildMessage().optional(PrimitiveTypeName.DOUBLE).named("DBL")
                 .named("table");
@@ -235,25 +235,25 @@ class ParquetTableProviderCoverageTest
         IDataTable table = provider.provide(file.toUri(), ParquetProviderSupplier.FI_PARQUET);
 
         assertTrue(table.getRow(0).getDataValue(0).isMissingOrInvalid());
-        // ⭐ The marker, not only missingness: isMissingOrInvalid() could not fail on the defect
-        // PLAN-bare-nan-is-mis fixed (a bare NaN read MIS_UNKNOWN). Owner ruling E5: "NaN should
-        // get mis".
-        assertSame(MissingValue.MIS,
+        // ⭐ The marker, not only missingness: isMissingOrInvalid() cannot tell the kinds apart.
+        // Owner rulings IF-D1 / IF-D4 (2026-11-15): Parquet holds a NaN, so it is the NaN kind
+        // (it read MIS under ruling E5, and MIS_UNKNOWN before PLAN-bare-nan-is-mis).
+        assertSame(MissingValue.NAN,
                 DataValueSupport.getMissingValue(table.getRow(0).getDataValue(0)));
-        assertSame(MissingValue.MIS, table.getValue(0, 0));
+        assertSame(MissingValue.NAN, table.getValue(0, 0));
         assertEquals(1.25, (double) table.getValue(1, 0), 0.001);
     }
 
 
     /**
-     * Owner ruling B2-Q1 (2026-10-16, <i>"yes MIS_ERROR"</i>): an infinity is no real value, so a
-     * Parquet {@code DOUBLE} or {@code FLOAT} {@code ±Infinity} loads as
-     * {@link MissingValue#MIS_ERROR} (R writes {@code -Inf} routinely, e.g. {@code max()} over an
-     * all-{@code NA} vector). NaN keeps its arm ({@link #testNaNDoubleProducesMissing()}); the
+     * Owner rulings IF-D4 / IF-D6 (2026-11-15; they supersede B2-Q1's {@code MIS_ERROR}): a Parquet
+     * {@code DOUBLE} or {@code FLOAT} {@code ±Infinity} loads as {@link MissingValue#POS_INF} /
+     * {@link MissingValue#NEG_INF} (R writes {@code -Inf} routinely, e.g. {@code max()} over an
+     * all-{@code NA} vector). NaN keeps its arm ({@link #testNaNDoubleProducesTheNanKind()}); the
      * largest finite values stay data.
      */
     @Test
-    void testInfinityLoadsAsAnError() throws Exception
+    void testInfinityLoadsAsItsMissingKind() throws Exception
     {
         MessageType schema = Types.buildMessage().optional(PrimitiveTypeName.DOUBLE).named("DBL")
                 .optional(PrimitiveTypeName.FLOAT).named("FLT").named("table");
@@ -277,13 +277,23 @@ class ParquetTableProviderCoverageTest
         ParquetTableProvider provider = new ParquetTableProvider();
         IDataTable table = provider.provide(file.toUri(), ParquetProviderSupplier.FI_PARQUET);
 
+        // DBL holds +Inf then -Inf, FLT the other way round: the sign is read, not the position.
+        MissingValue[][] expected =
+        {
+                {
+                        MissingValue.POS_INF, MissingValue.NEG_INF
+                },
+                {
+                        MissingValue.NEG_INF, MissingValue.POS_INF
+                }
+        };
         for (int c = 0; c < 2; c++)
         {
             for (int r = 0; r < 2; r++)
             {
-                assertSame(MissingValue.MIS_ERROR, table.getValue(r, c),
+                assertSame(expected[c][r], table.getValue(r, c),
                         "row " + r + ", column " + c + " holds an infinity");
-                assertSame(MissingValue.MIS_ERROR,
+                assertSame(expected[c][r],
                         DataValueSupport.getMissingValue(table.getRow(r).getDataValue(c)));
             }
         }

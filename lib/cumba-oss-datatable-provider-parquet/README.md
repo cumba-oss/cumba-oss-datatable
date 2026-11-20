@@ -38,6 +38,9 @@ Read-only Parquet provider for the Cumba OSS data-table SPI, built on the
 - No exporter and no jrdata-based R-metadata decoding are included.
   Cumba-native column labels are still read from the `cumba:meta` blob
   by `ParquetMetadataCodec`.
+- A `DOUBLE` / `FLOAT` NaN or infinity is read as its missing kind —
+  `MissingValue.NAN`, `POS_INF`, `NEG_INF` (`MissingValue.forNonFinite`; owner
+  rulings IF-D4 / IF-D6, 2026-11-15), never `MIS_ERROR`.
 - The Java package is `…provider.parquet`; it was `…provider.parquet2`
   upstream and was renamed on migration so package and artifactId agree.
 

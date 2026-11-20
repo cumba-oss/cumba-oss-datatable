@@ -812,6 +812,12 @@ public class DsjTableProvider extends AbstractDataTableProvider
         /** Per column: whether it is a Dataset-JSON decimal column ({@link #isDecimalColumn}). */
         private final boolean[] decimalColumns;
 
+        /**
+         * The letters of a signed NaN ({@code +NaN}, {@code -NaN}) after its sign, in the one
+         * spelling {@link Double#parseDouble(String)} reads.
+         */
+        private static final String SIGNED_NAN = "NaN";
+
         DsjTableDataParser(@NonNull DataTableMeta aMeta, IDataTypeMapper[] aTypeMappers)
         {
             super(DsjTableProvider.this, aMeta);
@@ -848,6 +854,22 @@ public class DsjTableProvider extends AbstractDataTableProvider
                 // double) is a real data error and stays MIS_ERROR (same ruling, its edge case).
                 boolean missing = raw == null
                         || (isDecimal && raw instanceof String rs && rs.isBlank());
+
+                // ⭐ A decimal column's STRING may also spell a missing kind (owner ruling IF-D7,
+                // 2026-11-15: "a decimal column with a string of Inf, +Inf, -Inf or NaN is allowed
+                // and any other missing value as well"): asked BEFORE the mapper, whose Double
+                // parse reads "Infinity" exactly as it reads an overflowing "1e400".
+                // ⚠ Only a STRING in a DECIMAL column. A string where a JSON NUMBER belongs
+                // (integer, float, double) stays MIS_ERROR, and so does a bare JSON NaN / Infinity
+                // token, which the lenient parser hands over as a Number (CX-D48 O6, kept there).
+                MissingValue kind = !missing && isDecimal && raw instanceof String rs
+                        ? decimalMissingKind(rs)
+                        : null;
+                if (kind != null)
+                {
+                    aDataColumn.addElement(kind);
+                    continue;
+                }
 
                 // Apply data type mapper (e.g., date/time string to SAS epoch). ⭐ A missing value
                 // never goes through it: DecimalMapper answers NaN for null and for "", and the
@@ -1031,6 +1053,37 @@ public class DsjTableProvider extends AbstractDataTableProvider
                 return new BigDecimal(aNum.toString()).compareTo(new BigDecimal(aDbl)) == 0;
             }
             return true;
+        }
+
+
+        /**
+         * The missing kind a decimal column's string spells, or {@code null} when it spells none
+         * (then it is a number, or an error): a constant's display string or one of its aliases,
+         * exactly ({@code "."}, {@code ".A"}, {@code "NA"}, {@code "<ERR>"}, {@code "NaN"},
+         * {@code "Inf"}, {@code "+Inf"}, {@code "-Inf"}, ...;
+         * {@link MissingValue#forValue(String, MissingValue)}), a NaN / infinity token in any case
+         * and with white space around it, as another tool writes it ({@code "nan"}, {@code "-inf"},
+         * {@code " Infinity"}; {@link MissingValue#forNumberToken(CharSequence)}), or a signed NaN
+         * as the number parse reads it ({@code "+NaN"}, {@code "-NaN"}), which carries no other
+         * meaning.
+         */
+        static @Nullable MissingValue decimalMissingKind(String aText)
+        {
+            MissingValue notation = MissingValue.forValue(aText, null);
+            if (notation != null)
+            {
+                return notation;
+            }
+            MissingValue token = MissingValue.forNumberToken(aText);
+            if (token != null)
+            {
+                return token;
+            }
+            String trimmed = aText.trim();
+            boolean signedNaN = trimmed.length() == SIGNED_NAN.length() + 1
+                    && (trimmed.charAt(0) == '+' || trimmed.charAt(0) == '-')
+                    && trimmed.startsWith(SIGNED_NAN, 1);
+            return signedNaN ? MissingValue.NAN : null;
         }
 
 

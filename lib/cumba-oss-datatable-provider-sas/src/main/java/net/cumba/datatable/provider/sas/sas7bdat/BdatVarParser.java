@@ -10,6 +10,7 @@ import net.cumba.datatable.values.MissingValue;
 import net.cumba.sasutils.VariableType;
 import net.cumba.sasutils.bdat.VariableBdat;
 import org.apache.commons.lang3.ArrayUtils;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Parses individual variable values from a BDAT observation byte buffer. Numeric variables are
@@ -89,6 +90,47 @@ public class BdatVarParser
 
 
     /**
+     * The SAS missing a NaN carries in <b>ReadStat's</b> tag scheme, or {@code null} when its tag
+     * byte is none of that scheme's.
+     *
+     * <p>
+     * A SAS7BDAT missing is a NaN whose third-highest byte (bits 47..40) is a tag. SAS itself
+     * writes the complement of {@code 0}, {@code 1}, {@code 2}..{@code 27} for {@code ._},
+     * {@code .} and {@code .A}..{@code .Z} ({@code 0xFF}, {@code 0xFE}, {@code 0xFD}..), which
+     * {@link #parseDouble} decodes first. ReadStat &mdash; the library behind R's {@code haven}
+     * &mdash; writes the complement of the missing's <em>ASCII character</em> instead: {@code ~'.'}
+     * = {@code 0xD1} for the system missing (the bits {@code 0x7FF8D10000000000}
+     * {@code haven::write_sas} stores for every {@code NA}, {@code NaN} and infinity), {@code ~'_'}
+     * = {@code 0xA0}, {@code ~'A'}..{@code ~'Z'} = {@code 0xBE}..{@code 0xA5}; its own reader
+     * accepts both schemes. The two do not overlap, so a file written by either tool reads the same
+     * missing. Until 2026-11-19 only SAS's scheme was decoded here and every missing cell of a
+     * haven-written file read {@link MissingValue#MIS_UNKNOWN}.
+     * </p>
+     *
+     * @param aBits
+     *            the raw bits of a NaN that is not bare and carries no SAS-scheme tag.
+     * @return the missing value, or {@code null}.
+     */
+    static @Nullable MissingValue readStatTag(long aBits)
+    {
+        int tag = (int) (~(aBits >> 40) & 0xFF);
+        if (tag == '.')
+        {
+            return MissingValue.MIS;
+        }
+        if (tag == '_')
+        {
+            return MissingValue.MIS__;
+        }
+        if (tag >= 'A' && tag <= 'Z')
+        {
+            return MissingValue.forValue(MissingValue.MIS_A.getValue() + tag - 'A');
+        }
+        return null;
+    }
+
+
+    /**
      * Parse a numeric value from the observation buffer. Handles byte order reversal for
      * little-endian files and maps SAS NaN missing value bit patterns to {@link MissingValue}
      * encoded doubles.
@@ -96,7 +138,8 @@ public class BdatVarParser
      * @param aBuffer
      *            the observation byte buffer.
      * @return the parsed IEEE 754 double value, or a NaN encoding a SAS missing value; an IEEE
-     *         infinity is a NaN encoding {@link MissingValue#MIS_ERROR}.
+     *         infinity is a NaN encoding {@link MissingValue#POS_INF} or
+     *         {@link MissingValue#NEG_INF}.
      */
     public double parseDouble(byte[] aBuffer)
     {
@@ -144,16 +187,19 @@ public class BdatVarParser
                     int mv = MissingValue.MIS_A.getValue() + offs;
                     return MissingValue.forValue(mv).asDouble();
                 }
-                return MissingValue.MIS_UNKNOWN.asDouble();
+                MissingValue readStat = readStatTag(val);
+                return (readStat != null ? readStat : MissingValue.MIS_UNKNOWN).asDouble();
             }
             if (Double.isInfinite(res))
             {
-                // Owner ruling B2-Q1 (2026-10-16, "yes MIS_ERROR"): SAS has no infinity, but the
-                // IEEE bits 0x7FF0.. / 0xFFF0.. can sit in a file (ReadStat and haven write them);
-                // neither is a real value. Encoded here, at the one decode point, so the serial and
-                // the parallel store sites (both route a NaN through MissingValue.forNaN, which
+                // Owner rulings IF-D4 / IF-D6 (2026-11-15, "one rule everywhere"; they supersede
+                // B2-Q1's MIS_ERROR): SAS has no infinity and no writer we know of stores one
+                // (haven and ReadStat write a missing for it), but the IEEE bits 0x7FF0.. /
+                // 0xFFF0.. can sit in a foreign or patched file, and they are then that infinity:
+                // POS_INF / NEG_INF. Encoded here, at the one decode point, so the serial and the
+                // parallel store sites (both route a NaN through MissingValue.forNaN, which
                 // decodes this payload back) agree by construction.
-                return MissingValue.MIS_ERROR.asDouble();
+                return (res > 0 ? MissingValue.POS_INF : MissingValue.NEG_INF).asDouble();
             }
             return res;
         }

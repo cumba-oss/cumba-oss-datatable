@@ -27,14 +27,14 @@ public class CsvRecord
      * Per column: {@code true} where the cell was enclosed in quotation marks in the file;
      * {@code null} when none was (or none that matters -- see below). Otherwise exactly as long as
      * {@link #values}. {@link CsvRecordReader} guarantees the flag for every missing-sentinel cell
-     * ({@code .}, {@code ._}, {@code .A}..{@code .Z}), every {@code NA} cell and every blank cell
-     * of every record, and for EVERY cell of a type-guessing sample record
-     * ({@link CsvRecordReader#nextWithQuoteFlags()}); any other cell of a later record may carry
-     * {@code false} although quoted, which no reading past the sample depends on. Owner rulings
-     * 2026-09-30: K7 <i>"missing only if it is not in quotation marks"</i> and K7b <i>"Agree to
-     * special missings as long as they are not in quotation marks"</i> -- an unquoted sentinel is
-     * the SAS missing, a quoted one is text; K7c <i>"yes any quoted value is always a string"</i>
-     * -- a quoted cell in the sample types its column STRING.
+     * ({@code .}, {@code ._}, {@code .A}..{@code .Z}), every {@code NA} cell, every NaN / infinity
+     * token cell and every blank cell of every record, and for EVERY cell of a type-guessing sample
+     * record ({@link CsvRecordReader#nextWithQuoteFlags()}); any other cell of a later record may
+     * carry {@code false} although quoted, which no reading past the sample depends on. Owner
+     * rulings 2026-09-30: K7 <i>"missing only if it is not in quotation marks"</i> and K7b
+     * <i>"Agree to special missings as long as they are not in quotation marks"</i> -- an unquoted
+     * sentinel is the SAS missing, a quoted one is text; K7c <i>"yes any quoted value is always a
+     * string"</i> -- a quoted cell in the sample types its column STRING.
      */
     private final boolean @Nullable [] quoted;
 
@@ -177,13 +177,16 @@ public class CsvRecord
 
     /**
      * Test if the value at the given column is a double value or a supported missing.<br/>
-     * Supported missings are empty Strings and an unquoted missing sentinel ({@code .}, {@code ._},
-     * {@code .A}..{@code .Z}); a quoted sentinel is text (owner rulings K7).
+     * Supported missings are empty Strings, an unquoted missing sentinel ({@code .}, {@code ._},
+     * {@code .A}..{@code .Z}) and an unquoted NaN / infinity token
+     * ({@link MissingValue#forNumberToken(CharSequence)}); a quoted sentinel or token is text
+     * (owner rulings K7; 2026-11-17 for the tokens).
      *
      * @param aColumn
      *            the (0-based) index of the column to test.
      * @return true if the value can be parsed as double using {@link Double#parseDouble(String)},
-     *         is an empty String, an unquoted missing sentinel or a null value, false otherwise.
+     *         is an empty String, an unquoted missing sentinel, an unquoted NaN / infinity token or
+     *         a null value, false otherwise.
      * @throws IndexOutOfBoundsException
      *             in case the given column index is outside of the valid bounds<br/>
      *             ( <code>0 &lt;= aColumn &lt; getColumnCount()</code>)
@@ -199,6 +202,13 @@ public class CsvRecord
         if (isMissingSentinel(valStr))
         {
             // K7: only an UNQUOTED sentinel is the SAS missing; a quoted one is text.
+            return !isQuoted(aColumn);
+        }
+        if (MissingValue.forNumberToken(valStr) != null)
+        {
+            // A NaN / infinity token (NaN, Inf, -Inf, Infinity, ... in any case) is a missing kind
+            // of a numeric column, so it fits one -- unquoted only: a quoted token is text, as a
+            // quoted sentinel is (owner, 2026-11-17: "quoted means text").
             return !isQuoted(aColumn);
         }
 
@@ -240,11 +250,11 @@ public class CsvRecord
 
 
     /**
-     * Test if the cell was enclosed in quotation marks -- exact for every missing-sentinel cell and
-     * every blank cell, and for every cell of a type-guessing sample record (see {@link #quoted}).
-     * Package-private for that reason: past the sample another quoted cell may answer
-     * {@code false}, so the flag is no general "was quoted" answer and is read only by this
-     * package's typing and numeric-cell code.
+     * Test if the cell was enclosed in quotation marks -- exact for every missing-sentinel cell,
+     * every {@code NA} cell, every NaN / infinity token cell and every blank cell, and for every
+     * cell of a type-guessing sample record (see {@link #quoted}). Package-private for that reason:
+     * past the sample another quoted cell may answer {@code false}, so the flag is no general "was
+     * quoted" answer and is read only by this package's typing and numeric-cell code.
      *
      * @param aColumn
      *            the (0-based) index of the column to test.
@@ -282,6 +292,43 @@ public class CsvRecord
     public boolean isUnquotedNa(int aColumn) throws IndexOutOfBoundsException
     {
         return isNaToken(getValue(aColumn)) && !isQuoted(aColumn);
+    }
+
+
+    /**
+     * The missing kind an UNQUOTED NaN / infinity token stands for in a numeric column: {@code NaN}
+     * is {@link MissingValue#NAN}, {@code Inf} / {@code +Inf} / {@code Infinity} are
+     * {@link MissingValue#POS_INF}, {@code -Inf} / {@code -Infinity} are
+     * {@link MissingValue#NEG_INF}, in any case, as R and pandas write them
+     * ({@link MissingValue#forNumberToken(CharSequence)}; owner rulings IF-D4 / IF-D6, 2026-11-15).
+     * A quoted token is text (K7c; owner, 2026-11-17: <i>"quoted means text"</i>). Whether the
+     * column IS numeric is the caller's decision: in a character column the token is just its text.
+     *
+     * @param aColumn
+     *            the (0-based) index of the column to test.
+     * @return the missing kind, or {@code null} when the cell is not an unquoted token.
+     * @throws IndexOutOfBoundsException
+     *             in case the given column index is outside of the valid bounds<br/>
+     *             ( <code>0 &lt;= aColumn &lt; getColumnCount()</code>)
+     */
+    public @Nullable MissingValue getUnquotedNumberToken(int aColumn)
+        throws IndexOutOfBoundsException
+    {
+        MissingValue token = MissingValue.forNumberToken(getValue(aColumn));
+        return token == null || isQuoted(aColumn) ? null : token;
+    }
+
+
+    /**
+     * Whether the text is a NaN / infinity token - see {@link #getUnquotedNumberToken}.
+     *
+     * @param aText
+     *            the cell text, may be {@code null}.
+     * @return {@code true} for a token.
+     */
+    static boolean isNumberToken(@Nullable String aText)
+    {
+        return aText != null && MissingValue.forNumberToken(aText) != null;
     }
 
 

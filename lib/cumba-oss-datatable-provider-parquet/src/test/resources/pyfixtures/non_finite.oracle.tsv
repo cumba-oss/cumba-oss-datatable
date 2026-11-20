@@ -1,0 +1,12 @@
+# What pyarrow 24.0.0 reads back from non_finite.parquet (generate-fixtures.py).
+column	row	kind	value
+DBL	0	number	1.5
+DBL	1	nan	-
+DBL	2	inf	-
+DBL	3	-inf	-
+DBL	4	missing	-
+FLT	0	number	1.5
+FLT	1	nan	-
+FLT	2	inf	-
+FLT	3	-inf	-
+FLT	4	missing	-

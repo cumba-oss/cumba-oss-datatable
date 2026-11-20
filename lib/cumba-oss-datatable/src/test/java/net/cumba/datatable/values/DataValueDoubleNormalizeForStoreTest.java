@@ -14,8 +14,9 @@ import org.junit.jupiter.params.provider.ValueSource;
  * {@code NZL O1}; owner 2026-09-27: <i>"a -0.0 gets read as 0.0"</i>):
  * {@link DataValueDouble#dropZeroSign(double)} turns exactly one bit pattern, {@code -0.0}, into
  * {@code +0.0}, and {@link DataValueDouble#normalizeForStore(double)} composes it with the bare-NaN
- * rule ({@code BNM N2} (b)). Everything else — every NaN payload, the smallest negative subnormal,
- * the infinities — keeps its bits.
+ * rule ({@code BNM N2} (b)) and the retired numpy payload's ({@code IF-D3},
+ * PLAN-feature-infinity-missing-values: one NaN kind, one bit pattern). Everything else — every
+ * constant's NaN payload, the smallest negative subnormal, the infinities — keeps its bits.
  *
  * <p>
  * Every assertion compares raw bits ({@link Double#doubleToRawLongBits(double)}):
@@ -38,6 +39,9 @@ class DataValueDoubleNormalizeForStoreTest
 
     /** A payload no constant decodes, starting {@code 0xFFFF} like an in-file SAS code. */
     private static final long FOREIGN_PAYLOAD = 0xFFFF_0000_0000_0000L;
+
+    /** A quiet NaN with the retired numpy code 21 in the payload byte, bits [50:43]. */
+    private static final long RETIRED_NUMPY_PAYLOAD = 0x7FF8_A800_0000_0000L;
 
     private static long dropped(long aBits)
     {
@@ -78,8 +82,8 @@ class DataValueDoubleNormalizeForStoreTest
             0x7FF0_0000_0000_0000L, 0xFFF0_0000_0000_0000L,
             // the bare NaNs: dropZeroSign does not touch them (the bare-NaN rule is separate)
             BARE_POSITIVE, BARE_NEGATIVE,
-            // a foreign payload and the all-ones pattern
-            FOREIGN_PAYLOAD, 0xFFFF_FFFF_FFFF_FFFFL
+            // a foreign payload, the retired numpy payload and the all-ones pattern
+            FOREIGN_PAYLOAD, RETIRED_NUMPY_PAYLOAD, 0xFFFF_FFFF_FFFF_FFFFL
     })
     void dropZeroSignKeepsEveryOtherPattern(long aBits)
     {
@@ -109,13 +113,34 @@ class DataValueDoubleNormalizeForStoreTest
     }
 
 
+    /**
+     * IF-D3: numpy's NaN was merged into {@code NAN}, so a NaN that still carries the retired
+     * payload is stored as {@code NAN}'s &mdash; one bit pattern per kind, which a store that keys
+     * on raw bits (the factor buffer's dictionary) needs. ⚠ Sensitivity: without
+     * {@code MissingValue.canonicalAlias} in the chain every row here reds, while the decode and
+     * the hash of the payload (the byte tables) stay right.
+     */
+    @Test
+    void normalizeForStoreStoresTheRetiredNumpyPayloadAsNan()
+    {
+        long nan = Double.doubleToRawLongBits(MissingValue.NAN.asDouble());
+        assertEquals(0x7FF8_5800_0000_0000L, nan);
+        assertEquals(nan, stored(RETIRED_NUMPY_PAYLOAD));
+        assertEquals(nan, stored(RETIRED_NUMPY_PAYLOAD | 0x8000_0000_0000_0000L), "sign bit set");
+        assertEquals(nan, stored(RETIRED_NUMPY_PAYLOAD | 1L), "a low mantissa bit set");
+        assertEquals(nan,
+                stored(Double.doubleToRawLongBits(
+                        (double) (float) Double.longBitsToDouble(RETIRED_NUMPY_PAYLOAD))),
+                "from a float");
+        // the control: dropZeroSign alone does not touch it
+        assertEquals(RETIRED_NUMPY_PAYLOAD, dropped(RETIRED_NUMPY_PAYLOAD));
+    }
+
+
     @Test
     void normalizeForStoreKeepsEveryPayloadAndEveryOtherNumber()
     {
-        for (MissingValue mv : new MissingValue[]
-        {
-                MissingValue.MIS, MissingValue.MIS_A, MissingValue.MIS_UNKNOWN
-        })
+        for (MissingValue mv : MissingValue.values())
         {
             long bits = Double.doubleToRawLongBits(mv.asDouble());
             assertEquals(bits, stored(bits), mv.name());

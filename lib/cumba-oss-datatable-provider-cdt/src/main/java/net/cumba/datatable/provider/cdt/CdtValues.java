@@ -52,14 +52,16 @@ public final class CdtValues
      * {@code .A}..{@code .Z}).
      *
      * <p>
-     * ⛔ {@link MissingValue} also carries non-SAS display strings — {@code NA}, {@code np.nan},
-     * {@code pd.NA}, {@code pd.NaT}, {@code <UKN>}, {@code <ERR>}. Those must NEVER be accepted as
-     * a {@code .cdt} sentinel: {@code NA} is a legitimate CDISC null-flavour code that really does
-     * occur as character data in the rule corpus (e.g. {@code TSVALNF = NA}), and treating it as
-     * missing would silently destroy it. So the regex is matched <em>first</em> and the enum is
-     * consulted only afterwards, via {@link MissingValue#forValue(String, MissingValue)} with a
-     * {@code null} default — never the one-argument {@code forValue}, which defaults to
-     * {@link MissingValue#MIS_ERROR} and would therefore accept anything.
+     * ⛔ {@link MissingValue} also carries non-SAS display strings — {@code NA}, {@code NaN},
+     * {@code Inf}, {@code -Inf}, {@code None}, {@code pd.NA}, {@code pd.NaT}, {@code <UKN>},
+     * {@code <ERR>}. Those must NEVER be accepted as a {@code .cdt} sentinel (the NaN / infinity
+     * tokens are read by the Num arm alone, {@link #parseValue}): {@code NA} is a legitimate CDISC
+     * null-flavour code that really does occur as character data in the rule corpus (e.g.
+     * {@code TSVALNF = NA}), and treating it as missing would silently destroy it. So the regex is
+     * matched <em>first</em> and the enum is consulted only afterwards, via
+     * {@link MissingValue#forValue(String, MissingValue)} with a {@code null} default — never the
+     * one-argument {@code forValue}, which defaults to {@link MissingValue#MIS_ERROR} and would
+     * therefore accept anything.
      * </p>
      */
     private static final Pattern MISSING_SENTINEL = Pattern.compile("\\.[_A-Z]?");
@@ -153,20 +155,42 @@ public final class CdtValues
 
 
     /**
-     * A parsed NUM value as the table stores it: an infinity &mdash; text {@code Infinity},
-     * {@code -Infinity}, or a literal such as {@code 1e400} that overflows to one &mdash; is
-     * {@link MissingValue#MIS_ERROR}, every other double (NaN included, which keeps its own arm) as
-     * parsed. Owner ruling B2-Q1 (2026-10-16, <i>"yes MIS_ERROR"</i>): neither Infinity nor NaN
-     * represents a real value, so neither may be stored as though it were &mdash; the rule CSV,
-     * XLSX, OSB and Dataset-JSON already follow for a text infinity.
+     * A NUM cell's text as the table stores it (owner rulings IF-D4 / IF-D6, 2026-11-15; they
+     * supersede B2-Q1's {@code MIS_ERROR} for an infinity token and E5's {@code MIS} for a NaN):
+     * <ul>
+     * <li>a NaN or infinity <b>token</b> &mdash; {@code NaN}, {@code Inf}, {@code -Inf},
+     * {@code +Inf} and the older {@code Infinity} / {@code -Infinity} spellings, in any case
+     * ({@link MissingValue#forNumberToken(CharSequence)}) &mdash; is its missing kind
+     * ({@link MissingValue#NAN}, {@link MissingValue#POS_INF}, {@link MissingValue#NEG_INF});</li>
+     * <li>a literal that <b>overflows</b> to an infinity ({@code 1e400}) is no source infinity and
+     * stays {@link MissingValue#MIS_ERROR} (owner ruling IF-Q3, 2026-11-16: <i>"yes stay an
+     * error."</i>);</li>
+     * <li>a signed NaN ({@code +NaN}, {@code -NaN}), which only the number parse reads, is
+     * {@link MissingValue#NAN} too;</li>
+     * <li>every other text is its number.</li>
+     * </ul>
+     * The token is asked <b>before</b> the parse: that is how {@code Infinity} is told from an
+     * overflow.
      *
-     * @param aValue
-     *            the parsed double.
-     * @return {@link MissingValue#MIS_ERROR} for an infinity, else the value.
+     * @param aText
+     *            the decoded field text.
+     * @return the number, or the missing kind.
+     * @throws NumberFormatException
+     *             when the text is neither a token nor a number.
      */
-    private static Object finiteOrError(double aValue)
+    private static Object numOrKind(String aText)
     {
-        return Double.isInfinite(aValue) ? MissingValue.MIS_ERROR : aValue;
+        MissingValue token = MissingValue.forNumberToken(aText);
+        if (token != null)
+        {
+            return token;
+        }
+        double value = Double.parseDouble(aText);
+        if (Double.isNaN(value))
+        {
+            return MissingValue.NAN;
+        }
+        return Double.isInfinite(value) ? MissingValue.MIS_ERROR : value;
     }
 
 
@@ -223,7 +247,7 @@ public final class CdtValues
             return switch (aType)
             {
             case CHAR -> raw;
-            case NUM -> finiteOrError(Double.parseDouble(raw));
+            case NUM -> numOrKind(raw);
             case DATE -> dateToSasDays(raw);
             case TIME -> timeToSeconds(raw);
             case DATETIME -> datetimeToSasSeconds(raw);

@@ -1418,15 +1418,22 @@ public class ExcelTableProvider extends AbstractDataTableProvider
          * stored value is blank) or text that is empty or whitespace only - is
          * {@link MissingValue#MIS}; so are the text {@code NA} and the error cell {@code #N/A}
          * (owner ruling CX-D48, 2026-11-10: a missing value is not an error).</li>
-         * <li>A number is that number; text that parses is its number ({@code "NaN"} is
-         * {@code MIS}, owner ruling BNM E5).</li>
+         * <li>A TEXT cell that spells a NaN / infinity <b>token</b> - {@code NaN}, {@code Inf},
+         * {@code -Inf}, {@code +Inf}, {@code Infinity}, {@code -Infinity} in any case
+         * ({@link MissingValue#forNumberToken(CharSequence)}) - is its missing kind:
+         * {@link MissingValue#NAN}, {@link MissingValue#POS_INF}, {@link MissingValue#NEG_INF}
+         * (owner rulings IF-D4 / IF-D6, 2026-11-15; they supersede BNM E5's {@code MIS} for text
+         * {@code NaN} and RVS OQ2's {@code MIS_ERROR} for an infinity token). Excel itself has no
+         * infinity and no NaN, so text is the only way a sheet holds one.</li>
+         * <li>A number is that number; text that parses is its number. A signed NaN ({@code +NaN}),
+         * which only the number parse reads, is {@code NAN}.</li>
          * <li>Anything else is a value present but not readable as a number, so
          * {@link MissingValue#MIS_ERROR} (owner ruling BNM-F7, 2026-10-12: <i>"same here, should
          * already be aligned if not, then yes MIS_ERROR."</i>): an {@link Unreadable} cell, text
          * that does not parse, an error cell other than {@code #N/A} ({@code #DIV/0!},
-         * {@code #REF!}, ...), a boolean, and a number whose value is infinite - a stored
-         * {@code 1E+400} and text {@code "Infinity"} alike (owner, 2026-10-12: <i>"Should CSV/XLSX
-         * text Infinity also become MIS_ERROR: yes."</i>).</li>
+         * {@code #REF!}, ...), a boolean, and a number whose value <b>overflows</b> to an infinity
+         * - a stored {@code 1E+400} and text {@code "1e400"} alike (owner ruling IF-Q3, 2026-11-16:
+         * <i>"yes stay an error."</i> - an overflow is no source infinity).</li>
          * </ul>
          * Text past the sample that parses keeps its number: {@link #isNumberOrMissing} keeps a
          * text cell out of the sample's evidence (see there), but a column the sample did type
@@ -1452,21 +1459,33 @@ public class ExcelTableProvider extends AbstractDataTableProvider
             if (val instanceof Number num)
             {
                 d = num.doubleValue();
+                if (Double.isNaN(d))
+                {
+                    // A NUMERIC cell holds no NaN a sheet's author wrote: un-mapped, so MIS.
+                    return MissingValue.MIS;
+                }
             }
             else
             {
+                String text = val.toString();
+                // Asked BEFORE the parse: that is how Infinity is told from an overflowing 1e400.
+                MissingValue token = MissingValue.forNumberToken(text);
+                if (token != null)
+                {
+                    return token;
+                }
                 try
                 {
-                    d = Double.parseDouble(val.toString());
+                    d = Double.parseDouble(text);
                 }
                 catch (NumberFormatException _)
                 {
                     return MissingValue.MIS_ERROR;
                 }
-            }
-            if (Double.isNaN(d))
-            {
-                return MissingValue.MIS;
+                if (Double.isNaN(d))
+                {
+                    return MissingValue.NAN;
+                }
             }
             return Double.isInfinite(d) ? MissingValue.MIS_ERROR : d;
         }
@@ -1592,9 +1611,23 @@ public class ExcelTableProvider extends AbstractDataTableProvider
             Object val = values[aColumn];
             // An Unreadable cell is no evidence either way, exactly like a blank one; so are an
             // error cell, blank text and the text NA (owner ruling CX-D48, 2026-11-10: a missing
-            // value is not evidence of text, and an error cell is evidence of nothing).
+            // value is not evidence of text, and an error cell is evidence of nothing) - and a
+            // text cell spelling a NaN / infinity token, which is a missing kind of a numeric
+            // column and the only way a sheet holds one (owner rulings IF-D4, 2026-11-15).
             return val == null || val instanceof Number || val instanceof Unreadable
-                    || val instanceof ErrorCell || isBlankText(val) || isNaText(val);
+                    || val instanceof ErrorCell || isBlankText(val) || isNaText(val)
+                    || isNumberTokenText(val);
+        }
+
+
+        /**
+         * Whether a present cell value is text spelling a NaN / infinity token
+         * ({@link MissingValue#forNumberToken(CharSequence)}): in a numeric column its missing
+         * kind, and in the type-guessing sample no evidence either way.
+         */
+        private static boolean isNumberTokenText(Object aValue)
+        {
+            return aValue instanceof String text && MissingValue.forNumberToken(text) != null;
         }
 
 

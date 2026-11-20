@@ -21,11 +21,13 @@ import org.junit.jupiter.api.io.TempDir;
  * {@link MissingValue#MIS}, a NON-BLANK cell that is not a number is {@link MissingValue#MIS_ERROR}
  * (owner ruling BNM-F7, 2026-10-12: <i>"same here, should already be aligned if not, then yes
  * MIS_ERROR."</i>) -- as SAS and Dataset-JSON store it, so a malformed value no longer looks like
- * an absent one. Text that parses to an infinity is {@code MIS_ERROR} too (owner, 2026-10-12:
- * <i>"Should CSV/XLSX text Infinity also become MIS_ERROR: yes."</i>), decided on the parsed value,
- * so an overflowing literal is covered. Text {@code "NaN"} keeps BNM E5 ({@code MIS}). Any quoted
- * value is text (K7c), so a quoted {@code ""} or {@code "."} past the sample is a non-blank cell
- * that does not parse.
+ * an absent one. A literal that <b>overflows</b> to an infinity ({@code 1e400}) is
+ * {@code MIS_ERROR} too (owner, 2026-10-12: <i>"Should CSV/XLSX text Infinity also become
+ * MIS_ERROR: yes."</i>, kept for an overflow by ruling IF-Q3, 2026-11-16). The unquoted
+ * <b>tokens</b> {@code NaN}, {@code Infinity}, {@code -Infinity} are their missing kinds since
+ * 2026-11-19 (owner rulings IF-D4 / IF-D6; {@code CsvNonFiniteTokenTest} has every spelling). Any
+ * quoted value is text (K7c), so a quoted {@code ""} or {@code "."} past the sample is a non-blank
+ * cell that does not parse.
  */
 class CsvUnreadableNumericCellTest
 {
@@ -63,9 +65,9 @@ class CsvUnreadableNumericCellTest
                 + "d,abc\n" // 3: text
                 + "e,\".\"\n" // 4: a quoted sentinel is text
                 + "f,\"\"\n" // 5: a quoted empty value is text
-                + "g,NaN\n" // 6: BNM E5
-                + "h,Infinity\n" // 7
-                + "i,-Infinity\n" // 8
+                + "g,NaN\n" // 6: a token (IF-D4)
+                + "h,Infinity\n" // 7: a token
+                + "i,-Infinity\n" // 8: a token
                 + "j,1e400\n" // 9: overflows to Infinity
                 + "k,-1e400\n" // 10
                 + "\"say \"\"hi\"\"\",\n" // 11: escaped quotes elsewhere, N unquoted empty
@@ -80,9 +82,9 @@ class CsvUnreadableNumericCellTest
                 () -> assertSame(MissingValue.MIS_ERROR, table.getValue(3, 1), "abc"),
                 () -> assertSame(MissingValue.MIS_ERROR, table.getValue(4, 1), "quoted '.'"),
                 () -> assertSame(MissingValue.MIS_ERROR, table.getValue(5, 1), "quoted \"\""),
-                () -> assertSame(MissingValue.MIS, table.getValue(6, 1), "NaN keeps BNM E5"),
-                () -> assertSame(MissingValue.MIS_ERROR, table.getValue(7, 1), "Infinity"),
-                () -> assertSame(MissingValue.MIS_ERROR, table.getValue(8, 1), "-Infinity"),
+                () -> assertSame(MissingValue.NAN, table.getValue(6, 1), "NaN is the NaN kind"),
+                () -> assertSame(MissingValue.POS_INF, table.getValue(7, 1), "Infinity"),
+                () -> assertSame(MissingValue.NEG_INF, table.getValue(8, 1), "-Infinity"),
                 () -> assertSame(MissingValue.MIS_ERROR, table.getValue(9, 1), "1e400"),
                 () -> assertSame(MissingValue.MIS_ERROR, table.getValue(10, 1), "-1e400"),
                 () -> assertSame(MissingValue.MIS, table.getValue(11, 1),

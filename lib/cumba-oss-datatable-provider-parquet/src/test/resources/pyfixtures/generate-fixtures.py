@@ -225,3 +225,77 @@ for i, (k, v) in enumerate(narrow_rows.items()):
     assert back.type == v[2] and back.null_count == 0 and back.to_pylist() == v[0], back
 print(OUT_NARROW, "written and verified:",
       [str(narrow_file.metadata.schema.column(i).logical_type) for i in range(3)])
+
+
+# --- non_finite.parquet (PLAN-feature-infinity-missing-values, rulings IF-D4 / IF-D6) -------------
+#
+# Owner, 2026-11-15: "I would propose to add +- infinity and normal NaN as MissingValue enums. If we
+# find them in a supporting format data set they get handled like normal and mapped accordingly".
+# Parquet holds all three in DOUBLE and FLOAT, and pandas writes them routinely (max() over an empty
+# group is -inf, 1.0 / 0.0 is inf). 5 rows, two nullable columns, same writer options as above
+# (pyarrow 24.0.0 / numpy 2.4.3 at the time of writing; run alone, the sections above were not
+# re-run):
+#
+#     row  DBL (DOUBLE)                    FLT (FLOAT)            read as
+#     0    1.5                             1.5                    1.5
+#     1    nan   0x7FF8000000000000        nan   0x7FC00000       MissingValue.NAN
+#     2    inf   0x7FF0000000000000        inf   0x7F800000       MissingValue.POS_INF
+#     3    -inf  0xFFF0000000000000        -inf  0xFF800000       MissingValue.NEG_INF
+#     4    null                            null                   MissingValue.MIS
+#
+# non_finite.oracle.tsv is what PYARROW reads back from the written file, one line per cell
+# (column, 0-based row, kind, value): is_valid -> "missing", is_nan -> "nan", is_inf with the sign
+# -> "inf" / "-inf", else "number" with repr(float). The provider's test compares the loaded table
+# with it cell by cell (testkit NonFiniteReadContract) -- the reader's NaN / infinity arms cannot be
+# checked from the table alone, because a NaN stored un-mapped reads back as MIS.
+
+import pyarrow.compute as pc
+
+OUT_NF = "non_finite.parquet"
+ORACLE_NF = "non_finite.oracle.tsv"
+
+nf_dbl = np.array([1.5, np.nan, np.inf, -np.inf, 0.0], dtype=np.float64)
+nf_flt = np.array([1.5, np.nan, np.inf, -np.inf, 0.0], dtype=np.float32)
+nf_mask = np.array([False, False, False, False, True])
+assert list(nf_dbl.view(np.uint64)[1:4]) == [0x7FF8000000000000, 0x7FF0000000000000,
+                                             0xFFF0000000000000], [hex(b) for b in nf_dbl.view(np.uint64)]
+assert list(nf_flt.view(np.uint32)[1:4]) == [0x7FC00000, 0x7F800000, 0xFF800000], \
+    [hex(b) for b in nf_flt.view(np.uint32)]
+
+nf_table = pa.table({
+    "DBL": pa.array(nf_dbl, type=pa.float64(), mask=nf_mask),
+    "FLT": pa.array(nf_flt, type=pa.float32(), mask=nf_mask),
+})
+pq.write_table(nf_table, OUT_NF, use_dictionary=False, compression="NONE", write_statistics=False)
+
+# Verify what was actually written, from the file, and write the oracle from the same read.
+nf_back = pq.read_table(OUT_NF)
+oracle_lines = ["# What pyarrow %s reads back from %s (generate-fixtures.py)." % (pa.__version__, OUT_NF),
+                "column\trow\tkind\tvalue"]
+for name, width, dtype in (("DBL", 8, np.uint64), ("FLT", 4, np.uint32)):
+    col = nf_back.column(name).combine_chunks()
+    assert len(col) == 5 and col.null_count == 1, (name, len(col), col.null_count)
+    valid = col.is_valid().to_pylist()
+    is_nan = pc.is_nan(col).to_pylist()
+    is_inf = pc.is_inf(col).to_pylist()
+    raw = np.frombuffer(col.buffers()[1], dtype=dtype, count=len(col), offset=col.offset * width)
+    for row in range(len(col)):
+        if not valid[row]:
+            kind, value = "missing", "-"
+        elif is_nan[row]:
+            kind, value = "nan", "-"
+        elif is_inf[row]:
+            kind, value = ("inf" if col[row].as_py() > 0 else "-inf"), "-"
+        else:
+            kind, value = "number", repr(float(col[row].as_py()))
+        oracle_lines.append("%s\t%d\t%s\t%s" % (name, row, kind, value))
+    kinds = [line.split("\t")[2] for line in oracle_lines[-5:]]
+    assert kinds == ["number", "nan", "inf", "-inf", "missing"], (name, kinds)
+    if name == "DBL":
+        assert list(raw[1:4]) == [0x7FF8000000000000, 0x7FF0000000000000, 0xFFF0000000000000], \
+            [hex(b) for b in raw]
+    else:
+        assert list(raw[1:4]) == [0x7FC00000, 0x7F800000, 0xFF800000], [hex(b) for b in raw]
+with open(ORACLE_NF, "w", encoding="utf-8", newline="\n") as f:
+    f.write("\n".join(oracle_lines) + "\n")
+print(OUT_NF, "written and verified;", ORACLE_NF, "written:", len(oracle_lines) - 2, "cells")

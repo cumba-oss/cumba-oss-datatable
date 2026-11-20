@@ -22,12 +22,15 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Owner ruling B2-Q1 (2026-10-16, ⓐ <i>"yes MIS_ERROR"</i>): SAS itself has no infinity value, but
- * a SAS7BDAT numeric is its raw IEEE bits, so a file can hold {@code 0x7FF0..} / {@code 0xFFF0..}
- * (ReadStat and haven write it). Neither represents a real value, so the cell loads as
- * {@link MissingValue#MIS_ERROR} &mdash; through each of the provider's three load paths: the
- * default parallel page pipeline over a memory-mapped file, the parallel pipeline over a stream
- * ({@code -Dbdat.mmap=false}), and the sequential loop ({@code -Dbdat.parallel=false}).
+ * Owner rulings IF-D4 / IF-D6 (2026-11-15, <i>one rule everywhere</i>; they supersede B2-Q1's
+ * {@code MIS_ERROR}): SAS itself has no infinity value and no writer we know of stores one (haven
+ * and ReadStat write a missing for it), but a SAS7BDAT numeric is its raw IEEE bits, so a foreign
+ * or patched file can hold {@code 0x7FF0..} / {@code 0xFFF0..}. Such a cell loads as
+ * {@link MissingValue#POS_INF} / {@link MissingValue#NEG_INF} &mdash; through each of the
+ * provider's three load paths: the default parallel page pipeline over a memory-mapped file, the
+ * parallel pipeline over a stream ({@code -Dbdat.mmap=false}), and the sequential loop
+ * ({@code -Dbdat.parallel=false}). A haven-written file with patched cells:
+ * {@link HavenNonFiniteBdatTest}.
  *
  * <p>
  * This repository has no SAS7BDAT writer (the internal twin writes its fixture with
@@ -163,29 +166,29 @@ class InfinityOnLoadBdatTest
 
     /** (2) Default path (parallel page pipeline, memory-mapped). */
     @Test
-    void anInfinityLoadsAsAnErrorParallelMmap() throws IOException
+    void anInfinityLoadsAsItsKindParallelMmap() throws IOException
     {
-        assertLoadsError(null, null);
+        assertLoadsTheKinds(null, null);
     }
 
 
     /** (2) Parallel page pipeline over a stream ({@code -Dbdat.mmap=false}). */
     @Test
-    void anInfinityLoadsAsAnErrorParallelStream() throws IOException
+    void anInfinityLoadsAsItsKindParallelStream() throws IOException
     {
-        assertLoadsError(null, "false");
+        assertLoadsTheKinds(null, "false");
     }
 
 
     /** (2) Sequential loop ({@code -Dbdat.parallel=false}). */
     @Test
-    void anInfinityLoadsAsAnErrorSequential() throws IOException
+    void anInfinityLoadsAsItsKindSequential() throws IOException
     {
-        assertLoadsError("false", null);
+        assertLoadsTheKinds("false", null);
     }
 
 
-    private void assertLoadsError(@Nullable String aParallel, @Nullable String aMmap)
+    private void assertLoadsTheKinds(@Nullable String aParallel, @Nullable String aMmap)
         throws IOException
     {
         Path file = writePatched();
@@ -204,12 +207,15 @@ class InfinityOnLoadBdatTest
             setOrClear("bdat.mmap", oldMmap);
         }
         int col = table.getMetaData().getColumnIndex(COLUMN);
+        MissingValue[] expected =
+        {
+                MissingValue.POS_INF, MissingValue.NEG_INF
+        };
         for (int p = 0; p < 2; p++)
         {
             int r = (Integer) PATCHES[p][0];
-            assertSame(MissingValue.MIS_ERROR, table.getValue(r, col), "row " + r + ": getValue");
-            assertSame(MissingValue.MIS_ERROR,
-                    DataValueSupport.getMissingValue(table.getDataValue(r, col)),
+            assertSame(expected[p], table.getValue(r, col), "row " + r + ": getValue");
+            assertSame(expected[p], DataValueSupport.getMissingValue(table.getDataValue(r, col)),
                     "row " + r + ": getDataValue");
         }
         assertEquals(Double.MAX_VALUE,

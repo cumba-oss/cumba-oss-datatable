@@ -45,8 +45,18 @@ public class DataValueDouble implements IDataValueNumber
      * The double a DOUBLE buffer stores for a value it is given: {@link #dropZeroSign(double)}
      * (register {@code NZL O1}: no loaded table holds a {@code -0.0}), then a bare NaN as
      * {@link MissingValue#MIS}'s payload ({@link MissingValue#normalizeBareNaN(double)}, owner
-     * ruling {@code BNM N2} (b)); every other value as given. The default
-     * {@code DataBufferFactory}'s DOUBLE buffers call this on every store, in both datatable twins.
+     * ruling {@code BNM N2} (b)), then a NaN with the retired numpy payload as
+     * {@link MissingValue#NAN}'s ({@link MissingValue#canonicalAlias(double)}, owner ruling IF-D3:
+     * one NaN kind, so one bit pattern for a store that keys on raw bits); every other value as
+     * given. The default {@code DataBufferFactory}'s DOUBLE buffers call this on every store, in
+     * both datatable twins.
+     *
+     * <p>
+     * ⚠ Nothing here turns a NaN or an infinity into the kind of its source: a bare NaN that
+     * reaches a store is {@code MIS}, and an infinity stays the number it is (a computed value, an
+     * SQL result). The reader of a format that holds them maps them <b>before</b> it stores
+     * ({@link MissingValue#forNonFinite(double)}).
+     * </p>
      *
      * @param aValue
      *            the value about to be stored.
@@ -54,7 +64,7 @@ public class DataValueDouble implements IDataValueNumber
      */
     public static double normalizeForStore(double aValue)
     {
-        return MissingValue.normalizeBareNaN(dropZeroSign(aValue));
+        return MissingValue.canonicalAlias(MissingValue.normalizeBareNaN(dropZeroSign(aValue)));
     }
 
 

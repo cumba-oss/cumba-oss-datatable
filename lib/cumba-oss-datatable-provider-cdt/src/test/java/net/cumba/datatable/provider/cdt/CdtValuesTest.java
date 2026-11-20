@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.LocalDate;
 import net.cumba.datatable.values.DataValueType;
@@ -201,17 +200,19 @@ class CdtValuesTest
 
 
     /**
-     * Owner ruling B2-Q1 (2026-10-16, ⓐ <i>"yes MIS_ERROR"</i>): an infinity is no real value, so a
-     * NUM field spelling one &mdash; {@code Infinity}, {@code -Infinity}, or a literal that
-     * overflows to it &mdash; loads as {@link MissingValue#MIS_ERROR}, as CSV's text
-     * {@code Infinity} does.
+     * Owner rulings IF-D4 / IF-D6 (2026-11-15; they supersede B2-Q1's {@code MIS_ERROR} for a
+     * token): a NUM field spelling an infinity &mdash; {@code Infinity}, {@code -Infinity},
+     * {@code +Infinity} &mdash; loads as {@link MissingValue#POS_INF} /
+     * {@link MissingValue#NEG_INF}; a literal that <b>overflows</b> to one is no source infinity
+     * and stays {@link MissingValue#MIS_ERROR} (owner ruling IF-Q3, 2026-11-16). More spellings:
+     * {@code CdtNonFiniteKindsTest}.
      */
     @Test
-    void numInfinityIsAnError()
+    void numInfinityTokenIsItsKindAndAnOverflowAnError()
     {
-        assertSame(MissingValue.MIS_ERROR, CdtValues.parseValue("Infinity", CdtType.NUM));
-        assertSame(MissingValue.MIS_ERROR, CdtValues.parseValue("-Infinity", CdtType.NUM));
-        assertSame(MissingValue.MIS_ERROR, CdtValues.parseValue("+Infinity", CdtType.NUM));
+        assertSame(MissingValue.POS_INF, CdtValues.parseValue("Infinity", CdtType.NUM));
+        assertSame(MissingValue.NEG_INF, CdtValues.parseValue("-Infinity", CdtType.NUM));
+        assertSame(MissingValue.POS_INF, CdtValues.parseValue("+Infinity", CdtType.NUM));
         assertSame(MissingValue.MIS_ERROR, CdtValues.parseValue("1e400", CdtType.NUM));
         assertSame(MissingValue.MIS_ERROR, CdtValues.parseValue("-1e400", CdtType.NUM));
     }
@@ -230,12 +231,13 @@ class CdtValuesTest
     }
 
 
-    /** A text NaN keeps today's arm: it parses to a NaN double, never to {@code MIS_ERROR}. */
+    /**
+     * A text NaN is the NaN kind (owner rulings IF-D1 / IF-D4, 2026-11-15). It parsed to a NaN
+     * double until then, which a numeric column stored as {@code MIS}.
+     */
     @Test
-    void numNaNKeepsItsArm()
+    void numNaNIsTheNanKind()
     {
-        Object v = CdtValues.parseValue("NaN", CdtType.NUM);
-        assertTrue(v instanceof Double d && Double.isNaN(d),
-                () -> "NaN must stay a NaN double: " + v);
+        assertSame(MissingValue.NAN, CdtValues.parseValue("NaN", CdtType.NUM));
     }
 }

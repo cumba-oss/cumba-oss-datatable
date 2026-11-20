@@ -751,20 +751,17 @@ public class ParquetTableProvider extends AbstractDataTableProvider
                     else
                     {
                         double dbl = num.doubleValue();
-                        if (Double.isNaN(dbl))
+                        // ⭐ Parquet holds a NaN and the two infinities, so each is read as its
+                        // own missing kind (owner rulings IF-D4 / IF-D6, 2026-11-15; they
+                        // supersede E5's MIS and B2-Q1's MIS_ERROR for this format): a pandas /
+                        // pyarrow NaN - a bare NaN of either sign - is NAN, +-Infinity are
+                        // POS_INF / NEG_INF. A NaN carrying one of our markers keeps it, any other
+                        // payload is MIS_UNKNOWN (MissingValue.forNonFinite). ⚠ Mapped here, before
+                        // the store: a bare NaN that reaches a buffer un-mapped is MIS.
+                        MissingValue kind = MissingValue.forNonFinite(dbl);
+                        if (kind != null)
                         {
-                            // ⭐ A pandas / pyarrow NaN is a bare NaN, and a bare NaN is MIS
-                            // (owner ruling E5, "NaN should get mis"; it read MIS_UNKNOWN until
-                            // then). A NaN carrying a marker keeps it, any other payload is
-                            // MIS_UNKNOWN (MissingValue.forNaN).
-                            aDataColumn.addElement(MissingValue.forNaN(dbl));
-                        }
-                        else if (Double.isInfinite(dbl))
-                        {
-                            // Owner ruling B2-Q1 (2026-10-16, "yes MIS_ERROR"): an infinity is no
-                            // real value, so it is stored as an error, never as a number (the
-                            // CSV / XLSX / OSB / Dataset-JSON rule for a text infinity).
-                            aDataColumn.addElement(MissingValue.MIS_ERROR);
+                            aDataColumn.addElement(kind);
                         }
                         else
                         {

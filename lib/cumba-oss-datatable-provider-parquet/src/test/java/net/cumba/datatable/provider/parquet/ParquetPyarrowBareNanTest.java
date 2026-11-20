@@ -25,10 +25,11 @@ import org.apache.parquet.io.LocalInputFile;
 import org.junit.jupiter.api.Test;
 
 /**
- * ⭐ Owner ruling E5, 2026-09-25 (PLAN-bare-nan-is-mis): <i>"NaN should get mis"</i>, against the
- * one real source of a bare NaN in the stack &mdash; a pandas / pyarrow NaN in a Parquet DOUBLE or
- * FLOAT column. It read {@code MIS_UNKNOWN} until that ruling ({@code ParquetTableProvider}'s
- * {@code MissingValue.forValue(dbl, MIS_UNKNOWN)}).
+ * ⭐ Both canonical NaNs of a pandas / pyarrow file &mdash; the one real source of a bare NaN in the
+ * stack, a Parquet DOUBLE or FLOAT column &mdash; read {@link MissingValue#NAN} (owner rulings
+ * IF-D1 / IF-D4, 2026-11-15, PLAN-feature-infinity-missing-values: a format that holds a NaN keeps
+ * it as the plain NaN kind). They read {@code MIS} from 2026-09-25 (ruling E5, <i>"NaN should get
+ * mis"</i>, which stays the rule for a bare NaN no reader mapped) and {@code MIS_UNKNOWN} before.
  *
  * <p>
  * The fixture, {@code src/test/resources/pyfixtures/bare_nan.parquet}, was written <b>once</b> by
@@ -41,10 +42,10 @@ import org.junit.jupiter.api.Test;
  * </p>
  *
  * <p>
- * ⚠ <b>Sensitivity:</b> reverting the provider's NaN arm to {@code forValue(dbl, MIS_UNKNOWN)} reds
- * rows 0 and 1 of both columns with {@code MIS_UNKNOWN}. The null row cannot tell the difference
- * &mdash; a Parquet null is {@code MIS} by its own, older ruling &mdash; which is why the NaN rows
- * are asserted separately and their bits are proven first.
+ * ⚠ <b>Sensitivity:</b> reverting the provider's arm to {@code MissingValue.forNaN(dbl)} reds rows
+ * 0 and 1 of both columns with {@code MIS}. The null row keeps reading {@code MIS} &mdash; a
+ * Parquet null is {@code MIS} by its own, older ruling &mdash; so a NaN and a null are now two
+ * kinds, which is why the NaN rows are asserted separately and their bits are proven first.
  * </p>
  */
 class ParquetPyarrowBareNanTest
@@ -114,7 +115,8 @@ class ParquetPyarrowBareNanTest
 
 
     @Test
-    void aPyarrowNaNReadsMisInDoubleAndFloatColumns() throws IOException, URISyntaxException
+    void aPyarrowNaNOfEitherSignReadsNanInDoubleAndFloatColumns()
+        throws IOException, URISyntaxException
     {
         URI uri = fixture().toUri();
         IDataTable table = new ParquetTableProvider().provide(uri,
@@ -131,8 +133,8 @@ class ParquetPyarrowBareNanTest
                 String where = name + " row " + row + " (a bare NaN)";
                 IDataValue dv = table.getDataValue(row, col);
                 assertTrue(dv.isMissingOrInvalid(), where);
-                assertSame(MissingValue.MIS, DataValueSupport.getMissingValue(dv), where);
-                assertSame(MissingValue.MIS, table.getValue(row, col), where + ": raw channel");
+                assertSame(MissingValue.NAN, DataValueSupport.getMissingValue(dv), where);
+                assertSame(MissingValue.NAN, table.getValue(row, col), where + ": raw channel");
             }
             assertSame(MissingValue.MIS, table.getValue(2, col),
                     name + " row 2: a Parquet null is MIS by its own ruling");
