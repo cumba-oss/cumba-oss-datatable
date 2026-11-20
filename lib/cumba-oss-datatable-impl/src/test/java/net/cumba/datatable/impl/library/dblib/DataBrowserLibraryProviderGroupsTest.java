@@ -18,10 +18,10 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * A version 2 {@code .dblib} through this stack's hand-ported provider
- * (PLAN-library-groups-dblib-jdbc-databricks LGX-C15): the file opens with its groups, members carry
- * their group paths, {@code maxGroupDepth} is the declared tree's depth, and a group's settings and
- * format catalogs are read, checked and ignored - this stack has no per-group settings or group
- * catalogs. The version gate refuses what it refuses in the internal stack.
+ * (PLAN-library-groups-dblib-jdbc-databricks LGX-C15): the file opens with its groups, members
+ * carry their group paths, {@code maxGroupDepth} is the declared tree's depth, and a group's
+ * settings and format catalogs are read, checked and ignored - this stack has no per-group settings
+ * or group catalogs. The version gate refuses what it refuses in the internal stack.
  */
 class DataBrowserLibraryProviderGroupsTest
 {
@@ -98,8 +98,8 @@ class DataBrowserLibraryProviderGroupsTest
     void aVersion1FileListsAtTheRoot() throws IOException
     {
         file("sdtm/dm.xpt");
-        URI lib = dblib("{\"name\":\"V1\",\"sources\":[{\"uri\":\"" + uri(tmp.resolve("sdtm"))
-                + "\"}]}");
+        URI lib = dblib(
+                "{\"name\":\"V1\",\"sources\":[{\"uri\":\"" + uri(tmp.resolve("sdtm")) + "\"}]}");
         try (IDataTableLibrary opened = provider.provide(lib, null))
         {
             assertEquals(List.of("|DM"), listing(opened));
@@ -127,12 +127,14 @@ class DataBrowserLibraryProviderGroupsTest
     }
 
 
-    /** The library-name probe reads through the same gate: a version 2 file's name is the default. */
+    /**
+     * The library-name probe reads through the same gate: a version 2 file's name is the default.
+     */
     @Test
     void theDefaultNameOfAVersion2FileIsItsName() throws IOException
     {
         URI lib = dblib("{\"version\":2,\"name\":\"STUDY2\",\"groups\":[{\"name\":\"SDTM\"}]}");
-        assertEquals("STUDY2", provider.getProviderProperties(lib, null).getFirst()
-                .defaultValue(), "the file's name, not the file name's (STUDY)");
+        assertEquals("STUDY2", provider.getProviderProperties(lib, null).getFirst().defaultValue(),
+                "the file's name, not the file name's (STUDY)");
     }
 }
