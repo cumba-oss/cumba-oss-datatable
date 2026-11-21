@@ -107,11 +107,37 @@ public class FindingMerge
 
 
     /**
+     * Whether some part of some stage is a function partner's
+     * ({@code PLAN-feature-finding-merge-function-partners} FP-D2, FP-D8: what makes a report
+     * {@code "2.2"}).
+     *
+     * @return {@code true} when a part {@link FindingMergePart#isFunctionPart() is a function
+     *         part}.
+     */
+    public boolean hasFunctionPart()
+    {
+        for (List<FindingMergePart> stage : stages)
+        {
+            for (FindingMergePart p : stage)
+            {
+                if (p.isFunctionPart())
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+
+    /**
      * The request that replays stage {@code aStage} on the table built so far
      * ({@code PLAN-feature-finding-merge-view} §2.3): the stage's keyed parts (each with its own
      * supplemental part), its {@code Child} spec, its RELREC spec and the primary's supplemental
      * spec, read back from the parts that carry them; qualified naming, {@code _matched_} flags,
-     * the recorded standard and primary domain.
+     * the recorded standard and primary domain. A function partner's part replays as a left keyed
+     * join with no cardinality check, no partner filter and no supplemental spec, whatever it
+     * records ({@code PLAN-feature-finding-merge-function-partners} FP-D2, FP-D5).
      *
      * @param aStage
      *            the stage, {@code 0 <= aStage < stages.size()}.
@@ -144,7 +170,8 @@ public class FindingMerge
         {
             switch (p.getKind())
             {
-            case KEYED -> b.keyed(p.toKeyedSpec(suppSpecOf(partnerSupp(parts, p.getQualifier()))));
+            case KEYED -> b.keyed(p.isFunctionPart() ? p.toKeyedSpec(null)
+                    : p.toKeyedSpec(suppSpecOf(partnerSupp(parts, p.getQualifier()))));
             case CHILD ->
             {
                 if (!child)
@@ -270,7 +297,19 @@ public class FindingMerge
                 .append(text(aPart.getIdvarvalColumn())).append(';')
                 .append(text(aPart.getRdomainColumn())).append(';')
                 .append(flag(aPart.isIncludeUnmatchedDomains())).append(flag(aPart.isPrimarySupp()))
-                .append(flag(aPart.isPartnerRecorded())).append(')');
+                .append(flag(aPart.isPartnerRecorded()));
+        if (aPart.carriesFunctionFields())
+        {
+            // PLAN-feature-finding-merge-function-partners FP-D2: five more fields, rendered
+            // only on a part that carries one, so every other part keeps its key. The field
+            // count tells the two shapes apart, so the rendering stays injective.
+            aOut.append(';').append(text(aPart.getFunction())).append(';')
+                    .append(flag(aPart.isFiltered())).append(';')
+                    .append(aPart.getSelects() == null ? "~" : aPart.getSelects().name())
+                    .append(';').append(text(aPart.getTarget())).append(';')
+                    .append(aPart.getVia() == null ? "~" : names(aPart.getVia()));
+        }
+        aOut.append(')');
     }
 
 

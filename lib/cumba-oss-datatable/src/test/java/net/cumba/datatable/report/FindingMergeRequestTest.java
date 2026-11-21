@@ -182,4 +182,120 @@ class FindingMergeRequestTest
         assertThrows(IllegalStateException.class, () -> wrong.toRequest(0, PRIMARY, RESOLVER));
         assertEquals("", wrong.getParts().get(0).renderedKeys());
     }
+
+
+    /**
+     * {@code COREJ-SEND-4033}'s shape ({@code PLAN-feature-finding-merge-function-partners} FP-D2,
+     * T6's model half): {@code Match_Datasets DM}, then
+     * {@code record_count(domain=TP, group=[DM.RPATHCD, RSTGCD], filter=…)} in a stage of its own.
+     */
+    private static FindingMerge functionMerge()
+    {
+        KeyedMergeSpec dm = KeyedMergeSpec.builder().qualifier("DM").dataset("DM")
+                .key(KeyColumn.of("USUBJID")).cardinality(Cardinality.MANY_TO_ONE).build();
+        return FindingMerge.builder()
+                .stage(List.of(FindingMergePart.keyed(part(MergeKind.KEYED, "DM", "DM"), dm,
+                        List.of("DM"), true)))
+                .stage(List.of(FindingMergePart.function("record_count", "record_count:TP", "TP",
+                        "TP", List.of("TP"),
+                        List.of(KeyColumn.sided("DM.RPATHCD", "RPATHCD"), KeyColumn.of("RSTGCD")),
+                        FindingMergePart.Selection.GROUP, true, null, List.of("$tp"), false)))
+                .standard(MergeStandard.SEND).primaryDomain("EX").build();
+    }
+
+
+    @Test
+    void theFunctionFactory_recordsTheCallSite()
+    {
+        FindingMergePart tp = functionMerge().getParts().get(1);
+        assertEquals(MergeKind.KEYED, tp.getKind(), "FP-D2: MergeKind stays unchanged");
+        assertEquals("record_count", tp.getFunction());
+        assertEquals("record_count:TP", tp.getQualifier());
+        assertEquals("TP", tp.getSource());
+        assertEquals("TP", tp.getDataset());
+        assertEquals(List.of("TP"), tp.getMembers());
+        assertEquals("DM.RPATHCD=RPATHCD, RSTGCD=RSTGCD", tp.renderedKeys());
+        assertSame(FindingMergePart.Selection.GROUP, tp.getSelects());
+        assertTrue(tp.isFiltered());
+        assertNull(tp.getTarget(), "a group read names no target column");
+        assertEquals(List.of("$tp"), tp.getVia());
+        assertFalse(tp.isPartnerRecorded());
+        assertSame(JoinType.LEFT, tp.getJoinType());
+        assertSame(Cardinality.MANY_TO_MANY, tp.getCardinality());
+        assertTrue(tp.isFunctionPart());
+        assertTrue(tp.carriesFunctionFields());
+        FindingMergePart dm = functionMerge().getParts().get(0);
+        assertFalse(dm.isFunctionPart());
+        assertFalse(dm.carriesFunctionFields());
+        assertTrue(functionMerge().hasFunctionPart());
+        assertFalse(merge().hasFunctionPart());
+        assertTrue(dm.toBuilder().target("X").build().carriesFunctionFields(),
+                "any one function field marks the part (the reader refuses it under 2.1)");
+        assertFalse(dm.toBuilder().target("X").build().isFunctionPart());
+    }
+
+
+    /**
+     * T3: a function stage replays as a keyed left join with its sided keys, no cardinality check
+     * and no supplemental spec, and a filtered call replays unfiltered (FP-D5: the merge stays
+     * replayable, no partner mask).
+     */
+    @Test
+    void toRequest_replaysAFunctionStage_asAnUnfilteredLeftKeyedJoin()
+    {
+        FindingMerge merge = functionMerge();
+        assertTrue(merge.isReplayable(), "FP-D5: a filtered function part keeps the replay");
+        MergeRequest r0 = merge.toRequest(0, PRIMARY, RESOLVER);
+        assertEquals(Cardinality.MANY_TO_ONE, r0.getKeyed().get(0).getCardinality());
+        MergeRequest r1 = merge.toRequest(1, PRIMARY, RESOLVER);
+        assertEquals(1, r1.getKeyed().size());
+        KeyedMergeSpec tp = r1.getKeyed().get(0);
+        assertEquals("record_count:TP", tp.getQualifier());
+        assertEquals("TP", tp.datasetName());
+        assertEquals(List.of(KeyColumn.sided("DM.RPATHCD", "RPATHCD"), KeyColumn.of("RSTGCD")),
+                tp.getKeys());
+        assertSame(JoinType.LEFT, tp.getJoinType());
+        assertSame(Cardinality.MANY_TO_MANY, tp.getCardinality());
+        assertNull(tp.getPartnerMask(), "the filter is engine language: never replayed");
+        assertNull(tp.getSupp());
+        assertNull(r1.getSupp());
+        assertNull(r1.getChild());
+        assertNull(r1.getRelrec());
+        assertSame(MergeNaming.QUALIFIED, r1.getNaming());
+        assertTrue(r1.isMatchedFlags());
+        assertEquals("EX", r1.getPrimaryDomain());
+        assertEquals(MergeStandard.SEND, r1.getStandard());
+    }
+
+
+    /**
+     * T3: whatever join a function part records, its replay is a left join without a cardinality
+     * check and without the partner's supplemental dataset: the function read every row of the
+     * primary and only the dataset it names.
+     */
+    @Test
+    void toRequest_ofAFunctionPart_ignoresARecordedJoinCardinalityAndSupp()
+    {
+        FindingMergePart odd = FindingMergeKeyTest.functionPart().toBuilder()
+                .joinType(JoinType.INNER).cardinality(Cardinality.ONE_TO_ONE).build();
+        FindingMergePart supp = FindingMergePart.supp(
+                part(MergeKind.SUPP, "read_value:DM", "SUPPDM"),
+                SuppMergeSpec.builder().suppDataset("SUPPDM").build(), false);
+        MergeRequest r = FindingMerge.builder().stage(List.of(odd, supp)).primaryDomain("CM")
+                .build().toRequest(0, PRIMARY, RESOLVER);
+        KeyedMergeSpec dm = r.getKeyed().get(0);
+        assertSame(JoinType.LEFT, dm.getJoinType());
+        assertSame(Cardinality.MANY_TO_MANY, dm.getCardinality());
+        assertNull(dm.getSupp());
+        assertEquals(List.of(KeyColumn.of("USUBJID")), dm.getKeys());
+        assertEquals("DM", dm.datasetName());
+        KeyedMergeSpec plain = FindingMerge.builder()
+                .stage(List.of(
+                        odd.toBuilder().function(null).selects(null).target(null).via(null).build(),
+                        supp))
+                .build().toRequest(0, PRIMARY, RESOLVER).getKeyed().get(0);
+        assertSame(JoinType.INNER, plain.getJoinType(), "a Match_Datasets part: as recorded");
+        assertSame(Cardinality.ONE_TO_ONE, plain.getCardinality());
+        assertEquals(List.of("SUPPDM"), plain.getSupp().getSuppDatasets());
+    }
 }

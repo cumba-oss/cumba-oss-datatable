@@ -66,6 +66,36 @@ import org.jspecify.annotations.Nullable;
  * part (FMV-D16) and a part without a source row (the RELREC entry's flag); there the slab holds
  * {@code -1}.</li>
  * </ul>
+ *
+ * <p>
+ * A <b>function partner</b> ({@code PLAN-feature-finding-merge-function-partners} FP-D2): a keyed
+ * cross-dataset function call of a rule ({@code read_value(COUNTRY, domain=DM, group=[USUBJID])},
+ * {@code record_count(domain=APRELSUB, group=[APID])}) is a {@link MergeKind#KEYED KEYED} part of
+ * its own, in a stage after every {@code Match_Datasets} stage, built by {@link #function}. It
+ * carries five more fields, all absent from every other part (so a merge without a function part
+ * serialises and renders its {@link FindingMerge#key()} exactly as before):
+ * </p>
+ * <ul>
+ * <li>{@code function} — the function's authored name ({@code read_value}); its presence makes the
+ * part a function part ({@link #isFunctionPart()}).</li>
+ * <li>{@code filtered} — the call has a {@code filter=}; the replay joins unfiltered, the filter
+ * being engine language (FP-D5). Written only when {@code true}.</li>
+ * <li>{@code selects} — {@link Selection#RECORD} for a call that selects one row of the dataset per
+ * key ({@code read_value}, an extreme), {@link Selection#GROUP} for one that reads the key's group
+ * of rows ({@code record_count}, {@code distinct}, {@code sequence}; never a recorded row,
+ * FP-D4).</li>
+ * <li>{@code target} — the column the call reads ({@code COUNTRY}); {@code null} for a group read
+ * (FP-D11).</li>
+ * <li>{@code via} — the names of the bindings the call stands under ({@code $country}), through
+ * which a finding reports the column (FP-D11).</li>
+ * </ul>
+ * <p>
+ * Its {@code qualifier} is {@code <function>:<dataset>} ({@code read_value:DM}, then {@code #2},
+ * {@code #3} for a further call of the same function on the same dataset, FP-D3), so it never
+ * collides with a {@code Match_Datasets} part of the same dataset. Its replay is a left keyed join
+ * on the call's {@code group=} keys, with no cardinality check, no partner filter and no
+ * supplemental dataset, whatever the part records ({@link FindingMerge#toRequest}).
+ * </p>
  */
 @Value
 @Builder(toBuilder = true)
@@ -125,6 +155,33 @@ public class FindingMergePart
     boolean primarySupp;
 
     boolean partnerRecorded;
+
+    @Nullable
+    String function;
+
+    @JsonInclude(JsonInclude.Include.NON_DEFAULT)
+    boolean filtered;
+
+    @Nullable
+    Selection selects;
+
+    @Nullable
+    String target;
+
+    @Nullable
+    List<String> via;
+
+    /**
+     * What a function partner's call reads of its dataset per key
+     * ({@code PLAN-feature-finding-merge-function-partners} FP-D2, FP-D4).
+     */
+    public enum Selection
+    {
+        /** One row per key ({@code read_value}, an extreme): the partner row can be recorded. */
+        RECORD,
+        /** The key's group of rows ({@code record_count}, {@code distinct}): no partner row. */
+        GROUP
+    }
 
     /**
      * A keyed partner's part.
@@ -219,6 +276,74 @@ public class FindingMergePart
 
 
     /**
+     * A function partner's part ({@code PLAN-feature-finding-merge-function-partners} FP-D2): a
+     * {@link MergeKind#KEYED KEYED} part joined {@link JoinType#LEFT left} with no cardinality
+     * check ({@link Cardinality#MANY_TO_MANY}).
+     *
+     * @param aFunction
+     *            the function's authored name ({@code read_value}).
+     * @param aQualifier
+     *            the part's qualifier, {@code <function>:<dataset>} (FP-D3).
+     * @param aSource
+     *            the name of the table the call read, as its metadata spells it.
+     * @param aDataset
+     *            the call's {@code domain=}.
+     * @param aMembers
+     *            the resolved members the table was built from (several for a split-domain union).
+     * @param aKeys
+     *            the call's {@code group=} members, sided as authored.
+     * @param aSelects
+     *            what the call reads per key.
+     * @param aFiltered
+     *            whether the call has a {@code filter=}.
+     * @param aTarget
+     *            the column the call reads, or {@code null} (a group read).
+     * @param aVia
+     *            the bindings the call stands under.
+     * @param aRecorded
+     *            whether the partner row is recorded ({@code false} for a group read and a
+     *            split-domain union, FP-D4).
+     * @return the part.
+     */
+    public static FindingMergePart function(String aFunction, String aQualifier, String aSource,
+            String aDataset, List<String> aMembers, List<KeyColumn> aKeys, Selection aSelects,
+            boolean aFiltered, @Nullable String aTarget, List<String> aVia, boolean aRecorded)
+    {
+        return builder().kind(MergeKind.KEYED).qualifier(aQualifier).source(aSource)
+                .dataset(aDataset).members(aMembers).keys(List.copyOf(aKeys))
+                .joinType(JoinType.LEFT).cardinality(Cardinality.MANY_TO_MANY)
+                .partnerRecorded(aRecorded).function(aFunction).filtered(aFiltered)
+                .selects(aSelects).target(aTarget).via(List.copyOf(aVia)).build();
+    }
+
+
+    /**
+     * Whether this part is a function partner's: its {@code function} is set.
+     *
+     * @return {@code true} for a function part.
+     */
+    @JsonIgnore
+    public boolean isFunctionPart()
+    {
+        return function != null;
+    }
+
+
+    /**
+     * Whether any of the five function fields is set — what a report reader refuses under a
+     * {@code Report_Version} that predates them (FP-D8).
+     *
+     * @return {@code true} when {@code function}, {@code filtered}, {@code selects}, {@code target}
+     *         or {@code via} is set.
+     */
+    @JsonIgnore
+    public boolean carriesFunctionFields()
+    {
+        return function != null || filtered || selects != null || target != null || via != null;
+    }
+
+
+    /**
      * The text this part's merge key renders to on a merged column ({@link MergeMeta#MERGE_KEYS},
      * written by the shared builder the same way): a keyed partner's key, a SUPP part's effective
      * key, a {@code Child} part's subject keys (bare); empty for a RELREC part.
@@ -242,7 +367,8 @@ public class FindingMergePart
 
 
     /**
-     * The keyed spec this part replays.
+     * The keyed spec this part replays. A function part's is always a left join with no cardinality
+     * check: the call read every primary row, matched or not, and checked no cardinality (FP-D2).
      *
      * @param aSupp
      *            the partner's own supplemental spec, or {@code null}.
@@ -250,11 +376,13 @@ public class FindingMergePart
      */
     KeyedMergeSpec toKeyedSpec(@Nullable SuppMergeSpec aSupp)
     {
+        boolean fn = isFunctionPart();
         return KeyedMergeSpec.builder().qualifier(qualifier).dataset(dataset)
                 .keys(Objects.requireNonNullElse(keys, List.of()))
-                .joinType(Objects.requireNonNullElse(joinType, JoinType.INNER))
+                .joinType(fn ? JoinType.LEFT : Objects.requireNonNullElse(joinType, JoinType.INNER))
                 .joinAsString(joinAsString).keepMissings(keepMissings).typeChecked(typeChecked)
-                .cardinality(Objects.requireNonNullElse(cardinality, Cardinality.MANY_TO_MANY))
+                .cardinality(fn ? Cardinality.MANY_TO_MANY
+                        : Objects.requireNonNullElse(cardinality, Cardinality.MANY_TO_MANY))
                 .supp(aSupp).build();
     }
 
