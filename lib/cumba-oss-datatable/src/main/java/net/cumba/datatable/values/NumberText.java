@@ -34,13 +34,13 @@ public final class NumberText
      * Whether {@link Double#parseDouble(String)} (= {@link Double#valueOf(String)}) throws on the
      * text. {@code true} only where it throws: a blank text; a text whose first character after an
      * optional sign is not a digit, {@code .}, {@code N} or {@code I}; after the sign, a text that
-     * starts with {@code N} or {@code I} and is not exactly {@code NaN} or {@code Infinity} (the JDK
-     * reads those two words there and nothing else: case-sensitive, no type suffix &mdash;
+     * starts with {@code N} or {@code I} and is not exactly {@code NaN} or {@code Infinity} (the
+     * JDK reads those two words there and nothing else: case-sensitive, no type suffix &mdash;
      * {@code N}, {@code NA}, {@code ND}, {@code Inf}, {@code NaNf}); a character outside the
      * alphabet of the JDK's decimal and hexadecimal forms with their type suffixes; a sign anywhere
-     * but in front or right after an exponent letter ({@code 2012-01-01}). The JDK trims
-     * characters up to U+0020 first, and so does this predicate (U+00A0 is not trimmed). Exact on
-     * the {@code N} / {@code I} start: there a {@code false} means the JDK reads the text.
+     * but in front or right after an exponent letter ({@code 2012-01-01}). The JDK trims characters
+     * up to U+0020 first, and so does this predicate (U+00A0 is not trimmed). Exact on the
+     * {@code N} / {@code I} start: there a {@code false} means the JDK reads the text.
      *
      * @param aText
      *            the text, as the caller would hand it to the parser.

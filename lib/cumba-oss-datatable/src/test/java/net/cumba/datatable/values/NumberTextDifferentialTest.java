@@ -474,7 +474,9 @@ class NumberTextDifferentialTest
         DOUBLE_NO_EXPONENT_SIGN,
         /** {@code N} / {@code I} no longer a first character ({@code NaN}) */
         DOUBLE_NO_WORD_START,
-        /** the word start loose again: any text of the word alphabet goes to the JDK ({@code NA}) */
+        /**
+         * the word start loose again: any text of the word alphabet goes to the JDK ({@code NA})
+         */
         DOUBLE_WORD_LOOSE,
         /** a type suffix after the word read as the JDK's ({@code NaNf}) */
         DOUBLE_WORD_SUFFIX,
@@ -556,7 +558,8 @@ class NumberTextDifferentialTest
             {
                 return true;
             }
-            String alphabet = breaks.contains(Break.DOUBLE_WORD_LOOSE) ? ".+-xXpPNIinty" : ".+-xXpP";
+            String alphabet = breaks.contains(Break.DOUBLE_WORD_LOOSE) ? ".+-xXpPNIinty"
+                    : ".+-xXpP";
             for (int k = first + 1; k < to; k++)
             {
                 char d = aText.charAt(k);

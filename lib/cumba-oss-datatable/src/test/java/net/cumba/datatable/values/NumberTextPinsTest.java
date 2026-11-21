@@ -38,8 +38,8 @@ class NumberTextPinsTest
      * The {@code N} / {@code I} start is exact: after the optional sign the JDK reads only the
      * whole words {@code NaN} and {@code Infinity} there, so the CDISC flags and codes that start
      * with those letters ({@code N}, {@code NA}, {@code ND}, {@code NE}, {@code I}) never reach it,
-     * nor a near miss of a word (its case, a type suffix, a missing or extra letter), nor the
-     * word letters after a digit.
+     * nor a near miss of a word (its case, a type suffix, a missing or extra letter), nor the word
+     * letters after a digit.
      */
     @ParameterizedTest
     @ValueSource(strings =
