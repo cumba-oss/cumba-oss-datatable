@@ -513,8 +513,8 @@ public class BdatTableProvider extends AbstractDataTableProvider
                             new UndecodableTextException(tde), charsetOrigin(aDataSet), remedy()),
                     tde);
         }
-        IOException cause = aFailure.getCause();
-        return cause != null ? cause : new IOException(aFailure.getMessage(), aFailure);
+        // UncheckedIOException's cause is never null (its constructors require it)
+        return Objects.requireNonNull(aFailure.getCause());
     }
 
 
