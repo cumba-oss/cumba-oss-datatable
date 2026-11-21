@@ -137,17 +137,48 @@ class BaseIgViewTest
 
 
     @Test
-    void scopeIsExactlyTheThreeProductsEachWithTheBaseItsDocumentNames()
+    void scopeIsTheFourProductsEachWithTheBaseItsDocumentNames()
     {
         // B-SCOPE + B-BASE (owner 2026-10-15): AR 1.0 and DART 1.1 name SENDIG v3.1, DART 1.2
-        // names SENDIG v3.1.1.
+        // names SENDIG v3.1.1, and so does GENETOX 1.0 (SENDIG-Genetox §1.3) — the fourth entry,
+        // zero behaviour on today's store (PLAN-engine-gap-genetox-base-ig-view CGX-D1).
         assertEquals(Map.of("standards/sendig/ar-1-0", "standards/sendig/3-1",
                 "standards/sendig/dart-1-1", "standards/sendig/3-1", "standards/sendig/dart-1-2",
-                "standards/sendig/3-1-1"), BaseIgView.BASE_IG);
+                "standards/sendig/3-1-1", "standards/sendig/genetox-1-0", "standards/sendig/3-1-1"),
+                BaseIgView.BASE_IG);
+        assertEquals("standards/sendig/3-1-1",
+                BaseIgView.baseKeyFor("standards/sendig/genetox-1-0"));
         assertNull(BaseIgView.baseKeyFor("standards/sendig/3-1"));
-        assertNull(BaseIgView.baseKeyFor("standards/sendig/genetox-1-0"));
+        assertNull(BaseIgView.baseKeyFor("standards/sendig/3-1-1"));
         assertNull(BaseIgView.baseKeyFor("standards/sdtmig/3-4"));
         assertNull(BaseIgView.baseKeyFor(null));
+    }
+
+
+    /**
+     * CGX-D1 / CGX-D3: the GENETOX 1.0 product carries every base dataset itself (measured on the
+     * real store, CGX-M0: SENDIG 3.1.1's 30 plus {@code GV}), so its composition adds nothing and
+     * is the IG itself — the same object, not an equal copy.
+     */
+    @Test
+    void aGenetoxShapedIgCarryingEveryBaseDatasetComposesToItself()
+    {
+        StoredProduct base = product("standards/sendig/3-1-1", "/mdr/sdtm/1-5",
+                baseLike().classes());
+        StoredProduct genetox = product("standards/sendig/genetox-1-0", "/mdr/sdtm/1-5", List.of(
+                klass("Special-Purpose", "2", dataset("DM", "1", "STUDYID"),
+                        dataset("CO", "2", "COVAL")),
+                klass("Interventions", "3", dataset("EX", "3", "EXTRT")),
+                klass("Findings", "5", dataset("LB", "4", "LBTESTCD", "LBORRES"),
+                        dataset("GV", "5", "GVTESTCD")),
+                klass("Trial Design", "6", dataset("TS", "6", "TSPARMCD")), klass("Relationship",
+                        "7", dataset("RELREC", "7", "RELID"), dataset("SUPPQUAL", "8", "QNAM"))));
+
+        BaseIgView.Composition view = BaseIgView.compose(genetox, base);
+
+        assertSame(genetox, view.product());
+        assertEquals(List.of(), view.addedDatasets());
+        assertEquals("standards/sendig/3-1-1", view.baseKey());
     }
 
 

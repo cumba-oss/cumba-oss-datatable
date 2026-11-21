@@ -3,6 +3,7 @@ package net.cumba.datatable;
 // OSS-IDENTITY datatable-engine-api: byte-identical in cumba-datatable and cumba-oss-datatable.
 // Edit in cumba-datatable, then copy; check_oss_identity.py fails on any divergence.
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import org.jspecify.annotations.Nullable;
@@ -18,20 +19,30 @@ import org.jspecify.annotations.Nullable;
  *            the comparator ({@code EQ}, {@code NE}, {@code IN}, {@code NOTIN}, {@code LT},
  *            {@code LE}, {@code GT}, {@code GE}).
  * @param values
- *            the check values, in order.
+ *            the check values, in order. <b>Contract:</b> a blank value ({@link String#isBlank()})
+ *            is normalised to {@code ""} here, once, so every consumer (the matcher,
+ *            {@link #describe()}, the codec, a translator) sees the define's "no value" as
+ *            {@code ""} (PLAN-bugfix-vlm-matcher-missing-ne BF-C4; a text-less
+ *            {@code <CheckValue/>} is read as {@code ""}, ruling BF-Q2).
  */
 public record ValueLevelCheck(@Nullable String variable, String comparator, List<String> values)
 {
 
-    /** Copies the values. */
+    /** Normalises each blank value to {@code ""} and copies the values. */
     public ValueLevelCheck
     {
-        values = List.copyOf(values);
+        List<String> normalised = new ArrayList<>(values.size());
+        for (String v : values)
+        {
+            normalised.add(v.isBlank() ? "" : v);
+        }
+        values = List.copyOf(normalised);
     }
 
 
     /**
-     * The check as a reader would say it, e.g. {@code VSTESTCD = SYSBP}.
+     * The check as a reader would say it, e.g. {@code VSTESTCD = SYSBP}; a blank value prints as
+     * {@code ""}.
      *
      * @return the check text.
      */
@@ -50,7 +61,8 @@ public record ValueLevelCheck(@Nullable String variable, String comparator, List
         case "NOTIN" -> "not in";
         default -> comparator;
         };
-        String vals = values.size() == 1 ? values.get(0) : "(" + String.join(", ", values) + ")";
+        List<String> shown = values.stream().map(v -> v.isEmpty() ? "\"\"" : v).toList();
+        String vals = shown.size() == 1 ? shown.get(0) : "(" + String.join(", ", shown) + ")";
         return var + " " + op + " " + vals;
     }
 }

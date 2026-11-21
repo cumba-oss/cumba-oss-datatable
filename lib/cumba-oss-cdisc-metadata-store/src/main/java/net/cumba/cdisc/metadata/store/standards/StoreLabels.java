@@ -28,8 +28,9 @@ import net.cumba.cdisc.metadata.store.StoredVariable;
  * ({@code PLAN-bugfix-engine-define} SV): a SENDIG-AR / SENDIG-DART product is read through
  * {@link BaseIgView#productOf}, so the SENDIG domains the document does not print are answered from
  * the base SENDIG it names, exactly as the data side reads them. <b>Misses (D-14):</b> a product
- * the store does not hold — the IG, its model, or the base of an AR / DART product — answers empty
- * and is reported once per key to the caller's listener, which keeps the run's record of them.
+ * the store does not hold — the IG, its model, or the base of an AR / DART / GENETOX product —
+ * answers empty and is reported once per key to the caller's listener, which keeps the run's record
+ * of them.
  * </p>
  */
 public final class StoreLabels
@@ -171,8 +172,8 @@ public final class StoreLabels
     /**
      * The product under {@code aKey}, cached per key: an IG product composed with its base
      * ({@link BaseIgView#productOf} — {@code PLAN-bugfix-engine-define} SV, T1), a model as stored.
-     * A product the store lacks is a miss (D-14); so is the base of an AR / DART product the store
-     * lacks — the product then answers as stored, and the miss names the base.
+     * A product the store lacks is a miss (D-14); so is the base of an AR / DART / GENETOX product
+     * the store lacks — the product then answers as stored, and the miss names the base.
      */
     private Optional<StoredProduct> product(String aKey)
     {
