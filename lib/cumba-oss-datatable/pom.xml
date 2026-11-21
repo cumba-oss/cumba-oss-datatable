@@ -71,7 +71,13 @@
             line-coverage instrumentation adds to: Pitest cannot run it (the suite would not be green
             without mutation). Surefire runs it on every build.
         -->
-        <pitest.excludedTestClasses>net.cumba.datatable.values.MissingValueNumberTokenAllocationTest</pitest.excludedTestClasses>
+        <!--
+            PLAN-engine-exceptions-as-control-flow section 4.7: the large differentials of the
+            exception-free probes stay out of Pitest (their oracles throw on every rejected text, so
+            each mutant would re-run a population of exceptions); the small pins tests kill the
+            probes' mutants. Append here, never pass -DexcludedTestClasses (it replaces this list).
+        -->
+        <pitest.excludedTestClasses>net.cumba.datatable.values.MissingValueNumberTokenAllocationTest,net.cumba.datatable.values.NumberTextDifferentialTest</pitest.excludedTestClasses>
     </properties>
 
     <dependencies>
