@@ -301,18 +301,28 @@ public enum MissingValue
      * ({@link #NEG_INF}). Built once; a lookup neither clones {@code values()} nor scans them.
      */
     private static final Map<String, MissingValue> BY_NOTATION;
+
+    /**
+     * Every constant by its {@link #name()}, for {@link #forName(String, MissingValue)}: the lookup
+     * {@link #valueOf(String)} makes, without its exception for a text that is no name
+     * (PLAN-engine-exceptions-as-control-flow EX-A4). Built once.
+     */
+    private static final Map<String, MissingValue> BY_NAME;
     static
     {
         HASHES_BY_BYTE = new int[256];
         VALUES_BY_BYTE = new MissingValue[256];
         // a HashMap inside: its get(null) answers null, as a text that is no notation does
         Map<String, MissingValue> notations = new HashMap<>();
+        Map<String, MissingValue> names = new HashMap<>();
         for (MissingValue mv : values())
         {
             HASHES_BY_BYTE[mv.value & 0xFF] = mv.hashCodeStable();
             VALUES_BY_BYTE[mv.value & 0xFF] = mv;
             notations.put(mv.displayString, mv);
+            names.put(mv.name(), mv);
         }
+        BY_NAME = Collections.unmodifiableMap(names);
         // ⚠ Both tables, or one NaN is two identities: the decode and the hash of a payload-21
         // NaN must answer NAN alike (a join or a group keys on the hash, then compares the value).
         HASHES_BY_BYTE[RETIRED_NP_NAN_CODE] = NAN.hashCodeStable();
@@ -736,6 +746,27 @@ public enum MissingValue
             }
         }
         return true;
+    }
+
+
+    /**
+     * The constant named exactly {@code aName} &mdash; the lookup {@link #valueOf(String)} makes
+     * (exact and case-sensitive), but answering {@code aDefault} for a text that names no constant
+     * instead of throwing (PLAN-engine-exceptions-as-control-flow EX-A4: a per-cell path asked
+     * {@code valueOf} and caught the exception for every text that is no name). A retired name
+     * ({@code R_NAN}, {@code NP_NAN}) is no name here, as for {@code valueOf}; see
+     * {@link #forRetiredName(String)}.
+     *
+     * @param aName
+     *            a constant name, or any other text.
+     * @param aDefault
+     *            the answer for a text that names no constant.
+     * @return the constant, or {@code aDefault}.
+     */
+    public static @Nullable MissingValue forName(String aName, @Nullable MissingValue aDefault)
+    {
+        MissingValue mv = BY_NAME.get(aName);
+        return mv != null ? mv : aDefault;
     }
 
 
