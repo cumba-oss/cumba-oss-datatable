@@ -477,6 +477,58 @@ class StoreSeederRealDataConformanceTest
 
 
     /**
+     * CGX-D2 ({@code PLAN-engine-gap-genetox-base-ig-view}): the raw SENDIG-GENETOX 1.0 product of
+     * the real seed carries every dataset SENDIG 3.1.1 prints, so a GENETOX run reads SENDIG
+     * 3.1.1's specification for a domain the GENETOX document does not print from its own product
+     * (SENDIG-Genetox §1.3: used in conjunction with SENDIG v3.1.1; measured CGX-M0: the 30 plus
+     * {@code GV}). Presence only, read from the zip's own JSON — never through
+     * {@link BaseIgView#productOf}, which composes the base in and would hide a thinner product.
+     * Should a re-seed bring a thinner GENETOX product, a GENETOX run depends on the
+     * {@code BaseIgView.BASE_IG} entry {@code genetox-1-0 -> 3-1-1}; the message names it.
+     */
+    @Test
+    void theRealGenetoxProductCarriesEverySendig311Dataset() throws IOException
+    {
+        assumeTrue(RealCorpusLocator.locate().isPresent(), RealCorpusLocator.ABSENT_MESSAGE);
+        Path store = pickleSeed(RealCorpusLocator.locate().orElseThrow()).store();
+
+        ObjectMapper mapper = new ObjectMapper();
+        try (ZipFile zip = new ZipFile(store.toFile()))
+        {
+            Set<String> base = rawDatasetNames(mapper, zip, "products/standards/sendig/3-1-1.json");
+            Set<String> genetox = rawDatasetNames(mapper, zip,
+                    "products/standards/sendig/genetox-1-0.json");
+            assertTrue(base.size() >= 30, "SENDIG 3.1.1 prints 30 datasets, read " + base);
+            Set<String> missing = new TreeSet<>(base);
+            missing.removeAll(genetox);
+            assertEquals(Set.of(), missing,
+                    "the real SENDIG-GENETOX 1.0 product lacks the SENDIG 3.1.1 dataset(s) "
+                            + missing + ": the GENETOX product is thinner than SENDIG 3.1.1 - a "
+                            + "GENETOX run now depends on the BaseIgView.BASE_IG entry "
+                            + "genetox-1-0 -> 3-1-1; keep it (CGX-D1)");
+        }
+    }
+
+
+    /** The dataset names a stored product's JSON lists under its classes, as stored. */
+    private static Set<String> rawDatasetNames(ObjectMapper aMapper, ZipFile aZip, String aEntry)
+        throws IOException
+    {
+        ZipEntry entry = aZip.getEntry(aEntry);
+        assertNotNull(entry, aEntry + " in the real seed");
+        Set<String> names = new TreeSet<>();
+        for (JsonNode clazz : aMapper.readTree(aZip.getInputStream(entry)).path("classes"))
+        {
+            for (JsonNode dataset : clazz.path("datasets"))
+            {
+                names.add(dataset.path("name").asText());
+            }
+        }
+        return names;
+    }
+
+
+    /**
      * NS3 (PLAN-define-ct-evaluation, T1-3 b / T1-9): the fields the format-3 and format-4 bumps
      * admitted really arrive from the REAL pickle corpus — asserted on the zip's own JSON, never
      * through the records, so this compiles against any format and reds by assertion, not by

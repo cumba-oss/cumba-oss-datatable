@@ -38,8 +38,14 @@ import org.jspecify.annotations.Nullable;
  * <li><b>Identity.</b> The composed product keeps the IG's key, name, version and
  * {@code modelHref}: the run is still an AR / DART run, and the carried datasets are walked against
  * the run's own model (SENDIG-AR §1.4 ties the document to the standard versions it names).</li>
- * <li><b>Scope</b> ({@code B-SCOPE}): exactly the three products of {@link #BASE_IG}. The store is
- * not changed ({@code B-WHERE}): the view is composed at run time, once per provider.</li>
+ * <li><b>Scope</b> ({@code B-SCOPE}): the four products of {@link #BASE_IG}. SENDIG-GENETOX 1.0 is
+ * the fourth with zero behaviour on today's store ({@code PLAN-engine-gap-genetox-base-ig-view}
+ * CGX-D1): the document is used in conjunction with SENDIG v3.1.1 and its unprinted domains keep
+ * their rules (SENDIG-Genetox §1.3), and its CDISC Library product carries every SENDIG 3.1.1
+ * dataset itself, so {@link #compose} adds nothing and returns the IG. The entry protects a store
+ * re-seeded with a thinner GENETOX product, which would otherwise judge the missing domains against
+ * the SDTM model only; the real-data seed test pins that the product is not thinner today. The
+ * store is not changed ({@code B-WHERE}): the view is composed at run time, once per provider.</li>
  * <li><b>Associated Persons</b> ({@code STORE-AP3}): an SDTMIG 3.2 / 3.3 / 3.4 run reads, the same
  * way, the datasets SDTMIG-AP 1.0 defines and the run's IG does not print — {@code APDM} and
  * {@code APRELSUB} ({@link #ASSOCIATED_PERSONS_IG}). SDTMIG-AP 1.0 is the guide for Associated
@@ -67,11 +73,13 @@ public final class BaseIgView
     /**
      * Run IG key → base IG key ({@code B-SCOPE}; values per {@code B-BASE}, ruled 2026-10-15: the
      * base each document names — SENDIG-AR 1.0 and SENDIG-DART 1.1 name SENDIG v3.1, SENDIG-DART
-     * 1.2 names SENDIG v3.1.1).
+     * 1.2 and SENDIG-GENETOX 1.0 name SENDIG v3.1.1). The GENETOX entry composes nothing on today's
+     * store (its product carries the base's datasets); it is there for a thinner re-seed (CGX-D1).
      */
     static final Map<String, String> BASE_IG = Map.of("standards/sendig/ar-1-0",
             "standards/sendig/3-1", "standards/sendig/dart-1-1", "standards/sendig/3-1",
-            "standards/sendig/dart-1-2", "standards/sendig/3-1-1");
+            "standards/sendig/dart-1-2", "standards/sendig/3-1-1", "standards/sendig/genetox-1-0",
+            "standards/sendig/3-1-1");
 
     /** The SDTMIG-AP 1.0 product key. */
     static final String ASSOCIATED_PERSONS_KEY = "standards/sdtmig/ap-1-0";
