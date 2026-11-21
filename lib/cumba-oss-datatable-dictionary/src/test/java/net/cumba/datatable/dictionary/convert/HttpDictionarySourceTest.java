@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.sun.net.httpserver.HttpExchange;
@@ -16,16 +17,20 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 import net.cumba.datatable.dictionary.convert.HttpDictionarySource.Download;
@@ -85,6 +90,9 @@ class HttpDictionarySourceTest
 
     private byte[] uniiZip = new byte[0];
 
+    /** Holds a stalling handler until the test ends. */
+    private final CountDownLatch release = new CountDownLatch(1);
+
     @BeforeEach
     void startServer() throws IOException
     {
@@ -118,6 +126,7 @@ class HttpDictionarySourceTest
     @AfterEach
     void stopServer()
     {
+        release.countDown();
         server.stop(0);
     }
 
@@ -368,6 +377,93 @@ class HttpDictionarySourceTest
             IOException thrown = assertThrows(IOException.class, source::resolve);
             assertTrue(thrown.getMessage().contains("HTTP 404"), thrown.getMessage());
         }
+    }
+
+
+    /**
+     * A server that sends the head and a few bytes, then nothing (W36): the download fails within
+     * the body stall naming the URL - the sniff's read is bounded too, it is the one that stalls
+     * here - and leaves no partial file.
+     */
+    @Test
+    void aBodyThatStallsFailsWithinTheStallNamingTheUrl() throws IOException
+    {
+        server.createContext("/stall", exchange ->
+        {
+            exchange.getResponseHeaders().add("Content-Type", "text/plain");
+            exchange.sendResponseHeaders(200, 0);
+            try (OutputStream out = exchange.getResponseBody())
+            {
+                out.write("Code\t".getBytes(StandardCharsets.UTF_8));
+                out.flush();
+                release.await(60, TimeUnit.SECONDS);
+            }
+            catch (InterruptedException e)
+            {
+                Thread.currentThread().interrupt();
+            }
+        });
+        String url = baseUri + "/stall";
+        try (HttpDictionarySource source = new HttpDictionarySource("test",
+                List.of(new Download(url, "stall.txt", false, List.of())),
+                DownloadLimits.defaults(), Duration.ofMillis(500)))
+        {
+            long start = System.nanoTime();
+            SocketTimeoutException thrown = assertTimeoutPreemptively(Duration.ofSeconds(20),
+                    () -> assertThrows(SocketTimeoutException.class, source::resolve));
+            assertTrue(System.nanoTime() - start < TimeUnit.SECONDS.toNanos(15),
+                    "ended by the stall bound, not by a timeout of the request");
+            assertTrue(thrown.getMessage().contains(url), thrown.getMessage());
+            assertTrue(thrown.getMessage().contains("PT0.5S"), thrown.getMessage());
+            assertTrue(source.artefacts().isEmpty(), "nothing was downloaded");
+        }
+    }
+
+
+    /** A body slower than the stall in all but never silent for as long is not cut (W36). */
+    @Test
+    void aSlowBodyThatKeepsMovingIsNotCut() throws IOException
+    {
+        byte[] body = HGNC_SET.repeat(40).getBytes(StandardCharsets.UTF_8);
+        server.createContext("/slow", exchange ->
+        {
+            exchange.getResponseHeaders().add("Content-Type", "text/plain");
+            exchange.sendResponseHeaders(200, body.length);
+            try (OutputStream out = exchange.getResponseBody())
+            {
+                int chunk = body.length / 10 + 1;
+                for (int off = 0; off < body.length; off += chunk)
+                {
+                    Thread.sleep(100);
+                    out.write(body, off, Math.min(chunk, body.length - off));
+                    out.flush();
+                }
+            }
+            catch (InterruptedException e)
+            {
+                Thread.currentThread().interrupt();
+            }
+        });
+        try (HttpDictionarySource source = new HttpDictionarySource("test",
+                List.of(new Download(baseUri + "/slow", "slow.txt", false, List.of())),
+                DownloadLimits.defaults(), Duration.ofMillis(500)))
+        {
+            long start = System.nanoTime();
+            Path layout = source.resolve();
+            assertTrue(System.nanoTime() - start > TimeUnit.MILLISECONDS.toNanos(500),
+                    "the whole download took longer than the stall");
+            assertEquals(body.length, Files.size(layout.resolve("slow.txt")));
+        }
+    }
+
+
+    @Test
+    void aZeroBodyStallIsRefused()
+    {
+        List<Download> one = List.of(new Download(baseUri + "/x", "x.txt", false, List.of()));
+        DownloadLimits limits = DownloadLimits.defaults();
+        assertThrows(IllegalArgumentException.class,
+                () -> new HttpDictionarySource("test", one, limits, Duration.ZERO));
     }
 
 

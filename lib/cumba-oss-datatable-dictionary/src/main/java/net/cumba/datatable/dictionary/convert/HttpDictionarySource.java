@@ -83,6 +83,13 @@ public final class HttpDictionarySource implements DictionarySource
     /** How many leading bytes are sniffed for an HTML shell before anything is written. */
     private static final int SNIFF_BYTES = 512;
 
+    /**
+     * How long one read of a download body may get nothing before the download fails
+     * (PLAN-bugfix-bounded-product-waits W36). Per read: a slow body that keeps moving is never
+     * cut; the request's own 30-minute timeout ends with the head.
+     */
+    static final Duration BODY_STALL = Duration.ofSeconds(60);
+
     private final String name;
 
     private final List<Download> downloads;
@@ -90,6 +97,8 @@ public final class HttpDictionarySource implements DictionarySource
     private final DownloadLimits limits;
 
     private final HttpClient http;
+
+    private final Duration bodyStall;
 
     private final List<Artefact> artefacts = new ArrayList<>();
 
@@ -108,6 +117,26 @@ public final class HttpDictionarySource implements DictionarySource
      */
     public HttpDictionarySource(String aName, List<Download> aDownloads, DownloadLimits aLimits)
     {
+        this(aName, aDownloads, aLimits, BODY_STALL);
+    }
+
+
+    /**
+     * Creates a source with a body stall bound of its own (a test seam).
+     *
+     * @param aName
+     *            the dictionary type this source feeds.
+     * @param aDownloads
+     *            the artefacts to fetch, in order.
+     * @param aLimits
+     *            the size and compression-ratio limits.
+     * @param aBodyStall
+     *            how long one read of a download body may get nothing; positive.
+     */
+    HttpDictionarySource(String aName, List<Download> aDownloads, DownloadLimits aLimits,
+            Duration aBodyStall)
+    {
+        bodyStall = StallBoundedInputStream.requirePositive(aBodyStall);
         name = requireUsable(aName, "name");
         downloads = List.copyOf(aDownloads);
         if (downloads.isEmpty())
@@ -437,7 +466,7 @@ public final class HttpDictionarySource implements DictionarySource
         }
         Path file = aTarget.resolve(aDownload.fileName());
         MessageDigest digest = sha256();
-        try (InputStream body = rejectHtmlShell(response, aDownload.url());
+        try (InputStream body = rejectHtmlShell(response, aDownload.url(), bodyStall);
                 OutputStream out = Files.newOutputStream(file))
         {
             byte[] buffer = new byte[COPY_BUFFER_BYTES];
@@ -487,13 +516,21 @@ public final class HttpDictionarySource implements DictionarySource
      * sniff catches a server that mislabels an error page. None of the real artefacts — TSV text, a
      * zip — can legitimately begin with an HTML document tag.
      * </p>
+     * <p>
+     * Every read of the body, the sniff's included, is bounded by {@code aBodyStall} (W36): a
+     * server that sends the head and then nothing fails the download instead of holding the install
+     * for ever.
+     * </p>
      */
-    private static InputStream rejectHtmlShell(HttpResponse<InputStream> aResponse, String aUrl)
+    private static InputStream rejectHtmlShell(HttpResponse<InputStream> aResponse, String aUrl,
+            Duration aBodyStall)
         throws IOException
     {
         String contentType = aResponse.headers().firstValue("Content-Type").orElse("")
                 .toLowerCase(Locale.ROOT);
-        PushbackInputStream in = new PushbackInputStream(aResponse.body(), SNIFF_BYTES);
+        PushbackInputStream in = new PushbackInputStream(
+                new StallBoundedInputStream(aResponse.body(), URI.create(aUrl), aBodyStall),
+                SNIFF_BYTES);
         byte[] head;
         try
         {

@@ -63,6 +63,13 @@ public final class HttpArchivePickleSource implements PickleSource
 
     private static final int MAX_ADVERTISEMENT_BYTES = 64 * 1024;
 
+    /**
+     * How long one read of a response body may get nothing before the fetch fails
+     * (PLAN-bugfix-bounded-product-waits W37). Per read: a slow body that keeps moving is never
+     * cut; the request's own timeout ends with the head.
+     */
+    static final Duration BODY_STALL = Duration.ofSeconds(60);
+
     /** Copy buffer; also the granularity at which the streaming limits are re-checked. */
     private static final int COPY_BUFFER_BYTES = 64 * 1024;
 
@@ -79,6 +86,8 @@ public final class HttpArchivePickleSource implements PickleSource
     private final ExtractionLimits limits;
 
     private final HttpClient http;
+
+    private final Duration bodyStall;
 
     private @Nullable Path created;
 
@@ -134,6 +143,33 @@ public final class HttpArchivePickleSource implements PickleSource
     public HttpArchivePickleSource(String aRepoUri, @Nullable String aRef, String aRepoPath,
             @Nullable String aArchiveUrlTemplate, @Nullable Path aWorkDir, ExtractionLimits aLimits)
     {
+        this(aRepoUri, aRef, aRepoPath, aArchiveUrlTemplate, aWorkDir, aLimits, BODY_STALL);
+    }
+
+
+    /**
+     * Creates a source with a body stall bound of its own (a test seam).
+     *
+     * @param aRepoUri
+     *            the repository URI.
+     * @param aRef
+     *            the branch, tag or commit to fetch; {@code null} discovers the default branch.
+     * @param aRepoPath
+     *            the path inside the repository holding the pickles.
+     * @param aArchiveUrlTemplate
+     *            the archive URL template; {@code null} uses the default.
+     * @param aWorkDir
+     *            where to extract; {@code null} uses a temporary directory.
+     * @param aLimits
+     *            the size and compression-ratio limits enforced while extracting.
+     * @param aBodyStall
+     *            how long one read of a response body may get nothing; positive.
+     */
+    HttpArchivePickleSource(String aRepoUri, @Nullable String aRef, String aRepoPath,
+            @Nullable String aArchiveUrlTemplate, @Nullable Path aWorkDir, ExtractionLimits aLimits,
+            Duration aBodyStall)
+    {
+        bodyStall = StallBoundedInputStream.requirePositive(aBodyStall);
         repoUri = GitRefs.normaliseRepository(requireUsable(aRepoUri, "repoUri"));
         ref = aRef;
         repoPath = normaliseRepoPath(aRepoPath);
@@ -345,7 +381,10 @@ public final class HttpArchivePickleSource implements PickleSource
         HttpResponse<InputStream> response = send(request,
                 HttpResponse.BodyHandlers.ofInputStream());
         byte[] capped;
-        try (InputStream body = response.body())
+        // the advertisement's reads are stall-bounded too: the 60 s request timeout ends with
+        // the head
+        try (InputStream body = new StallBoundedInputStream(response.body(), advertisement,
+                bodyStall))
         {
             if (response.statusCode() != 200)
             {
@@ -379,7 +418,10 @@ public final class HttpArchivePickleSource implements PickleSource
                         + response.statusCode());
             }
         }
-        try (CountingInputStream body = new CountingInputStream(response.body());
+        // every read under the gzip / tar readers is stall-bounded: a server that sends the head
+        // and then nothing fails the download instead of holding the seed for ever
+        try (CountingInputStream body = new CountingInputStream(
+                new StallBoundedInputStream(response.body(), aArchive, bodyStall));
                 GZIPInputStream gz = new GZIPInputStream(body);
                 TarArchiveInputStream tar = new TarArchiveInputStream(gz))
         {

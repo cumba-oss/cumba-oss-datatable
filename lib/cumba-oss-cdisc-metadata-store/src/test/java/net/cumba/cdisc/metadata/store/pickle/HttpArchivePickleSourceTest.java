@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.sun.net.httpserver.HttpExchange;
@@ -13,12 +14,16 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import java.util.zip.GZIPOutputStream;
 import net.cumba.cdisc.metadata.store.pickle.HttpArchivePickleSource.ExtractionLimits;
@@ -26,6 +31,7 @@ import net.cumba.web.api.cache.GzipFileApiCache;
 import net.razorvine.pickle.Pickler;
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -50,6 +56,19 @@ class HttpArchivePickleSourceTest
 
     private int archiveStatus = 200;
 
+    /** How the bodies are served: whole, stalled after a first chunk, or slowly in chunks. */
+    private enum Pace
+    {
+        WHOLE, STALL, SLOW
+    }
+
+    private Pace archivePace = Pace.WHOLE;
+
+    private Pace advertisementPace = Pace.WHOLE;
+
+    /** Holds a stalling handler until the test ends. */
+    private final CountDownLatch release = new CountDownLatch(1);
+
     @BeforeEach
     void startServer() throws IOException
     {
@@ -65,6 +84,7 @@ class HttpArchivePickleSourceTest
     @AfterEach
     void stopServer()
     {
+        release.countDown();
         server.stop(0);
     }
 
@@ -74,7 +94,44 @@ class HttpArchivePickleSourceTest
         aExchange.sendResponseHeaders(200, advertisement.length);
         try (OutputStream out = aExchange.getResponseBody())
         {
-            out.write(advertisement);
+            write(out, advertisement, advertisementPace);
+        }
+    }
+
+
+    /**
+     * Writes a body at a pace: whole; a first chunk and then nothing until the test ends (W37); or
+     * in ten chunks with a pause before each - slower than a 500 ms stall in all, never silent for
+     * as long as it.
+     */
+    private void write(OutputStream aOut, byte[] aBody, Pace aPace) throws IOException
+    {
+        try
+        {
+            switch (aPace)
+            {
+            case WHOLE -> aOut.write(aBody);
+            case STALL ->
+            {
+                aOut.write(aBody, 0, Math.min(16, aBody.length));
+                aOut.flush();
+                release.await(60, TimeUnit.SECONDS);
+            }
+            case SLOW ->
+            {
+                int chunk = aBody.length / 10 + 1;
+                for (int off = 0; off < aBody.length; off += chunk)
+                {
+                    Thread.sleep(100);
+                    aOut.write(aBody, off, Math.min(chunk, aBody.length - off));
+                    aOut.flush();
+                }
+            }
+            }
+        }
+        catch (InterruptedException e)
+        {
+            Thread.currentThread().interrupt();
         }
     }
 
@@ -90,7 +147,7 @@ class HttpArchivePickleSourceTest
         aExchange.sendResponseHeaders(200, archive.length);
         try (OutputStream out = aExchange.getResponseBody())
         {
-            out.write(archive);
+            write(out, archive, archivePace);
         }
     }
 
@@ -865,6 +922,93 @@ class HttpArchivePickleSourceTest
             IOException e = assertThrows(IOException.class, s::resolve);
             assertTrue(e.getMessage().contains("no *.pkl entries found"), e.getMessage());
         }
+    }
+
+
+    private HttpArchivePickleSource stallBounded(@Nullable String aRef, Path aWorkDir)
+    {
+        return new HttpArchivePickleSource(baseUri, aRef, "resources/cache", null, aWorkDir,
+                ExtractionLimits.defaults(), Duration.ofMillis(500));
+    }
+
+
+    /** The stall's failure somewhere in the chain (the archive readers may wrap it). */
+    private static SocketTimeoutException stallIn(Throwable aThrown)
+    {
+        for (Throwable t = aThrown; t != null; t = t.getCause())
+        {
+            if (t instanceof SocketTimeoutException stalled)
+            {
+                return stalled;
+            }
+        }
+        throw new AssertionError("no stall in the chain", aThrown);
+    }
+
+
+    /** An archive whose body stalls fails within the stall naming the archive URL (W37). */
+    @Test
+    void anArchiveThatStallsFailsWithinTheStallNamingTheUrl(@TempDir Path work) throws IOException
+    {
+        archive = tarGz(
+                pkl(TOP + "/resources/cache/standards_details.pkl", "standards/sdtmig/3-4"));
+        archivePace = Pace.STALL;
+        try (HttpArchivePickleSource s = stallBounded("main", work.resolve("out")))
+        {
+            long start = System.nanoTime();
+            IOException e = assertTimeoutPreemptively(Duration.ofSeconds(20),
+                    () -> assertThrows(IOException.class, s::resolve));
+            assertTrue(System.nanoTime() - start < TimeUnit.SECONDS.toNanos(15),
+                    "ended by the stall bound, not by a timeout of the request");
+            SocketTimeoutException stalled = stallIn(e);
+            assertTrue(stalled.getMessage().contains(baseUri + "/archive/main.tar.gz"),
+                    stalled.getMessage());
+            assertTrue(stalled.getMessage().contains("PT0.5S"), stalled.getMessage());
+        }
+    }
+
+
+    /** The ref advertisement's body is stall-bounded too (absorbed beside W37). */
+    @Test
+    void aRefAdvertisementThatStallsFailsWithinTheStall(@TempDir Path work) throws IOException
+    {
+        advertisement = ("001e# service=git-upload-pack\n0000015"
+                + "8941161a4c7e1dd76ece0c0590d28dabcc11e5f2 HEAD\0symref=HEAD:refs/heads/trunk\n")
+                        .getBytes(StandardCharsets.UTF_8);
+        advertisementPace = Pace.STALL;
+        try (HttpArchivePickleSource s = stallBounded(null, work.resolve("out")))
+        {
+            SocketTimeoutException stalled = assertTimeoutPreemptively(Duration.ofSeconds(20),
+                    () -> assertThrows(SocketTimeoutException.class, s::resolve));
+            assertTrue(stalled.getMessage().contains(baseUri + "/info/refs"), stalled.getMessage());
+        }
+    }
+
+
+    /** A slow archive that keeps moving is not cut (W37). */
+    @Test
+    void aSlowArchiveThatKeepsMovingIsNotCut(@TempDir Path work) throws IOException
+    {
+        archive = tarGz(
+                pkl(TOP + "/resources/cache/standards_details.pkl", "standards/sdtmig/3-4"));
+        archivePace = Pace.SLOW;
+        try (HttpArchivePickleSource s = stallBounded("main", work.resolve("out")))
+        {
+            long start = System.nanoTime();
+            Path dir = s.resolve();
+            assertTrue(System.nanoTime() - start > TimeUnit.MILLISECONDS.toNanos(500),
+                    "the whole download took longer than the stall");
+            assertTrue(Files.exists(dir.resolve("standards_details.pkl")));
+        }
+    }
+
+
+    @Test
+    void aZeroBodyStallIsRefused()
+    {
+        ExtractionLimits limits = ExtractionLimits.defaults();
+        assertThrows(IllegalArgumentException.class, () -> new HttpArchivePickleSource(baseUri,
+                "main", "resources/cache", null, null, limits, Duration.ZERO));
     }
 
 
