@@ -6,6 +6,7 @@ package net.cumba.datatable;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Function;
+import net.cumba.datatable.values.MissingValue;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -14,25 +15,47 @@ import org.jspecify.annotations.Nullable;
  * value-level resolver and the data browser's value-level reader both evaluate through it, each
  * over its own index of the define (PLAN-vlm-matcher-shared VM-1 (b)).
  *
+ * <p>
+ * <b>A missing value is a value</b> (owner ruling, 2026-11-17: <i>"A condition that is NE or NOT IN
+ * should match a missing value. [...] A missing value is a value like any other, it can be matched
+ * with eq and any other value is ne to a missing value."</i>; PLAN-bugfix-vlm-matcher-missing-ne).
+ * A cell is a {@link ValueLevelCell}: a present value's text, a missing cell of one kind, an
+ * {@link ValueLevelCell.State#ABSENT absent} column of the value list's own dataset (it reads its
+ * absent-column default, ruling BF-Q1 (i)), or {@link ValueLevelCell.State#UNREAD unread} (never
+ * holds, BF-Q1 (ii)).
+ * </p>
+ *
  * <ul>
  * <li>The range checks of a slice are a logical <b>AND</b>, evaluated in order, short-circuit; a
  * slice without a range check never holds (Define-XML 2.1 section 5.3.10.1 requires one).</li>
- * <li>A {@code null} cell (an absent column, a missing value) and a check whose variable the define
- * does not resolve never hold, for every comparator. That {@code NE} and {@code NOTIN} are also
- * {@code false} on a {@code null} cell is the current where-clause behaviour, not a ruling: a
- * {@code null} here conflates an absent column with a missing value.</li>
+ * <li>A check whose variable the define does not resolve ({@code null}) never holds; nor does a
+ * variable qualified with another dataset's name ({@code DM.ARMCD}): no cross-dataset lookup exists
+ * (BF-Q1 (ii)), so it is read as UNREAD without calling the reader.</li>
+ * <li><b>"Blank" means {@link String#isBlank()}.</b> A blank text cell is compared as {@code ""};
+ * the check values arrive normalised the same way ({@link ValueLevelCheck}'s contract). A blank
+ * check value is the define's spelling of "no value" (ruling BF-Q2): it equals {@code ""} <b>and
+ * every missing kind</b>. A non-blank check value never equals a missing cell, even when its text
+ * is a marker such as {@code "."}.</li>
  * <li>The comparator is trimmed and upper-cased; {@code null}, blank or unknown never holds.</li>
- * <li>{@code EQ} / {@code NE} compare the cell with the <b>first</b> check value as strings, and
- * are {@code false} without one; {@code IN} / {@code NOTIN} test membership (no values: {@code IN}
- * {@code false}, {@code NOTIN} {@code true}). The equality family compares a blank cell as
- * {@code ""} like any value.</li>
- * <li>{@code LT LE GT GE} need a bound and a non-blank cell, and compare numerically when both the
- * cell and the first check value parse as numbers, else lexically ({@link String#compareTo}) on the
- * untrimmed cell.</li>
+ * <li>{@code EQ} / {@code NE} compare the cell with the <b>first</b> check value, and are
+ * {@code false} without one; {@code IN} / {@code NOTIN} test membership (no values: {@code IN}
+ * {@code false}, {@code NOTIN} {@code true}). So on a missing cell: {@code EQ ""} and
+ * {@code IN (..., "")} hold, {@code NE v} and {@code NOTIN (...)} hold unless {@code v} / the list
+ * is or contains the blank value.</li>
+ * <li>{@code LT LE GT GE} need a bound. They follow <b>the SAS order</b> (ruling BF-Q4 (b), which
+ * supersedes the ruling C125 for value-level where clauses: <i>"missing is lower than all non
+ * missing values and missings compared to missings order as their byte value"</i>): a missing cell
+ * is below every non-blank bound ({@link MissingValue#compareTotal}); a blank text cell is below
+ * every non-blank bound too (lexically, as {@code ""}); a blank bound compares <b>equal</b> to a
+ * blank cell and to a missing cell, and below every non-blank cell (BF-C16: an order and an
+ * equality cannot both hold for one pair). Two present texts compare numerically when both parse as
+ * numbers, else lexically ({@link String#compareTo}).</li>
  * <li>The numeric parse is {@link Double#valueOf(String)} of the trimmed text: it admits the
  * Java-only number forms ({@code 10d}, {@code 0x1p3}) and {@code NaN} / {@code Infinity}. This is
  * the comparison family's plain text coercion (PLAN-vlm-matcher-shared VM-4, ruling GS4 (b)): the
  * refusal of those forms applies to the numeric predicates, not to a comparison.</li>
+ * <li>An absent column reads {@code ""} (a numeric column's default {@code MIS} answers alike on
+ * every check: equal to a blank value, below every non-blank bound).</li>
  * <li>The navigation around the predicate is the callers': several {@code WhereClauseRef}s of one
  * value-level {@code ItemRef} are alternative slices (a logical OR), a dangling or check-less where
  * clause is no slice, and the first {@code ItemRef} by {@code OrderNumber} (none last, ties in
@@ -56,12 +79,11 @@ public final class ValueLevelMatch
      * @param aSlice
      *            the range checks of one where clause, AND-ed.
      * @param aCell
-     *            the row's value of a variable by name, {@code null} for an absent variable or a
-     *            missing value.
+     *            the row's cell of a variable by name; never {@code null}.
      * @return {@code true} when every check holds; never for an empty slice.
      */
     public static boolean holds(List<ValueLevelCheck> aSlice,
-            Function<String, @Nullable String> aCell)
+            Function<String, ValueLevelCell> aCell)
     {
         if (aSlice.isEmpty())
         {
@@ -70,8 +92,9 @@ public final class ValueLevelMatch
         for (ValueLevelCheck c : aSlice)
         {
             String var = c.variable();
-            String actual = var == null ? null : aCell.apply(var);
-            if (!compare(c.comparator(), actual, c.values()))
+            // unresolved (C13), or another dataset's variable (BF-Q1 (ii)): read nothing
+            if (var == null || var.indexOf('.') > 0
+                    || !compare(c.comparator(), aCell.apply(var), c.values()))
             {
                 return false;
             }
@@ -81,61 +104,98 @@ public final class ValueLevelMatch
 
 
     /**
-     * One range check (class comment): {@code EQ NE IN NOTIN} by string, {@code LT LE GT GE}
-     * numeric-aware, never on a blank cell or without a bound.
+     * One range check (class comment).
      *
      * @param aComparator
      *            the comparator.
-     * @param aActual
-     *            the cell, {@code null} for an absent variable or a missing value.
+     * @param aCell
+     *            the cell.
      * @param aValues
-     *            the check values.
+     *            the check values, normalised as {@link ValueLevelCheck} carries them (a blank
+     *            value is {@code ""}).
      * @return whether the check holds.
      */
-    public static boolean compare(@Nullable String aComparator, @Nullable String aActual,
+    public static boolean compare(@Nullable String aComparator, ValueLevelCell aCell,
             List<String> aValues)
     {
-        if (aActual == null || aComparator == null)
+        if (aComparator == null)
         {
             return false;
         }
-        return switch (aComparator.trim().toUpperCase(Locale.ROOT))
+        String op = aComparator.trim().toUpperCase(Locale.ROOT);
+        return switch (aCell)
+        {
+        case ValueLevelCell.Text t -> compareText(op, t.text().isBlank() ? "" : t.text(), aValues);
+        case ValueLevelCell.Missing m -> compareMissing(op, m.kind(), aValues);
+        case ValueLevelCell.State s -> s == ValueLevelCell.State.ABSENT
+                && compareText(op, "", aValues);
+        };
+    }
+
+
+    private static boolean compareText(String aOp, String aActual, List<String> aValues)
+    {
+        return switch (aOp)
         {
         case "EQ" -> !aValues.isEmpty() && aActual.equals(aValues.get(0));
         case "NE" -> !aValues.isEmpty() && !aActual.equals(aValues.get(0));
         case "IN" -> aValues.contains(aActual);
         case "NOTIN" -> !aValues.contains(aActual);
-        case "LT" -> ordered(aActual, aValues) && numericAware(aActual, aValues) < 0;
-        case "LE" -> ordered(aActual, aValues) && numericAware(aActual, aValues) <= 0;
-        case "GT" -> ordered(aActual, aValues) && numericAware(aActual, aValues) > 0;
-        case "GE" -> ordered(aActual, aValues) && numericAware(aActual, aValues) >= 0;
+        case "LT", "LE", "GT", "GE" -> !aValues.isEmpty()
+                && ordering(aOp, numericAware(aActual, aValues.get(0)));
         default -> false;
         };
     }
 
 
-    private static boolean ordered(String aActual, List<String> aValues)
+    /** A missing cell (class comment): equal to the blank value only, below every other bound. */
+    private static boolean compareMissing(String aOp, MissingValue aKind, List<String> aValues)
     {
-        return !aValues.isEmpty() && !aActual.isBlank();
+        if (aValues.isEmpty())
+        {
+            return "NOTIN".equals(aOp);
+        }
+        String v0 = aValues.get(0);
+        return switch (aOp)
+        {
+        case "EQ" -> v0.isEmpty();
+        case "NE" -> !v0.isEmpty();
+        case "IN" -> aValues.contains("");
+        case "NOTIN" -> !aValues.contains("");
+        case "LT", "LE", "GT", "GE" -> ordering(aOp,
+                v0.isEmpty() ? 0 : MissingValue.compareTotal(aKind, null));
+        default -> false;
+        };
     }
 
 
-    private static int numericAware(String aActual, List<String> aValues)
+    private static boolean ordering(String aOp, int aCmp)
     {
-        String bound = aValues.get(0);
+        return switch (aOp)
+        {
+        case "LT" -> aCmp < 0;
+        case "LE" -> aCmp <= 0;
+        case "GT" -> aCmp > 0;
+        default -> aCmp >= 0; // GE: the callers pass the four ordering comparators only
+        };
+    }
+
+
+    private static int numericAware(String aActual, String aBound)
+    {
         Double a = parseDouble(aActual);
-        Double b = parseDouble(bound);
+        Double b = parseDouble(aBound);
         if (a != null && b != null)
         {
             return Double.compare(a, b);
         }
-        return aActual.compareTo(bound);
+        return aActual.compareTo(aBound);
     }
 
 
-    private static @Nullable Double parseDouble(@Nullable String aText)
+    private static @Nullable Double parseDouble(String aText)
     {
-        if (aText == null || aText.isBlank())
+        if (aText.isBlank())
         {
             return null;
         }

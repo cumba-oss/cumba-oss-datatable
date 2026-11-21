@@ -1,11 +1,15 @@
 package net.cumba.datatable.values;
 
+// OSS-IDENTITY datatable-missing-value: byte-identical in cumba-datatable and cumba-oss-datatable.
+// Edit in cumba-datatable, then copy; check_oss_identity.py fails on any divergence.
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.HashSet;
@@ -337,6 +341,54 @@ class MissingValueTest
         {
             assertEquals(mv.hashCodeStable(), MissingValue.HASHES_BY_BYTE[mv.getValue() & 0xFF],
                     "HASHES_BY_BYTE slot mismatch for " + mv);
+        }
+    }
+
+
+    /**
+     * {@link MissingValue#compareTotal}: the SAS order (D34 #5 / #5-1, the owner's BF-Q4 (b)) —
+     * missings by byte, every missing below a present value, two present values refused.
+     */
+    @Test
+    void compareTotalIsTheSasOrder()
+    {
+        MissingValue[] ascending =
+        {
+                MissingValue.MIS__, MissingValue.MIS, MissingValue.MIS_A, MissingValue.MIS_Z,
+                MissingValue.MIS_ERROR
+        };
+        for (int i = 0; i < ascending.length; i++)
+        {
+            assertEquals(0, MissingValue.compareTotal(ascending[i], ascending[i]));
+            assertTrue(MissingValue.compareTotal(ascending[i], null) < 0, ascending[i].name());
+            assertTrue(MissingValue.compareTotal(null, ascending[i]) > 0, ascending[i].name());
+            for (int j = i + 1; j < ascending.length; j++)
+            {
+                assertTrue(MissingValue.compareTotal(ascending[i], ascending[j]) < 0,
+                        ascending[i] + " < " + ascending[j]);
+                assertTrue(MissingValue.compareTotal(ascending[j], ascending[i]) > 0,
+                        ascending[j] + " > " + ascending[i]);
+            }
+        }
+        assertThrows(NullPointerException.class, () -> MissingValue.compareTotal(null, null));
+    }
+
+
+    /**
+     * The declaration order equals the byte order (PLAN-bugfix-vlm-matcher-missing-ne P0 M9), so
+     * the enum's own {@code compareTo} and {@link MissingValue#compareTotal} agree on every pair.
+     */
+    @Test
+    void theDeclarationOrderIsTheByteOrder()
+    {
+        MissingValue[] all = MissingValue.values();
+        for (MissingValue a : all)
+        {
+            for (MissingValue b : all)
+            {
+                assertEquals(Integer.signum(a.compareTo(b)),
+                        Integer.signum(MissingValue.compareTotal(a, b)), a + " vs " + b);
+            }
         }
     }
 }

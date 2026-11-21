@@ -371,6 +371,37 @@ public enum MissingValue
     }
 
 
+    /**
+     * ⭐ <b>The total order of a missing value against another operand, written down ONCE</b>
+     * &mdash; the SAS order: every missing value is <b>below</b> every present value, and two
+     * missing values order by their byte ({@code getValue()}) ({@code ._} 60 &lt; {@code .} 64 &lt;
+     * {@code .A} 65 &hellip; {@code .Z} 90), so they are equal iff they are the same missing
+     * (rulings D34 #5 / #5-1; the owner's BF-Q4 (b), 2026-11-17: <i>"missing is lower than all non
+     * missing values and missings compared to missings order as their byte value"</i>). The
+     * engine's comparator ({@code Primitives.compareWithMissing}) and the value-level where-clause
+     * matcher ({@code ValueLevelMatch}) both delegate here (PLAN-bugfix-vlm-matcher-missing-ne
+     * BF-C15).
+     *
+     * @param aLeft
+     *            the left operand's missing identity, or {@code null} when it is a present value.
+     * @param aRight
+     *            the right operand's missing identity, or {@code null} when it is a present value.
+     * @return negative / zero / positive, as {@link Integer#compare}.
+     * @throws NullPointerException
+     *             when both are {@code null}: two present values are not this order's business
+     *             (precondition: at least one operand is a missing value).
+     */
+    public static int compareTotal(@Nullable MissingValue aLeft, @Nullable MissingValue aRight)
+    {
+        if (aLeft == null)
+        {
+            Objects.requireNonNull(aRight, "compareTotal needs at least one missing value");
+            return 1;
+        }
+        return aRight == null ? -1 : Integer.compare(aLeft.getValue(), aRight.getValue());
+    }
+
+
     @Override
     public String toString()
     {
