@@ -25,6 +25,14 @@ Both packages are byte-identical with `cumba-datatable-dictionary`'s (guarded by
 (dictionary-backed formats for a data table's format catalog), is not carried here: this repository
 has no format catalog.
 
+## Download bounds
+
+`HttpDictionarySource` bounds a download by fixed constants, no property: the connection by 30 s,
+the answer's head by 30 min, and **every read of the body by 60 s without a byte**
+(`HttpDictionarySource.BODY_STALL`, also over the 512-byte format sniff). A body that keeps
+arriving is never cut; one that stalls fails that dictionary's acquisition with a
+`SocketTimeoutException` naming the URL (without its user info) and the bound in milliseconds.
+
 ## House format 3
 
 The installer writes `"house_format": 3` for every type. Format 2 added the `decodes` section

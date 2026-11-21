@@ -414,7 +414,7 @@ class HttpDictionarySourceTest
             assertTrue(System.nanoTime() - start < TimeUnit.SECONDS.toNanos(15),
                     "ended by the stall bound, not by a timeout of the request");
             assertTrue(thrown.getMessage().contains(url), thrown.getMessage());
-            assertTrue(thrown.getMessage().contains("PT0.5S"), thrown.getMessage());
+            assertTrue(thrown.getMessage().contains("500 ms"), thrown.getMessage());
             assertTrue(source.artefacts().isEmpty(), "nothing was downloaded");
         }
     }

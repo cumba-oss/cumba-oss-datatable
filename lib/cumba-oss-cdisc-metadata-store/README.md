@@ -26,6 +26,13 @@ Apache POI (`poi-ooxml`, Apache License 2.0) reads the user's CDISC codetable ma
 | `net.cumba.cdisc.metadata.store.pickle` | the pickle cache reader and its sources (local, HTTP archive) — a seed input only |
 | `net.cumba.cdisc.metadata.store.standards` | the standards API of the store: value-keyed questions (model and IG variables per domain and class, labels, codelists, CT, products, keys) answered with their provenance (`StandardsMetadata`, `StandardsView`, `StoreCatalogue`, `CatalogueDataset`, `Answer`, `Provenance`), and the value-keyed vocabulary (`DatasetClassLadder`, `DomainClassMap`, the ADaM structure and subclass detectors, `AdamStructures`, `DeclaredAdamProducts`, `UsageRestrictions`, `ProductKeyResolver`, `LibraryTemplates`) |
 
+**Download bounds of the HTTP archive source** (`HttpArchivePickleSource`, a seed input only) —
+fixed constants, no property: the connection by 30 s, the ref advertisement's head by 60 s and the
+archive's by 30 min, and **every read of either body by 60 s without a byte**
+(`HttpArchivePickleSource.BODY_STALL`). A body that keeps arriving is never cut; one that stalls
+fails the seed with a `SocketTimeoutException` naming the URL (without its user info) and the bound
+in milliseconds.
+
 Resources: `metadata/store/*.json` (the field manifest, errata and supplements) and
 `metadata/domain-class-map.json`. The shared store fixtures (`MetadataStoreFixtures`,
 `CorruptStores`, `RealCorpusLocator`, `SeedFixtures`, `LoggerCapture`, the api-model projection)

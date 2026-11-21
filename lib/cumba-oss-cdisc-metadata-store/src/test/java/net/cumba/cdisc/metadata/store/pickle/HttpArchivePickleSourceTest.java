@@ -963,7 +963,7 @@ class HttpArchivePickleSourceTest
             SocketTimeoutException stalled = stallIn(e);
             assertTrue(stalled.getMessage().contains(baseUri + "/archive/main.tar.gz"),
                     stalled.getMessage());
-            assertTrue(stalled.getMessage().contains("PT0.5S"), stalled.getMessage());
+            assertTrue(stalled.getMessage().contains("500 ms"), stalled.getMessage());
         }
     }
 
