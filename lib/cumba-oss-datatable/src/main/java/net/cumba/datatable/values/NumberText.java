@@ -16,8 +16,9 @@ package net.cumba.datatable.values;
  * guarded JDK call throws on. It is not complete &mdash; a {@code false} means "ask the JDK"
  * &mdash; so a caller keeps its JDK call and its catch behind the predicate, and its answer stays
  * the JDK's by construction. Soundness is proved by {@code NumberTextDifferentialTest} against the
- * JDK calls themselves; completeness is measured (the residual throws), not assumed. The predicates
- * neither allocate nor throw.
+ * JDK calls themselves, and so is the one exact part, {@link #cannotBeJavaDouble}'s word start;
+ * completeness elsewhere is measured (the residual throws), not assumed. The predicates neither
+ * allocate nor throw.
  * </p>
  */
 public final class NumberText
@@ -32,11 +33,14 @@ public final class NumberText
     /**
      * Whether {@link Double#parseDouble(String)} (= {@link Double#valueOf(String)}) throws on the
      * text. {@code true} only where it throws: a blank text; a text whose first character after an
-     * optional sign is not a digit, {@code .}, {@code N} or {@code I}; a character outside the
-     * alphabet of the JDK's decimal, hexadecimal, {@code NaN} / {@code Infinity} and type-suffix
-     * forms; a sign anywhere but in front or right after an exponent letter ({@code 2012-01-01}).
-     * The JDK trims characters up to U+0020 first, and so does this predicate (U+00A0 is not
-     * trimmed).
+     * optional sign is not a digit, {@code .}, {@code N} or {@code I}; after the sign, a text that
+     * starts with {@code N} or {@code I} and is not exactly {@code NaN} or {@code Infinity} (the
+     * JDK reads those two words there and nothing else: case-sensitive, no type suffix &mdash;
+     * {@code N}, {@code NA}, {@code ND}, {@code Inf}, {@code NaNf}); a character outside the
+     * alphabet of the JDK's decimal and hexadecimal forms with their type suffixes; a sign anywhere
+     * but in front or right after an exponent letter ({@code 2012-01-01}). The JDK trims characters
+     * up to U+0020 first, and so does this predicate (U+00A0 is not trimmed). Exact on the
+     * {@code N} / {@code I} start: there a {@code false} means the JDK reads the text.
      *
      * @param aText
      *            the text, as the caller would hand it to the parser.
@@ -69,14 +73,22 @@ public final class NumberText
             }
             c = aText.charAt(first);
         }
-        if (!(isAsciiDigit(c) || c == '.' || c == 'N' || c == 'I'))
+        if (c == 'N')
+        {
+            return !isExactly(aText, first, to, "NaN");
+        }
+        if (c == 'I')
+        {
+            return !isExactly(aText, first, to, "Infinity");
+        }
+        if (!(isAsciiDigit(c) || c == '.'))
         {
             return true;
         }
         for (int k = first + 1; k < to; k++)
         {
             char d = aText.charAt(k);
-            if (!isDoubleAlphabet(d))
+            if (!isNumberAlphabet(d))
             {
                 return true;
             }
@@ -249,18 +261,26 @@ public final class NumberText
     }
 
 
+    /** Whether {@code aText} holds exactly {@code aWord} from {@code aFrom} to {@code aTo}. */
+    private static boolean isExactly(String aText, int aFrom, int aTo, String aWord)
+    {
+        return aTo - aFrom == aWord.length() && aText.startsWith(aWord, aFrom);
+    }
+
+
     /**
-     * The characters of every form {@link Double#parseDouble(String)} accepts after the first:
-     * digits, the point, signs, the hexadecimal digits (which cover the exponent letter {@code e}
-     * and the type suffixes {@code f} / {@code d}), {@code x}, {@code p}, and the letters of
-     * {@code NaN} and {@code Infinity}.
+     * The characters of the decimal and hexadecimal forms {@link Double#parseDouble(String)}
+     * accepts, after the first: digits, the point, signs, the hexadecimal digits (which cover the
+     * exponent letter {@code e} and the type suffixes {@code f} / {@code d}), {@code x} and
+     * {@code p}. The words {@code NaN} and {@code Infinity} are read whole before this alphabet is
+     * asked, so their letters are not in it.
      */
-    private static boolean isDoubleAlphabet(char aChar)
+    private static boolean isNumberAlphabet(char aChar)
     {
         return isAsciiDigit(aChar) || (aChar >= 'a' && aChar <= 'f')
                 || (aChar >= 'A' && aChar <= 'F') || switch (aChar)
                 {
-                case '.', '+', '-', 'x', 'X', 'p', 'P', 'N', 'I', 'n', 'i', 't', 'y' -> true;
+                case '.', '+', '-', 'x', 'X', 'p', 'P' -> true;
                 default -> false;
                 };
     }

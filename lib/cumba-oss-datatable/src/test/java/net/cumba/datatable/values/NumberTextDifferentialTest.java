@@ -13,6 +13,7 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -31,10 +32,13 @@ import org.junit.jupiter.api.extension.ExtendWith;
  * up to a length, seeded random strings and the JDK edge forms, a probe that answers "cannot" must
  * meet a JDK call that throws ({@link OldJdkNumberParse}), {@link NumberText#parseDoubleOr} must
  * answer the JDK's raw bits, and no text the {@link Double#valueOf(String)} javadoc regex matches
- * may be rejected; the population adds the measured studies' cell texts ({@link #STUDY_TEXTS}). The
- * sabotage arms run the same comparison on a mirror of the probes with one rule broken and require
- * each break to be caught; the unbroken mirror must answer as the real probes, so the mirror cannot
- * drift silently.
+ * may be rejected; the population adds the measured studies' cell texts ({@link #STUDY_TEXTS}). On
+ * the {@code N} / {@code I} start the double probe is exact, proved over the word forms
+ * ({@link #forEachWordForm}: every sign and white-space frame around the words {@code NaN} and
+ * {@code Infinity}, their prefixes, single-character edits and type suffixes) and every such text
+ * of the other populations. The sabotage arms run the same comparison on a mirror of the probes
+ * with one rule broken and require each break to be caught; the unbroken mirror must answer as the
+ * real probes, so the mirror cannot drift silently.
  *
  * <p>
  * Sizes are property-scalable ({@code -Dex.exhaustiveDepth=4}, {@code -Dex.randomStrings=10000000}
@@ -72,6 +76,16 @@ class NumberTextDifferentialTest
 
     private static final double ON_REJECT = -1234.5;
 
+    /** The frames around a word form: signs and the white space the JDK trims, or does not. */
+    private static final List<String> WORD_PREFIXES = List.of("", "+", "-", " ", "\t\n", "\u0000",
+            "\u001F", " +", "- ", "\u00A0", "++", "+-", "1", ".");
+
+    private static final List<String> WORD_SUFFIXES = List.of("", " ", "\t\n", "\u0000", "\u00A0",
+            "f", "F", "d", "D", "0", "e1", "x", "N", "NaN", ".");
+
+    /** The characters a word form's single-character edits use. */
+    private static final String WORD_EDITS = "NaIinftyAFdDe0. \t\u00A0x+-ZN";
+
     @Test
     void probesAreSound_exhaustive()
     {
@@ -93,6 +107,49 @@ class NumberTextDifferentialTest
     {
         EDGE_FORMS.forEach(NumberTextDifferentialTest::assertSound);
         assertEquals(51, EDGE_FORMS.size(), "the edge-form population");
+    }
+
+
+    @Test
+    void probesAreSound_wordForms()
+    {
+        assertTrue(forEachWordForm(NumberTextDifferentialTest::assertSound) > 50_000,
+                "the word-form population");
+    }
+
+
+    /**
+     * The double probe is exact on the {@code N} / {@code I} start: over the word forms, the
+     * exhaustive strings, the edge forms and the study texts, every text whose first character
+     * after the trim and the optional sign is {@code N} or {@code I} is rejected exactly when the
+     * JDK refuses it &mdash; so none of them reaches the JDK only to be refused, and both answers
+     * are met.
+     */
+    @Test
+    void doubleProbeIsExact_onTheWordStart()
+    {
+        int[] counts = new int[2];
+        List<String> inexact = new ArrayList<>();
+        Consumer<String> exact = s ->
+        {
+            if (startsWithWordLetter(s))
+            {
+                boolean jdkThrows = OldJdkNumberParse.doubleThrows(s);
+                if (NumberText.cannotBeJavaDouble(s) != jdkThrows && inexact.size() < 10)
+                {
+                    inexact.add(show(s));
+                }
+                counts[jdkThrows ? 0 : 1]++;
+            }
+        };
+        forEachWordForm(exact);
+        forEachExhaustive(DEPTH, exact);
+        EDGE_FORMS.forEach(exact);
+        STUDY_TEXTS.forEach(exact);
+        assertEquals(List.of(), inexact, "inexact on the word start");
+        // read: 8 frames the JDK trims or signs x 2 words x 4 tails it trims, at least
+        assertTrue(counts[0] > 30_000 && counts[1] >= 8 * 2 * 4,
+                "both answers met: " + counts[0] + " refused, " + counts[1] + " read");
     }
 
 
@@ -151,6 +208,7 @@ class NumberTextDifferentialTest
         };
         forEachExhaustive(DEPTH, same);
         EDGE_FORMS.forEach(same);
+        forEachWordForm(same);
     }
 
 
@@ -164,13 +222,14 @@ class NumberTextDifferentialTest
             List<String> unsound = new ArrayList<>();
             Consumer<String> probe = s ->
             {
-                if (unsound.size() < 3 && broken.unsoundOn(s))
+                if (unsound.size() < 3 && (broken.unsoundOn(s) || broken.inexactOnWordStart(s)))
                 {
                     unsound.add(s);
                 }
             };
             forEachExhaustive(DEPTH, probe);
             EDGE_FORMS.forEach(probe);
+            forEachWordForm(probe);
             assertFalse(unsound.isEmpty(), "sabotage " + b + " was not caught");
         }
     }
@@ -203,6 +262,70 @@ class NumberTextDifferentialTest
             assertTrue(OldJdkNumberParse.bigDecimalThrows(aText),
                     () -> "BigDecimal probe unsound on " + show(aText));
         }
+    }
+
+
+    /**
+     * Whether the first character after the trim (characters up to U+0020) and an optional sign is
+     * {@code N} or {@code I} &mdash; the start on which the double probe is exact.
+     */
+    static boolean startsWithWordLetter(String aText)
+    {
+        int from = 0;
+        while (from < aText.length() && aText.charAt(from) <= ' ')
+        {
+            from++;
+        }
+        if (from < aText.length() && (aText.charAt(from) == '+' || aText.charAt(from) == '-'))
+        {
+            from++;
+        }
+        return from < aText.length() && (aText.charAt(from) == 'N' || aText.charAt(from) == 'I');
+    }
+
+
+    /**
+     * The word forms: every {@link #WORD_PREFIXES} frame and {@link #WORD_SUFFIXES} tail around
+     * each prefix of {@code NaN} and {@code Infinity} (the empty one included) and each
+     * single-character substitution, insertion and deletion of the two words over
+     * {@link #WORD_EDITS}.
+     */
+    static int forEachWordForm(Consumer<String> aSink)
+    {
+        Set<String> cores = new LinkedHashSet<>();
+        for (String word : List.of("NaN", "Infinity"))
+        {
+            for (int at = 0; at <= word.length(); at++)
+            {
+                cores.add(word.substring(0, at));
+                for (int k = 0; k < WORD_EDITS.length(); k++)
+                {
+                    char c = WORD_EDITS.charAt(k);
+                    cores.add(word.substring(0, at) + c + word.substring(at));
+                    if (at < word.length())
+                    {
+                        cores.add(word.substring(0, at) + c + word.substring(at + 1));
+                    }
+                }
+                if (at < word.length())
+                {
+                    cores.add(word.substring(0, at) + word.substring(at + 1));
+                }
+            }
+        }
+        int count = 0;
+        for (String prefix : WORD_PREFIXES)
+        {
+            for (String core : cores)
+            {
+                for (String suffix : WORD_SUFFIXES)
+                {
+                    aSink.accept(prefix + core + suffix);
+                    count++;
+                }
+            }
+        }
+        return count;
     }
 
 
@@ -351,6 +474,16 @@ class NumberTextDifferentialTest
         DOUBLE_NO_EXPONENT_SIGN,
         /** {@code N} / {@code I} no longer a first character ({@code NaN}) */
         DOUBLE_NO_WORD_START,
+        /**
+         * the word start loose again: any text of the word alphabet goes to the JDK ({@code NA})
+         */
+        DOUBLE_WORD_LOOSE,
+        /** a type suffix after the word read as the JDK's ({@code NaNf}) */
+        DOUBLE_WORD_SUFFIX,
+        /** the word compared against the untrimmed end ({@code "NaN "}) */
+        DOUBLE_WORD_UNTRIMMED_END,
+        /** the word compared case-insensitively ({@code NAN}) */
+        DOUBLE_WORD_ANY_CASE,
         /** only ASCII digits in a long ({@code "١٢٣"}) */
         LONG_ASCII_DIGITS,
         /** only ASCII digits in a BigDecimal exponent ({@code "1e١"}) */
@@ -375,6 +508,14 @@ class NumberTextDifferentialTest
             return (cannotBeJavaDouble(aText) && !OldJdkNumberParse.doubleThrows(aText))
                     || (cannotBeJavaLong(aText) && !OldJdkNumberParse.longThrows(aText))
                     || (cannotBeBigDecimal(aText) && !OldJdkNumberParse.bigDecimalThrows(aText));
+        }
+
+
+        /** The exactness the real double probe keeps on the word start, broken. */
+        boolean inexactOnWordStart(String aText)
+        {
+            return startsWithWordLetter(aText)
+                    && cannotBeJavaDouble(aText) != OldJdkNumberParse.doubleThrows(aText);
         }
 
 
@@ -409,15 +550,21 @@ class NumberTextDifferentialTest
                 c = aText.charAt(first);
             }
             boolean word = !breaks.contains(Break.DOUBLE_NO_WORD_START) && (c == 'N' || c == 'I');
+            if (word && !breaks.contains(Break.DOUBLE_WORD_LOOSE))
+            {
+                return !isWord(aText, first, to, c == 'N' ? "NaN" : "Infinity");
+            }
             if (!((c >= '0' && c <= '9') || c == '.' || word))
             {
                 return true;
             }
+            String alphabet = breaks.contains(Break.DOUBLE_WORD_LOOSE) ? ".+-xXpPNIinty"
+                    : ".+-xXpP";
             for (int k = first + 1; k < to; k++)
             {
                 char d = aText.charAt(k);
                 if (!((d >= '0' && d <= '9') || (d >= 'a' && d <= 'f') || (d >= 'A' && d <= 'F')
-                        || ".+-xXpPNIinty".indexOf(d) >= 0))
+                        || alphabet.indexOf(d) >= 0))
                 {
                     return true;
                 }
@@ -429,6 +576,20 @@ class NumberTextDifferentialTest
                 }
             }
             return false;
+        }
+
+
+        /** The word from {@code aFrom} to the (trimmed) end {@code aTo}, with the breaks. */
+        private boolean isWord(String aText, int aFrom, int aTo, String aWord)
+        {
+            int to = breaks.contains(Break.DOUBLE_WORD_UNTRIMMED_END) ? aText.length() : aTo;
+            if (breaks.contains(Break.DOUBLE_WORD_SUFFIX) && to - aFrom == aWord.length() + 1
+                    && "fFdD".indexOf(aText.charAt(to - 1)) >= 0)
+            {
+                to--;
+            }
+            return to - aFrom == aWord.length() && aText.regionMatches(
+                    breaks.contains(Break.DOUBLE_WORD_ANY_CASE), aFrom, aWord, 0, aWord.length());
         }
 
 
