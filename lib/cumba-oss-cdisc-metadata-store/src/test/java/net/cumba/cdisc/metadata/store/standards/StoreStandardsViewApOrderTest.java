@@ -203,8 +203,19 @@ class StoreStandardsViewApOrderTest
      */
     private static StoreStandardsView viewWithModelRelationshipDatasets()
     {
-        StoredProduct plain = model(false);
-        List<StoredDataset> datasets = new ArrayList<>(plain.datasets());
+        return viewWithModelRelationshipDatasets(model(false));
+    }
+
+
+    /**
+     * {@link #viewWithModelRelationshipDatasets()} over {@code aPlain}'s classes.
+     *
+     * @param aPlain
+     *            the Model whose classes the view keeps ({@link #model})
+     */
+    private static StoreStandardsView viewWithModelRelationshipDatasets(StoredProduct aPlain)
+    {
+        List<StoredDataset> datasets = new ArrayList<>(aPlain.datasets());
         datasets.add(ds("SUPPQUAL", v("STUDYID", "1", "Identifier"),
                 v("RDOMAIN", "2", "Identifier"), v("USUBJID", "3", "Identifier"),
                 v("APID", "4", "Identifier"), v("POOLID", "5", "Identifier"),
@@ -218,8 +229,8 @@ class StoreStandardsViewApOrderTest
         datasets.add(ds("APRELSUB", v("STUDYID", "1", "Identifier"), v("APID", "2", "Identifier"),
                 v("RSUBJID", "3", "Identifier"), v("RDEVID", "4", "Record Qualifier"),
                 v("SREL", "5", "Record Qualifier")));
-        StoredProduct model = StoredProduct.builder().key(plain.key()).version(plain.version())
-                .classes(plain.classes()).datasets(datasets).build();
+        StoredProduct model = StoredProduct.builder().key(aPlain.key()).version(aPlain.version())
+                .classes(aPlain.classes()).datasets(datasets).build();
         StoredProduct ig = Objects.requireNonNull(viewWithApIg().sdtmProduct());
         List<StoredClass> classes = new ArrayList<>();
         for (StoredClass c : ig.classes())
@@ -242,24 +253,25 @@ class StoreStandardsViewApOrderTest
 
 
     /**
-     * MCO-T2 (MCO-D1, MCO-D13): over a Model SUPPQUAL that lists {@code APID} and {@code SPDEVID},
-     * algorithm A's SQAP-- walk holds {@code APID} once after {@code USUBJID} — the ASSOCIATED
-     * PERSONS class's, with its SDTMIG-AP Core — {@code USUBJID} permissible and <b>no</b>
-     * {@code SPDEVID} (SDTMIG-AP 1.0 §2.1: a subject-only identifier); a subject's SUPP-- walk is
-     * the Model's table whole; algorithm B keeps the IG's.
+     * MCO-T2 (MCO-D1, MCO-D13): over a Model SUPPQUAL that lists {@code APID}, {@code POOLID} and
+     * {@code SPDEVID}, algorithm A's SQAP-- walk holds {@code APID} once after {@code USUBJID} —
+     * the ASSOCIATED PERSONS class's, with its SDTMIG-AP Core — {@code USUBJID} permissible and
+     * <b>no</b> {@code SPDEVID} or {@code POOLID} (SDTMIG-AP 1.0 §2.1: variables only applicable to
+     * study subjects; the {@code sqapae} / {@code sqapmh} examples print neither); a subject's
+     * SUPP-- walk is the Model's table whole; algorithm B keeps the IG's.
      */
     @Test
-    void anApSupplementOverTheModelsSuppQualHoldsApidOnceAndNoSpdevid()
+    void anApSupplementOverTheModelsSuppQualHoldsApidOnceAndNoSpdevidOrPoolid()
     {
         StoreStandardsView view = viewWithModelRelationshipDatasets();
         List<StandardVariable> sqap = view.modelVariables("SQAPAE",
                 StoreStandardsViewApOrderTest::noClass);
-        assertEquals(List.of("STUDYID", "RDOMAIN", "USUBJID", "APID", "POOLID", "IDVAR", "IDVARVAL",
-                "QNAM", "QLABEL", "QVAL", "QORIG", "QEVAL"), names(sqap));
+        assertEquals(List.of("STUDYID", "RDOMAIN", "USUBJID", "APID", "IDVAR", "IDVARVAL", "QNAM",
+                "QLABEL", "QVAL", "QORIG", "QEVAL"), names(sqap));
         assertEquals(Tier.AP_IDENTIFIERS, row(sqap, "APID").provenance().tier());
         assertEquals("Req", row(sqap, "APID").attributes().get("core"));
         assertEquals("Perm", row(sqap, "USUBJID").attributes().get("core"));
-        assertEquals(Tier.SUPPQUAL, row(sqap, "POOLID").provenance().tier());
+        assertEquals(Tier.SUPPQUAL, row(sqap, "IDVAR").provenance().tier());
         assertEquals(
                 List.of("STUDYID", "RDOMAIN", "USUBJID", "APID", "POOLID", "SPDEVID", "IDVAR",
                         "IDVARVAL", "QNAM", "QLABEL", "QVAL", "QORIG", "QEVAL"),
@@ -270,6 +282,36 @@ class StoreStandardsViewApOrderTest
                         "QLABEL", "QVAL", "QORIG", "QEVAL"),
                 names(view.standardVariables("SQAPAE", StoreStandardsViewApOrderTest::noClass)),
                 "algorithm B: the IG's SUPPQUAL with APID placed");
+    }
+
+
+    /**
+     * MCO-T2 (RV-P50T2 LOW-3): a Model whose SUPPQUAL lists {@code APID} but which carries no
+     * ASSOCIATED PERSONS class (no real product has that shape) keeps the Model SUPPQUAL's own
+     * {@code APID} row in its place, untagged as the class's and with no Core moved; the
+     * subject-only identifiers still leave.
+     */
+    @Test
+    void anApSupplementWithoutTheClassKeepsTheModelSuppQualsApid()
+    {
+        StoredProduct plain = model(false);
+        List<StoredClass> classes = new ArrayList<>();
+        for (StoredClass c : plain.classes())
+        {
+            if (!"Associated Persons".equals(c.name()))
+            {
+                classes.add(c);
+            }
+        }
+        StoreStandardsView view = viewWithModelRelationshipDatasets(
+                StoredProduct.builder().key(plain.key()).version(plain.version()).classes(classes)
+                        .datasets(plain.datasets()).build());
+        List<StandardVariable> sqap = view.modelVariables("SQAPAE",
+                StoreStandardsViewApOrderTest::noClass);
+        assertEquals(List.of("STUDYID", "RDOMAIN", "USUBJID", "APID", "IDVAR", "IDVARVAL", "QNAM",
+                "QLABEL", "QVAL", "QORIG", "QEVAL"), names(sqap));
+        assertEquals(Tier.SUPPQUAL, row(sqap, "APID").provenance().tier(), "the Model's own row");
+        assertNull(row(sqap, "USUBJID").attributes().get("core"), "no class: no Core is moved");
     }
 
 

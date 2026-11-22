@@ -544,6 +544,8 @@ public final class StoreStandardsView implements StandardsView
 
     private static final String VAR_SPDEVID = "SPDEVID";
 
+    private static final String VAR_POOLID = "POOLID";
+
     /**
      * The identifiers SDTMIG-AP 1.0 §2.1 names as applicable to study subjects only, which leave
      * every {@code AP--} walk ({@link #placeAssociatedPersonsIdentifiers}).
@@ -759,8 +761,75 @@ public final class StoreStandardsView implements StandardsView
                     aSubclassTokens);
             return List.of();
         }
+        chain = withSupertypeTiers(aStructureToken, chain, aSubclassTokens);
         logPooledProvenance(aStructureToken, chain);
         return chain;
+    }
+
+
+    /**
+     * {@code PLAN-engine-gap-adam-products-codelists-domain-wildcard} EGA-D8 (EG-CG-AR8-3): a
+     * specialised structure's chain followed by the chain of every supertype it specialises
+     * ({@link AdamDataStructureDetector#structureSet}) — a medical-device structure is its parent
+     * structure plus what the medical-device guide adds. ADaMIG-MD 1.0 §3.1.2 p. 9:31–35
+     * (<i>"MDOCCDS supports these analyses by adding SPDEVID as a required identifier and allowing
+     * USUBJID to be a conditionally required variable. The rest of MDOCCDS … can be used as
+     * documented in ADaM OCCDS"</i>) and §3.1.3 p. 9:73–76 (MDBDS, the same of BDS).
+     *
+     * <p>
+     * The specialised tiers stay first, so they <b>govern</b> the names they publish
+     * ({@code SPDEVID}, {@code USUBJID} {@code Cond}, {@code ASEQ}) exactly as a subclass tier
+     * governs its base; a name only the parent publishes resolves from the parent's tiers behind
+     * them. Before, the device token's own chain was the whole answer once a declared product
+     * published it, so an MDOCCDS / MDBDS dataset had no Library type, label, codelist or required
+     * variable of its OCCDS / BDS part. A structure already in the chain is not repeated (no
+     * structure of today's store reaches two tokens, so the drop is the contract only).
+     * </p>
+     *
+     * <p>
+     * ⚠ Only a <b>non-empty</b> chain is layered (EGA-D10): a device token no declared product
+     * publishes keeps its empty chain, and the callers' token loop then reads the parent token as
+     * before, byte for byte.
+     * </p>
+     */
+    private List<GoverningTier> withSupertypeTiers(String aStructureToken,
+            List<GoverningTier> aChain, List<String> aSubclassTokens)
+    {
+        List<String> set = AdamDataStructureDetector
+                .structureSet(aStructureToken.trim().toUpperCase(Locale.ROOT));
+        if (set.size() < 2)
+        {
+            return aChain;
+        }
+        List<GoverningTier> layered = new ArrayList<>(aChain);
+        Set<String> seen = new HashSet<>();
+        for (GoverningTier tier : aChain)
+        {
+            for (SourcedStructure sourced : tier.structures())
+            {
+                seen.add(sourced.describe());
+            }
+        }
+        for (String supertype : set.subList(1, set.size()))
+        {
+            for (GoverningTier tier : governingChain(adamStructuresForToken(supertype),
+                    aSubclassTokens))
+            {
+                List<SourcedStructure> fresh = new ArrayList<>();
+                for (SourcedStructure sourced : tier.structures())
+                {
+                    if (seen.add(sourced.describe()))
+                    {
+                        fresh.add(sourced);
+                    }
+                }
+                if (!fresh.isEmpty())
+                {
+                    layered.add(new GoverningTier(tier.subClass(), tier.cacheKey(), fresh));
+                }
+            }
+        }
+        return List.copyOf(layered);
     }
 
 
@@ -1457,7 +1526,7 @@ public final class StoreStandardsView implements StandardsView
         }
 
         // Step 2 — Class resolution (SUPPQUAL short-circuit, IG class name, custom-domain ladder).
-        // Identical to buildResolvedSdtm.
+        // Identical to buildResolvedSdtm except the SUPPQUAL branch (MCO-D1).
         String className;
         boolean isCustom;
         if (DOMAIN_SUPPQUAL.equals(effectiveDomain))
@@ -1941,11 +2010,14 @@ public final class StoreStandardsView implements StandardsView
      * {@link #resolveSuppQualVariables} cascade, unchanged.
      *
      * <p>
-     * An {@code SQAP--} walk (MCO-D13) drops {@code SPDEVID} — a subject-only identifier absent
-     * from AP structures (SDTMIG-AP 1.0 §2.1) — and takes its {@code APID} from the ASSOCIATED
-     * PERSONS class as every {@code SQAP--} walk does ({@link #mergeAssociatedPersonsIdentifiers}:
-     * the class's attributes, placed after {@code USUBJID}, which is the Model SUPPQUAL's place
-     * too); the Model's own {@code APID} row stays only when that class is unreachable.
+     * An {@code SQAP--} walk (MCO-D13) drops {@code SPDEVID} and {@code POOLID} — variables only
+     * applicable to study subjects, absent from AP structures (SDTMIG-AP 1.0 §2.1; {@code POOLID}
+     * identifies a pool of subjects, a pool of associated persons is an {@code APID}, and the
+     * guide's {@code sqapae} / {@code sqapmh} examples print neither) — and takes its {@code APID}
+     * from the ASSOCIATED PERSONS class as every {@code SQAP--} walk does
+     * ({@link #mergeAssociatedPersonsIdentifiers}: the class's attributes, placed after
+     * {@code USUBJID}, which is the Model SUPPQUAL's place too); the Model's own {@code APID} row
+     * stays only when that class is unreachable.
      * </p>
      */
     private List<StandardVariable> resolveSuppQualModelVariables(String aWildcardDomain,
@@ -1963,11 +2035,11 @@ public final class StoreStandardsView implements StandardsView
         {
             return base;
         }
-        List<StandardVariable> subjectFree = withoutName(base, VAR_SPDEVID);
+        List<StandardVariable> subjectFree = withoutName(withoutName(base, VAR_SPDEVID),
+                VAR_POOLID);
         List<StandardVariable> merged = mergeAssociatedPersonsIdentifiers(
                 withoutName(subjectFree, VAR_APID), aWildcardDomain);
-        return indexOfName(merged, VAR_APID) >= 0 ? merged
-                : mergeAssociatedPersonsIdentifiers(subjectFree, aWildcardDomain);
+        return indexOfName(merged, VAR_APID) >= 0 ? merged : subjectFree;
     }
 
 
