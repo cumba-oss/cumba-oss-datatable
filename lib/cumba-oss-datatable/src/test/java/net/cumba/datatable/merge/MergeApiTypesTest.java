@@ -14,6 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.text.MessageFormat;
 import java.util.BitSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -371,21 +372,68 @@ class MergeApiTypesTest
                 "no library attached keeps the inference");
     }
 
-    /** A metadata library that answers only its {@code StandardName}. */
-    private record NamedStandard(@Nullable String standardName) implements IMetadataLibrary
+
+    /**
+     * EG-CG-W5R-1, the browser's half: the library's {@code StandardVersion} selects SENDIG 3.0 — a
+     * SENDIG 3.0 define groups a RELREC relationship within its subject or pool, every later SENDIG
+     * version (and a library naming no version) study-wide.
+     */
+    @Test
+    void mergeStandard_ofLibrary_readsTheLibrarysStandardVersion()
     {
+        assertSame(MergeStandard.SEND_3_0,
+                MergeStandard.ofLibrary(new NamedStandard("SENDIG", "3.0")));
+        assertSame(MergeStandard.SEND,
+                MergeStandard.ofLibrary(new NamedStandard("SENDIG", "3.1.1")),
+                "SENDIG 3.1.1: RELID is unique within the study");
+        assertSame(MergeStandard.SEND, MergeStandard.ofLibrary(new NamedStandard("SENDIG", "3.1")));
+        assertSame(MergeStandard.SEND, MergeStandard.ofLibrary(new NamedStandard("SENDIG", null)),
+                "no version: the name alone");
+        assertSame(MergeStandard.SEND,
+                MergeStandard.ofLibrary(new NamedStandard("SENDIG-DART", "3.0")),
+                "only the SENDIG itself has a 3.0");
+        assertSame(MergeStandard.SDTM, MergeStandard.ofLibrary(new NamedStandard("SDTMIG", "3.0")));
+        assertSame(MergeStandard.UNKNOWN, MergeStandard.ofLibrary(new NamedStandard(null, "3.0")),
+                "a version without a name keeps the inference");
+    }
+
+    /**
+     * A metadata library that answers only its {@code StandardName} and {@code StandardVersion}.
+     */
+    private record NamedStandard(@Nullable String standardName,
+            @Nullable String standardVersion) implements IMetadataLibrary
+    {
+
+        NamedStandard(@Nullable String aStandardName)
+        {
+            this(aStandardName, null);
+        }
+
 
         @Override
         public Set<String> getMetaKeys()
         {
-            return standardName == null ? Set.of() : Set.of(META_KEY_STANDARD_NAME);
+            Set<String> keys = new LinkedHashSet<>();
+            if (standardName != null)
+            {
+                keys.add(META_KEY_STANDARD_NAME);
+            }
+            if (standardVersion != null)
+            {
+                keys.add(META_KEY_STANDARD_VERSION);
+            }
+            return keys;
         }
 
 
         @Override
         public Optional<Object> getMetaValue(String aKey)
         {
-            return META_KEY_STANDARD_NAME.equals(aKey) ? Optional.ofNullable(standardName)
+            if (META_KEY_STANDARD_NAME.equals(aKey))
+            {
+                return Optional.ofNullable(standardName);
+            }
+            return META_KEY_STANDARD_VERSION.equals(aKey) ? Optional.ofNullable(standardVersion)
                     : Optional.empty();
         }
 
