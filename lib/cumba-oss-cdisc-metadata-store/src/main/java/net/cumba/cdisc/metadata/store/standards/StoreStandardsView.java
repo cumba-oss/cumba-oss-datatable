@@ -761,8 +761,75 @@ public final class StoreStandardsView implements StandardsView
                     aSubclassTokens);
             return List.of();
         }
+        chain = withSupertypeTiers(aStructureToken, chain, aSubclassTokens);
         logPooledProvenance(aStructureToken, chain);
         return chain;
+    }
+
+
+    /**
+     * {@code PLAN-engine-gap-adam-products-codelists-domain-wildcard} EGA-D8 (EG-CG-AR8-3): a
+     * specialised structure's chain followed by the chain of every supertype it specialises
+     * ({@link AdamDataStructureDetector#structureSet}) — a medical-device structure is its parent
+     * structure plus what the medical-device guide adds. ADaMIG-MD 1.0 §3.1.2 p. 9:31–35
+     * (<i>"MDOCCDS supports these analyses by adding SPDEVID as a required identifier and allowing
+     * USUBJID to be a conditionally required variable. The rest of MDOCCDS … can be used as
+     * documented in ADaM OCCDS"</i>) and §3.1.3 p. 9:73–76 (MDBDS, the same of BDS).
+     *
+     * <p>
+     * The specialised tiers stay first, so they <b>govern</b> the names they publish
+     * ({@code SPDEVID}, {@code USUBJID} {@code Cond}, {@code ASEQ}) exactly as a subclass tier
+     * governs its base; a name only the parent publishes resolves from the parent's tiers behind
+     * them. Before, the device token's own chain was the whole answer once a declared product
+     * published it, so an MDOCCDS / MDBDS dataset had no Library type, label, codelist or required
+     * variable of its OCCDS / BDS part. A structure already in the chain is not repeated (no
+     * structure of today's store reaches two tokens, so the drop is the contract only).
+     * </p>
+     *
+     * <p>
+     * ⚠ Only a <b>non-empty</b> chain is layered (EGA-D10): a device token no declared product
+     * publishes keeps its empty chain, and the callers' token loop then reads the parent token as
+     * before, byte for byte.
+     * </p>
+     */
+    private List<GoverningTier> withSupertypeTiers(String aStructureToken,
+            List<GoverningTier> aChain, List<String> aSubclassTokens)
+    {
+        List<String> set = AdamDataStructureDetector
+                .structureSet(aStructureToken.trim().toUpperCase(Locale.ROOT));
+        if (set.size() < 2)
+        {
+            return aChain;
+        }
+        List<GoverningTier> layered = new ArrayList<>(aChain);
+        Set<String> seen = new HashSet<>();
+        for (GoverningTier tier : aChain)
+        {
+            for (SourcedStructure sourced : tier.structures())
+            {
+                seen.add(sourced.describe());
+            }
+        }
+        for (String supertype : set.subList(1, set.size()))
+        {
+            for (GoverningTier tier : governingChain(adamStructuresForToken(supertype),
+                    aSubclassTokens))
+            {
+                List<SourcedStructure> fresh = new ArrayList<>();
+                for (SourcedStructure sourced : tier.structures())
+                {
+                    if (seen.add(sourced.describe()))
+                    {
+                        fresh.add(sourced);
+                    }
+                }
+                if (!fresh.isEmpty())
+                {
+                    layered.add(new GoverningTier(tier.subClass(), tier.cacheKey(), fresh));
+                }
+            }
+        }
+        return List.copyOf(layered);
     }
 
 
