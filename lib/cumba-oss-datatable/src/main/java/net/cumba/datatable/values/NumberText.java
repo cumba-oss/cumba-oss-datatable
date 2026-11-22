@@ -8,17 +8,19 @@ package net.cumba.datatable.values;
  * (PLAN-engine-exceptions-as-control-flow section 4.2, owner ruling EX-Q2: one probe class below
  * the engine). A per-cell path that asks "is this text a number?" by calling
  * {@link Double#parseDouble(String)} and catching the {@link NumberFormatException} pays an
- * exception object and a stack walk for every text that is not; these predicates answer the common
+ * exception object and a stack walk for every text that is not; these predicates answer the
  * refusals without one.
  *
  * <p>
  * Every {@code cannotBe…} predicate is <b>sound</b>: it answers {@code true} only for a text the
- * guarded JDK call throws on. It is not complete &mdash; a {@code false} means "ask the JDK"
- * &mdash; so a caller keeps its JDK call and its catch behind the predicate, and its answer stays
- * the JDK's by construction. Soundness is proved by {@code NumberTextDifferentialTest} against the
- * JDK calls themselves, and so is the one exact part, {@link #cannotBeJavaDouble}'s word start;
- * completeness elsewhere is measured (the residual throws), not assumed. The predicates neither
- * allocate nor throw.
+ * guarded JDK call throws on. {@link #cannotBeJavaDouble} is moreover <b>exact</b>: it reads the
+ * whole grammar of {@link Double#valueOf(String)} (JDK 25's {@code FloatingDecimal}), so a
+ * {@code false} means the JDK reads the text. The other two are not complete &mdash; a
+ * {@code false} means "ask the JDK" (an overflow, an exponent out of range) &mdash; so a caller
+ * keeps its JDK call and its catch behind them; behind the double probe the caller's catch only
+ * guards that promise. Soundness and the double probe's exactness are proved by
+ * {@code NumberTextDifferentialTest} against the JDK calls themselves; the residual throws of the
+ * other two are measured, not assumed. The predicates neither allocate nor throw.
  * </p>
  */
 public final class NumberText
@@ -32,19 +34,20 @@ public final class NumberText
 
     /**
      * Whether {@link Double#parseDouble(String)} (= {@link Double#valueOf(String)}) throws on the
-     * text. {@code true} only where it throws: a blank text; a text whose first character after an
-     * optional sign is not a digit, {@code .}, {@code N} or {@code I}; after the sign, a text that
-     * starts with {@code N} or {@code I} and is not exactly {@code NaN} or {@code Infinity} (the
-     * JDK reads those two words there and nothing else: case-sensitive, no type suffix &mdash;
-     * {@code N}, {@code NA}, {@code ND}, {@code Inf}, {@code NaNf}); a character outside the
-     * alphabet of the JDK's decimal and hexadecimal forms with their type suffixes; a sign anywhere
-     * but in front or right after an exponent letter ({@code 2012-01-01}). The JDK trims characters
-     * up to U+0020 first, and so does this predicate (U+00A0 is not trimmed). Exact on the
-     * {@code N} / {@code I} start: there a {@code false} means the JDK reads the text.
+     * text. Exact: {@code true} exactly where it throws, by the JDK's grammar. Around the number
+     * the characters up to U+0020 are trimmed (U+00A0 is not). Then an optional sign and either the
+     * whole word {@code NaN} or {@code Infinity} (case-sensitive, no type suffix), or a number: a
+     * decimal significand (ASCII digits with at most one point, at least one digit) with an
+     * optional exponent ({@code e} / {@code E}, an optional sign, at least one digit), or a
+     * hexadecimal significand after {@code 0x} / {@code 0X} (hexadecimal digits with at most one
+     * point, at least one digit) with its MANDATORY binary exponent ({@code p} / {@code P}, an
+     * optional sign, at least one decimal digit); at most one type suffix {@code f} / {@code F} /
+     * {@code d} / {@code D}; then the end. The exponent's size never makes the JDK throw (it rounds
+     * to zero or infinity).
      *
      * @param aText
      *            the text, as the caller would hand it to the parser.
-     * @return {@code true} only if the parse throws; {@code false} means the JDK decides.
+     * @return {@code true} exactly if the parse throws.
      */
     public static boolean cannotBeJavaDouble(String aText)
     {
@@ -62,50 +65,61 @@ public final class NumberText
         {
             return true;
         }
-        int first = from;
-        char c = aText.charAt(first);
+        int i = from;
+        char c = aText.charAt(i);
         if (c == '+' || c == '-')
         {
-            first++;
-            if (first == to)
+            i++;
+            if (i == to)
             {
                 return true;
             }
-            c = aText.charAt(first);
+            c = aText.charAt(i);
         }
         if (c == 'N')
         {
-            return !isExactly(aText, first, to, "NaN");
+            return !isExactly(aText, i, to, "NaN");
         }
         if (c == 'I')
         {
-            return !isExactly(aText, first, to, "Infinity");
+            return !isExactly(aText, i, to, "Infinity");
         }
-        if (!(isAsciiDigit(c) || c == '.'))
+        boolean hex = c == '0' && i + 1 < to && isHexMark(aText.charAt(i + 1));
+        if (hex)
+        {
+            i += 2;
+        }
+        i = endOfSignificand(aText, i, to, hex);
+        if (i < 0)
         {
             return true;
         }
-        for (int k = first + 1; k < to; k++)
+        if (i < to && isExponentLetter(aText.charAt(i), hex))
         {
-            char d = aText.charAt(k);
-            if (!isNumberAlphabet(d))
-            {
-                return true;
-            }
-            if ((d == '+' || d == '-') && !isExponentLetter(aText.charAt(k - 1)))
+            i = endOfExponent(aText, i + 1, to);
+            if (i < 0)
             {
                 return true;
             }
         }
-        return false;
+        else if (hex)
+        {
+            return true;
+        }
+        if (i < to && isTypeSuffix(aText.charAt(i)))
+        {
+            i++;
+        }
+        return i != to;
     }
 
 
     /**
-     * {@link Double#parseDouble(String)}, or the given answer where it throws; never throws. Exact
-     * wherever the caller's reject answer means what {@code aOnReject} means (for example
-     * {@link Double#NaN}, which the text {@code "NaN"} also parses to, where the caller cannot tell
-     * the two apart either).
+     * {@link Double#parseDouble(String)}, or the given answer where it throws. Exact wherever the
+     * caller's reject answer means what {@code aOnReject} means (for example {@link Double#NaN},
+     * which the text {@code "NaN"} also parses to, where the caller cannot tell the two apart
+     * either). The JDK is asked only for a text it reads ({@link #cannotBeJavaDouble} is exact), so
+     * this never throws.
      *
      * @param aText
      *            the text.
@@ -115,18 +129,7 @@ public final class NumberText
      */
     public static double parseDoubleOr(String aText, double aOnReject)
     {
-        if (cannotBeJavaDouble(aText))
-        {
-            return aOnReject;
-        }
-        try
-        {
-            return Double.parseDouble(aText);
-        }
-        catch (NumberFormatException e)
-        {
-            return aOnReject;
-        }
+        return cannotBeJavaDouble(aText) ? aOnReject : Double.parseDouble(aText);
     }
 
 
@@ -255,12 +258,6 @@ public final class NumberText
     }
 
 
-    private static boolean isExponentLetter(char aChar)
-    {
-        return aChar == 'e' || aChar == 'E' || aChar == 'p' || aChar == 'P';
-    }
-
-
     /** Whether {@code aText} holds exactly {@code aWord} from {@code aFrom} to {@code aTo}. */
     private static boolean isExactly(String aText, int aFrom, int aTo, String aWord)
     {
@@ -269,19 +266,79 @@ public final class NumberText
 
 
     /**
-     * The characters of the decimal and hexadecimal forms {@link Double#parseDouble(String)}
-     * accepts, after the first: digits, the point, signs, the hexadecimal digits (which cover the
-     * exponent letter {@code e} and the type suffixes {@code f} / {@code d}), {@code x} and
-     * {@code p}. The words {@code NaN} and {@code Infinity} are read whole before this alphabet is
-     * asked, so their letters are not in it.
+     * The end of the significand that starts at {@code aFrom}: digits of the radix with at most one
+     * point and at least one digit; {@code -1} where it has a second point or no digit.
      */
-    private static boolean isNumberAlphabet(char aChar)
+    private static int endOfSignificand(String aText, int aFrom, int aTo, boolean aHex)
     {
-        return isAsciiDigit(aChar) || (aChar >= 'a' && aChar <= 'f')
-                || (aChar >= 'A' && aChar <= 'F') || switch (aChar)
+        boolean point = false;
+        boolean digit = false;
+        int i = aFrom;
+        for (; i < aTo; i++)
+        {
+            char c = aText.charAt(i);
+            if (c == '.')
+            {
+                if (point)
                 {
-                case '.', '+', '-', 'x', 'X', 'p', 'P' -> true;
-                default -> false;
-                };
+                    return -1;
+                }
+                point = true;
+            }
+            else if (isAsciiDigit(c) || (aHex && isHexLetter(c)))
+            {
+                digit = true;
+            }
+            else
+            {
+                break;
+            }
+        }
+        return digit ? i : -1;
+    }
+
+
+    /**
+     * The end of the exponent digits after the exponent letter: an optional sign, then at least one
+     * decimal digit; {@code -1} where there is none.
+     */
+    private static int endOfExponent(String aText, int aFrom, int aTo)
+    {
+        int i = aFrom;
+        if (i < aTo && (aText.charAt(i) == '+' || aText.charAt(i) == '-'))
+        {
+            i++;
+        }
+        int digits = i;
+        while (i < aTo && isAsciiDigit(aText.charAt(i)))
+        {
+            i++;
+        }
+        return i > digits ? i : -1;
+    }
+
+
+    private static boolean isHexMark(char aChar)
+    {
+        return aChar == 'x' || aChar == 'X';
+    }
+
+
+    private static boolean isHexLetter(char aChar)
+    {
+        return (aChar >= 'a' && aChar <= 'f') || (aChar >= 'A' && aChar <= 'F');
+    }
+
+
+    /** {@code e} / {@code E} after a decimal significand, {@code p} / {@code P} after a hex one. */
+    private static boolean isExponentLetter(char aChar, boolean aHex)
+    {
+        return aHex ? aChar == 'p' || aChar == 'P' : aChar == 'e' || aChar == 'E';
+    }
+
+
+    private static boolean isTypeSuffix(char aChar)
+    {
+        return aChar == 'f' || aChar == 'F' || aChar == 'd' || aChar == 'D';
     }
 }

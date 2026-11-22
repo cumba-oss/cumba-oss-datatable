@@ -22,6 +22,7 @@ import java.util.Set;
 import java.util.TimeZone;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import java.util.regex.Pattern;
 import net.cumba.datatable.ShallowStackExtension;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -32,13 +33,17 @@ import org.junit.jupiter.api.extension.ExtendWith;
  * up to a length, seeded random strings and the JDK edge forms, a probe that answers "cannot" must
  * meet a JDK call that throws ({@link OldJdkNumberParse}), {@link NumberText#parseDoubleOr} must
  * answer the JDK's raw bits, and no text the {@link Double#valueOf(String)} javadoc regex matches
- * may be rejected; the population adds the measured studies' cell texts ({@link #STUDY_TEXTS}). On
- * the {@code N} / {@code I} start the double probe is exact, proved over the word forms
- * ({@link #forEachWordForm}: every sign and white-space frame around the words {@code NaN} and
- * {@code Infinity}, their prefixes, single-character edits and type suffixes) and every such text
- * of the other populations. The sabotage arms run the same comparison on a mirror of the probes
- * with one rule broken and require each break to be caught; the unbroken mirror must answer as the
- * real probes, so the mirror cannot drift silently.
+ * may be rejected; the population adds the measured studies' cell texts ({@link #STUDY_TEXTS}). The
+ * double probe is EXACT over the whole grammar: on every text of every population it rejects
+ * exactly when the JDK refuses, so no text reaches {@link Double#parseDouble(String)} only to
+ * throw. Two populations aim at that grammar: the word forms ({@link #forEachWordForm}: every sign
+ * and white-space frame around the words {@code NaN} and {@code Infinity}, their prefixes,
+ * single-character edits and type suffixes) and the grammar forms ({@link #forEachGrammarForm}:
+ * decimal and hexadecimal bodies with every sign, suffix and frame, and their single-character
+ * edits), plus a hexadecimal-led random arm. The sabotage arms run the same comparison on a mirror
+ * of the probes with one rule broken and require each break to be caught; the unbroken mirror must
+ * answer as the real probes, so the mirror cannot drift silently. The mirror's double probe is a
+ * regular expression, written apart from the probe's own scan.
  *
  * <p>
  * Sizes are property-scalable ({@code -Dex.exhaustiveDepth=4}, {@code -Dex.randomStrings=10000000}
@@ -86,6 +91,25 @@ class NumberTextDifferentialTest
     /** The characters a word form's single-character edits use. */
     private static final String WORD_EDITS = "NaIinftyAFdDe0. \t\u00A0x+-ZN";
 
+    /**
+     * The bodies of the grammar forms: decimal and hexadecimal numbers the JDK reads, with and
+     * without each optional part, and near misses of each rule.
+     */
+    private static final List<String> GRAMMAR_BODIES = List.of("0", "1", "12", "1.", ".5", "1.5",
+            "1e5", "1E-5", "1.5e+10", ".5e-3", "00.0", "1e99999999999", "0x1p3", "0X1P-3",
+            "0x1.8p1", "0x.8p+1", "0x1.p1", "0xe.ep+1", "0x1ep-1", "0xAbCp0", "0x0p0", "0xe.ep+e",
+            "0x10", "1..2", "1e", "0x1p");
+
+    /** The signs, type suffixes and frames around a grammar body. */
+    private static final List<String> GRAMMAR_SIGNS = List.of("", "-", "+");
+
+    private static final List<String> GRAMMAR_SUFFIXES = List.of("", "f", "D");
+
+    private static final List<String> GRAMMAR_FRAMES = List.of("", " ", "\t", "\u0000", "\u00A0");
+
+    /** The characters a grammar form's single-character edits use. */
+    private static final String GRAMMAR_EDITS = "019+-.eEpPxXfFdDaAg N:\t\u00A0";
+
     @Test
     void probesAreSound_exhaustive()
     {
@@ -118,38 +142,55 @@ class NumberTextDifferentialTest
     }
 
 
+    @Test
+    void probesAreSound_grammarForms()
+    {
+        assertTrue(forEachGrammarForm(NumberTextDifferentialTest::assertSound) > 300_000,
+                "the grammar-form population");
+    }
+
+
+    @Test
+    void probesAreSound_randomHex()
+    {
+        assertEquals(RANDOM_STRINGS, forEachRandomHex(RANDOM_STRINGS, 20_261_122L,
+                NumberTextDifferentialTest::assertSound));
+    }
+
+
     /**
-     * The double probe is exact on the {@code N} / {@code I} start: over the word forms, the
-     * exhaustive strings, the edge forms and the study texts, every text whose first character
-     * after the trim and the optional sign is {@code N} or {@code I} is rejected exactly when the
-     * JDK refuses it &mdash; so none of them reaches the JDK only to be refused, and both answers
-     * are met.
+     * The double probe is exact over the whole grammar: over the word forms, the grammar forms, the
+     * exhaustive strings, the edge forms and the study texts, every text is rejected exactly when
+     * the JDK refuses it &mdash; and the JDK and the javadoc's regular expression agree on it, so
+     * the three oracles answer as one. Both answers are met on the word start and off it.
      */
     @Test
-    void doubleProbeIsExact_onTheWordStart()
+    void doubleProbeIsExact()
     {
-        int[] counts = new int[2];
+        int[] counts = new int[4];
         List<String> inexact = new ArrayList<>();
         Consumer<String> exact = s ->
         {
-            if (startsWithWordLetter(s))
+            boolean jdkThrows = OldJdkNumberParse.doubleThrows(s);
+            boolean regexReads = OldJdkNumberParse.DOUBLE_VALUE_OF_REGEX.matcher(s).matches();
+            if ((NumberText.cannotBeJavaDouble(s) != jdkThrows || regexReads == jdkThrows)
+                    && inexact.size() < 10)
             {
-                boolean jdkThrows = OldJdkNumberParse.doubleThrows(s);
-                if (NumberText.cannotBeJavaDouble(s) != jdkThrows && inexact.size() < 10)
-                {
-                    inexact.add(show(s));
-                }
-                counts[jdkThrows ? 0 : 1]++;
+                inexact.add(show(s) + (regexReads == jdkThrows ? " (the oracles disagree)" : ""));
             }
+            counts[(startsWithWordLetter(s) ? 0 : 2) + (jdkThrows ? 0 : 1)]++;
         };
         forEachWordForm(exact);
+        forEachGrammarForm(exact);
         forEachExhaustive(DEPTH, exact);
         EDGE_FORMS.forEach(exact);
         STUDY_TEXTS.forEach(exact);
-        assertEquals(List.of(), inexact, "inexact on the word start");
-        // read: 8 frames the JDK trims or signs x 2 words x 4 tails it trims, at least
+        assertEquals(List.of(), inexact, "the double probe is inexact");
+        // read on the word start: 8 frames the JDK trims or signs x 2 words x 4 tails it trims
         assertTrue(counts[0] > 30_000 && counts[1] >= 8 * 2 * 4,
-                "both answers met: " + counts[0] + " refused, " + counts[1] + " read");
+                "word start: " + counts[0] + " refused, " + counts[1] + " read");
+        assertTrue(counts[2] > 400_000 && counts[3] > 50_000,
+                "off the word start: " + counts[2] + " refused, " + counts[3] + " read");
     }
 
 
@@ -209,6 +250,7 @@ class NumberTextDifferentialTest
         forEachExhaustive(DEPTH, same);
         EDGE_FORMS.forEach(same);
         forEachWordForm(same);
+        forEachGrammarForm(same);
     }
 
 
@@ -222,7 +264,7 @@ class NumberTextDifferentialTest
             List<String> unsound = new ArrayList<>();
             Consumer<String> probe = s ->
             {
-                if (unsound.size() < 3 && (broken.unsoundOn(s) || broken.inexactOnWordStart(s)))
+                if (unsound.size() < 3 && (broken.unsoundOn(s) || broken.inexactDouble(s)))
                 {
                     unsound.add(s);
                 }
@@ -230,6 +272,7 @@ class NumberTextDifferentialTest
             forEachExhaustive(DEPTH, probe);
             EDGE_FORMS.forEach(probe);
             forEachWordForm(probe);
+            forEachGrammarForm(probe);
             assertFalse(unsound.isEmpty(), "sabotage " + b + " was not caught");
         }
     }
@@ -248,6 +291,8 @@ class NumberTextDifferentialTest
         }
         else
         {
+            assertFalse(OldJdkNumberParse.doubleThrows(aText),
+                    () -> "double probe inexact, leaves a refusal to the JDK: " + show(aText));
             assertEquals(OldJdkNumberParse.doubleBitsOr(aText, ON_REJECT),
                     Double.doubleToRawLongBits(NumberText.parseDoubleOr(aText, ON_REJECT)),
                     () -> "parseDoubleOr differs on " + show(aText));
@@ -326,6 +371,89 @@ class NumberTextDifferentialTest
             }
         }
         return count;
+    }
+
+
+    /**
+     * The grammar forms: every {@link #GRAMMAR_BODIES} body with every sign, type suffix and frame
+     * (the same frame on both ends), and each single-character deletion, insertion and substitution
+     * of those over {@link #GRAMMAR_EDITS}.
+     */
+    static int forEachGrammarForm(Consumer<String> aSink)
+    {
+        List<String> forms = new ArrayList<>();
+        for (String body : GRAMMAR_BODIES)
+        {
+            for (String sign : GRAMMAR_SIGNS)
+            {
+                for (String suffix : GRAMMAR_SUFFIXES)
+                {
+                    for (String frame : GRAMMAR_FRAMES)
+                    {
+                        forms.add(frame + sign + body + suffix + frame);
+                    }
+                }
+            }
+        }
+        int count = 0;
+        for (String form : forms)
+        {
+            aSink.accept(form);
+            count++;
+            for (int at = 0; at <= form.length(); at++)
+            {
+                if (at < form.length())
+                {
+                    aSink.accept(form.substring(0, at) + form.substring(at + 1));
+                    count++;
+                }
+                for (int k = 0; k < GRAMMAR_EDITS.length(); k++)
+                {
+                    char c = GRAMMAR_EDITS.charAt(k);
+                    aSink.accept(form.substring(0, at) + c + form.substring(at));
+                    count++;
+                    if (at < form.length())
+                    {
+                        aSink.accept(form.substring(0, at) + c + form.substring(at + 1));
+                        count++;
+                    }
+                }
+            }
+        }
+        return count;
+    }
+
+
+    /**
+     * Seeded random hexadecimal-led strings: an optional sign, {@code 0x} / {@code 0X} in nine of
+     * ten, then 1&ndash;16 characters of the hexadecimal form's alphabet (digits, letters, the
+     * point, {@code p} / {@code P}, signs, suffix letters, {@code x}, a space).
+     */
+    static int forEachRandomHex(int aCount, long aSeed, Consumer<String> aSink)
+    {
+        Random random = new Random(aSeed);
+        String core = "0123456789abcdefABCDEF.pP+-xXdDfF ";
+        StringBuilder b = new StringBuilder(24);
+        for (int n = 0; n < aCount; n++)
+        {
+            b.setLength(0);
+            int roll = random.nextInt(3);
+            if (roll > 0)
+            {
+                b.append(roll == 1 ? '-' : '+');
+            }
+            if (random.nextInt(10) < 9)
+            {
+                b.append(random.nextBoolean() ? "0x" : "0X");
+            }
+            int length = 1 + random.nextInt(16);
+            for (int i = 0; i < length; i++)
+            {
+                b.append(core.charAt(random.nextInt(core.length())));
+            }
+            aSink.accept(b.toString());
+        }
+        return aCount;
     }
 
 
@@ -484,6 +612,24 @@ class NumberTextDifferentialTest
         DOUBLE_WORD_UNTRIMMED_END,
         /** the word compared case-insensitively ({@code NAN}) */
         DOUBLE_WORD_ANY_CASE,
+        /** U+00A0 trimmed like the characters up to U+0020 ({@code "\u00A01"}) */
+        DOUBLE_TRIM_NBSP,
+        /** a second point allowed in the significand ({@code 1..2}) */
+        DOUBLE_MULTIPLE_POINTS,
+        /** a significand without a digit allowed ({@code .}, {@code 0x.p1}) */
+        DOUBLE_SIGNIFICAND_WITHOUT_DIGIT,
+        /** an exponent letter without digits allowed ({@code 1e}, {@code 0x1p}) */
+        DOUBLE_EXPONENT_WITHOUT_DIGIT,
+        /** the hexadecimal form's binary exponent optional ({@code 0x10}) */
+        DOUBLE_HEX_EXPONENT_OPTIONAL,
+        /** hexadecimal letters read in a decimal significand ({@code 1a}) */
+        DOUBLE_HEX_LETTERS_IN_DECIMAL,
+        /** no type suffix read ({@code 1f}) */
+        DOUBLE_NO_SUFFIX,
+        /** two type suffixes read ({@code 1fd}) */
+        DOUBLE_TWO_SUFFIXES,
+        /** only a lower-case {@code 0x} opens a hexadecimal form ({@code 0X1p0}) */
+        DOUBLE_HEX_LOWER_MARK_ONLY,
         /** only ASCII digits in a long ({@code "١٢٣"}) */
         LONG_ASCII_DIGITS,
         /** only ASCII digits in a BigDecimal exponent ({@code "1e١"}) */
@@ -497,9 +643,12 @@ class NumberTextDifferentialTest
 
         private final Set<Break> breaks;
 
+        private final Pattern doublePattern;
+
         Mirror(Set<Break> aBreaks)
         {
             breaks = aBreaks;
+            doublePattern = doublePattern();
         }
 
 
@@ -511,85 +660,71 @@ class NumberTextDifferentialTest
         }
 
 
-        /** The exactness the real double probe keeps on the word start, broken. */
-        boolean inexactOnWordStart(String aText)
+        /** The exactness the real double probe keeps, broken. */
+        boolean inexactDouble(String aText)
         {
-            return startsWithWordLetter(aText)
-                    && cannotBeJavaDouble(aText) != OldJdkNumberParse.doubleThrows(aText);
+            return cannotBeJavaDouble(aText) != OldJdkNumberParse.doubleThrows(aText);
+        }
+
+
+        /**
+         * The double grammar as a regular expression assembled from its rules, each rule replaced
+         * by its broken form where a {@link Break} asks for it.
+         */
+        private Pattern doublePattern()
+        {
+            String trim = breaks.contains(Break.DOUBLE_NO_TRIM) ? ""
+                    : breaks.contains(Break.DOUBLE_TRIM_NBSP) ? "[\\x00-\\x20\\u00A0]*"
+                            : "[\\x00-\\x20]*";
+            String sign = breaks.contains(Break.DOUBLE_NO_EXPONENT_SIGN) ? "" : "[+-]?";
+            String expDigits = breaks.contains(Break.DOUBLE_EXPONENT_WITHOUT_DIGIT) ? "[0-9]*"
+                    : "[0-9]+";
+            String dec = breaks.contains(Break.DOUBLE_HEX_LETTERS_IN_DECIMAL) ? "[0-9a-fA-F]"
+                    : "[0-9]";
+            String hex = "[0-9a-fA-F]";
+            String decimal = significand(dec) + "(?:[eE]" + sign + expDigits + ")?";
+            String mark = breaks.contains(Break.DOUBLE_HEX_LOWER_MARK_ONLY) ? "0x" : "0[xX]";
+            String hexadecimal = mark + significand(hex) + "(?:[pP]" + sign + expDigits + ")"
+                    + (breaks.contains(Break.DOUBLE_HEX_EXPONENT_OPTIONAL) ? "?" : "");
+            String suffix = breaks.contains(Break.DOUBLE_NO_SUFFIX) ? ""
+                    : breaks.contains(Break.DOUBLE_TWO_SUFFIXES) ? "[fFdD]{0,2}" : "[fFdD]?";
+            String number = "(?:" + hexadecimal + "|" + decimal + ")" + suffix;
+            String words = breaks.contains(Break.DOUBLE_WORD_ANY_CASE) ? "(?i:NaN|Infinity)"
+                    : "(?:NaN|Infinity)";
+            if (breaks.contains(Break.DOUBLE_WORD_LOOSE))
+            {
+                words = "[NI][0-9a-fA-FxXpP.+\\-NIinty]*";
+            }
+            if (breaks.contains(Break.DOUBLE_WORD_SUFFIX))
+            {
+                words += "[fFdD]?";
+            }
+            String wordEnd = breaks.contains(Break.DOUBLE_WORD_UNTRIMMED_END) ? "" : trim;
+            String alternatives = breaks.contains(Break.DOUBLE_NO_WORD_START)
+                    ? "(?:" + number + trim + ")"
+                    : "(?:" + words + wordEnd + "|" + number + trim + ")";
+            return Pattern.compile(trim + "[+-]?" + alternatives);
+        }
+
+
+        /** A significand of the given digit class: at most one point, at least one digit. */
+        private String significand(String aDigit)
+        {
+            if (breaks.contains(Break.DOUBLE_MULTIPLE_POINTS))
+            {
+                return "[.]*" + aDigit + "[" + aDigit.substring(1, aDigit.length() - 1) + ".]*";
+            }
+            if (breaks.contains(Break.DOUBLE_SIGNIFICAND_WITHOUT_DIGIT))
+            {
+                return aDigit + "*[.]?" + aDigit + "*";
+            }
+            return "(?:" + aDigit + "+[.]?" + aDigit + "*|[.]" + aDigit + "+)";
         }
 
 
         boolean cannotBeJavaDouble(String aText)
         {
-            int from = 0;
-            int to = aText.length();
-            if (!breaks.contains(Break.DOUBLE_NO_TRIM))
-            {
-                while (from < to && aText.charAt(from) <= ' ')
-                {
-                    from++;
-                }
-                while (to > from && aText.charAt(to - 1) <= ' ')
-                {
-                    to--;
-                }
-            }
-            if (from == to)
-            {
-                return true;
-            }
-            int first = from;
-            char c = aText.charAt(first);
-            if (c == '+' || c == '-')
-            {
-                first++;
-                if (first == to)
-                {
-                    return true;
-                }
-                c = aText.charAt(first);
-            }
-            boolean word = !breaks.contains(Break.DOUBLE_NO_WORD_START) && (c == 'N' || c == 'I');
-            if (word && !breaks.contains(Break.DOUBLE_WORD_LOOSE))
-            {
-                return !isWord(aText, first, to, c == 'N' ? "NaN" : "Infinity");
-            }
-            if (!((c >= '0' && c <= '9') || c == '.' || word))
-            {
-                return true;
-            }
-            String alphabet = breaks.contains(Break.DOUBLE_WORD_LOOSE) ? ".+-xXpPNIinty"
-                    : ".+-xXpP";
-            for (int k = first + 1; k < to; k++)
-            {
-                char d = aText.charAt(k);
-                if (!((d >= '0' && d <= '9') || (d >= 'a' && d <= 'f') || (d >= 'A' && d <= 'F')
-                        || alphabet.indexOf(d) >= 0))
-                {
-                    return true;
-                }
-                boolean exempt = !breaks.contains(Break.DOUBLE_NO_EXPONENT_SIGN)
-                        && "eEpP".indexOf(aText.charAt(k - 1)) >= 0;
-                if ((d == '+' || d == '-') && !exempt)
-                {
-                    return true;
-                }
-            }
-            return false;
-        }
-
-
-        /** The word from {@code aFrom} to the (trimmed) end {@code aTo}, with the breaks. */
-        private boolean isWord(String aText, int aFrom, int aTo, String aWord)
-        {
-            int to = breaks.contains(Break.DOUBLE_WORD_UNTRIMMED_END) ? aText.length() : aTo;
-            if (breaks.contains(Break.DOUBLE_WORD_SUFFIX) && to - aFrom == aWord.length() + 1
-                    && "fFdD".indexOf(aText.charAt(to - 1)) >= 0)
-            {
-                to--;
-            }
-            return to - aFrom == aWord.length() && aText.regionMatches(
-                    breaks.contains(Break.DOUBLE_WORD_ANY_CASE), aFrom, aWord, 0, aWord.length());
+            return !doublePattern.matcher(aText).matches();
         }
 
 
