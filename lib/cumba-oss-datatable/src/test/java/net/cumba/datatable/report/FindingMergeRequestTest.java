@@ -5,6 +5,7 @@ package net.cumba.datatable.report;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -297,5 +298,39 @@ class FindingMergeRequestTest
         assertSame(JoinType.INNER, plain.getJoinType(), "a Match_Datasets part: as recorded");
         assertSame(Cardinality.ONE_TO_ONE, plain.getCardinality());
         assertEquals(List.of("SUPPDM"), plain.getSupp().getSuppDatasets());
+    }
+
+
+    /**
+     * RV-P24a L2: a function part carries its call's {@code keep_missings} into the replay — a call
+     * written {@code keep_missings=false} drops blank-keyed rows, so its replay must too — and
+     * refuses a numeric / character key pair as the call does ({@code typeChecked}); the flag is
+     * part of the merge key, so the two calls never share a merged view.
+     */
+    @Test
+    void aFunctionPart_replaysItsCallsKeepMissings()
+    {
+        FindingMergePart dropping = FindingMergePart.function("read_value", "read_value:DM", "DM",
+                "DM", List.of("DM"), List.of(KeyColumn.of("USUBJID")),
+                FindingMergePart.Selection.RECORD, false, "COUNTRY", List.of("$country"), false,
+                true);
+        assertFalse(dropping.isKeepMissings(), "the call's keep_missings=false");
+        assertTrue(dropping.isTypeChecked());
+        FindingMergePart keeping = FindingMergePart.function("read_value", "read_value:DM", "DM",
+                "DM", List.of("DM"), List.of(KeyColumn.of("USUBJID")),
+                FindingMergePart.Selection.RECORD, false, "COUNTRY", List.of("$country"), true);
+        assertTrue(keeping.isKeepMissings(), "the call's default keeps blank keys");
+        assertTrue(keeping.isTypeChecked());
+
+        KeyedMergeSpec spec = FindingMerge.builder().stage(List.of(dropping)).primaryDomain("CM")
+                .build().toRequest(0, PRIMARY, RESOLVER).getKeyed().get(0);
+        assertFalse(spec.isKeepMissings(), "the replay drops blank-keyed rows as the call did");
+        assertTrue(spec.isTypeChecked());
+        assertTrue(FindingMerge.builder().stage(List.of(keeping)).primaryDomain("CM").build()
+                .toRequest(0, PRIMARY, RESOLVER).getKeyed().get(0).isKeepMissings());
+        assertNotEquals(
+                FindingMerge.builder().stage(List.of(dropping)).primaryDomain("CM").build().key(),
+                FindingMerge.builder().stage(List.of(keeping)).primaryDomain("CM").build().key(),
+                "two calls differing in keep_missings replay differently");
     }
 }

@@ -94,7 +94,10 @@ import org.jspecify.annotations.Nullable;
  * {@code #3} for a further call of the same function on the same dataset, FP-D3), so it never
  * collides with a {@code Match_Datasets} part of the same dataset. Its replay is a left keyed join
  * on the call's {@code group=} keys, with no cardinality check, no partner filter and no
- * supplemental dataset, whatever the part records ({@link FindingMerge#toRequest}).
+ * supplemental dataset, whatever the part records ({@link FindingMerge#toRequest}). Its
+ * {@code keepMissings} is the call's {@code keep_missings} (a blank-keyed row takes part in a group
+ * exactly when the call kept it), and its {@code typeChecked} stays {@code true}: every keyed
+ * function call refuses a numeric / character key pair, so its replay refuses it too.
  * </p>
  */
 @Value
@@ -276,9 +279,10 @@ public class FindingMergePart
 
 
     /**
-     * A function partner's part ({@code PLAN-feature-finding-merge-function-partners} FP-D2): a
-     * {@link MergeKind#KEYED KEYED} part joined {@link JoinType#LEFT left} with no cardinality
-     * check ({@link Cardinality#MANY_TO_MANY}).
+     * A function partner's part ({@code PLAN-feature-finding-merge-function-partners} FP-D2) of a
+     * call that keeps blank keys (its {@code keep_missings} default):
+     * {@link #function(String, String, String, String, List, List, Selection, boolean, String, List, boolean, boolean)}
+     * with {@code aKeepMissings = true}.
      *
      * @param aFunction
      *            the function's authored name ({@code read_value}).
@@ -309,11 +313,55 @@ public class FindingMergePart
             String aDataset, List<String> aMembers, List<KeyColumn> aKeys, Selection aSelects,
             boolean aFiltered, @Nullable String aTarget, List<String> aVia, boolean aRecorded)
     {
+        return function(aFunction, aQualifier, aSource, aDataset, aMembers, aKeys, aSelects,
+                aFiltered, aTarget, aVia, true, aRecorded);
+    }
+
+
+    /**
+     * A function partner's part ({@code PLAN-feature-finding-merge-function-partners} FP-D2): a
+     * {@link MergeKind#KEYED KEYED} part joined {@link JoinType#LEFT left} with no cardinality
+     * check ({@link Cardinality#MANY_TO_MANY}), keeping blank keys as the call did and refusing a
+     * numeric / character key pair as every keyed function call does ({@code typeChecked}).
+     *
+     * @param aFunction
+     *            the function's authored name ({@code read_value}).
+     * @param aQualifier
+     *            the part's qualifier, {@code <function>:<dataset>} (FP-D3).
+     * @param aSource
+     *            the name of the table the call read, as its metadata spells it.
+     * @param aDataset
+     *            the call's {@code domain=}.
+     * @param aMembers
+     *            the resolved members the table was built from (several for a split-domain union).
+     * @param aKeys
+     *            the call's {@code group=} members, sided as authored.
+     * @param aSelects
+     *            what the call reads per key.
+     * @param aFiltered
+     *            whether the call has a {@code filter=}.
+     * @param aTarget
+     *            the column the call reads, or {@code null} (a group read).
+     * @param aVia
+     *            the bindings the call stands under.
+     * @param aKeepMissings
+     *            the call's {@code keep_missings}: whether a blank-keyed row takes part.
+     * @param aRecorded
+     *            whether the partner row is recorded ({@code false} for a group read and a
+     *            split-domain union, FP-D4).
+     * @return the part.
+     */
+    public static FindingMergePart function(String aFunction, String aQualifier, String aSource,
+            String aDataset, List<String> aMembers, List<KeyColumn> aKeys, Selection aSelects,
+            boolean aFiltered, @Nullable String aTarget, List<String> aVia, boolean aKeepMissings,
+            boolean aRecorded)
+    {
         return builder().kind(MergeKind.KEYED).qualifier(aQualifier).source(aSource)
                 .dataset(aDataset).members(aMembers).keys(List.copyOf(aKeys))
                 .joinType(JoinType.LEFT).cardinality(Cardinality.MANY_TO_MANY)
-                .partnerRecorded(aRecorded).function(aFunction).filtered(aFiltered)
-                .selects(aSelects).target(aTarget).via(List.copyOf(aVia)).build();
+                .keepMissings(aKeepMissings).typeChecked(true).partnerRecorded(aRecorded)
+                .function(aFunction).filtered(aFiltered).selects(aSelects).target(aTarget)
+                .via(List.copyOf(aVia)).build();
     }
 
 
@@ -368,7 +416,8 @@ public class FindingMergePart
 
     /**
      * The keyed spec this part replays. A function part's is always a left join with no cardinality
-     * check: the call read every primary row, matched or not, and checked no cardinality (FP-D2).
+     * check: the call read every primary row, matched or not, and checked no cardinality (FP-D2);
+     * its {@code keepMissings} and {@code typeChecked} are the call's, as recorded.
      *
      * @param aSupp
      *            the partner's own supplemental spec, or {@code null}.
