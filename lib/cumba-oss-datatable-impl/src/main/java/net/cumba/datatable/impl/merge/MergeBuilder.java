@@ -662,7 +662,11 @@ final class MergeBuilder
      * {@code POOLID}s, the primary's included — a pool's record related to two animals' LB and MI
      * records gives each animal its own rows, never one row holding both animals. A relationship's
      * rows are then its maximal such combinations ({@link Send30Scope#tuples}); a domain none of an
-     * animal's records reaches reads not supplied on that animal's row.
+     * animal's records reaches reads not supplied on that animal's row. When the primary and every
+     * record of the relationship name at most one {@code USUBJID} and one {@code POOLID} every
+     * record relates to every other, and the rows are the plain cross product below, exactly as
+     * under SENDIG 3.1.1 (RV-P43 MED-1: the maximal-combination search costs more than the
+     * product).
      * </p>
      *
      * @param aTupleStart
@@ -713,9 +717,10 @@ final class MergeBuilder
                     IntList f = perDomain.get(d);
                     factors[d] = f == null ? none : f;
                 }
-                if (aScope != null)
+                List<int[]> scoped = aScope == null ? null : aScope.tuples(p, factors, aDomains);
+                if (scoped != null)
                 {
-                    for (int[] t : aScope.tuples(p, factors, aDomains))
+                    for (int[] t : scoped)
                     {
                         int offset = count * aDomains;
                         for (int v : t)
@@ -782,6 +787,15 @@ final class MergeBuilder
     private static final class Send30Scope
     {
 
+        /** A record's identity slot: its {@code USUBJID}. */
+        private static final int SUBJECT = 0;
+
+        /** A record's identity slot: its {@code POOLID}. */
+        private static final int POOL = 1;
+
+        /** A record naming neither: no identity to clash. */
+        private static final int NEITHER = -1;
+
         private final IDataTable primary;
 
         private final int primarySubject;
@@ -824,15 +838,50 @@ final class MergeBuilder
 
 
         /**
-         * The rows of one relationship of primary row {@code aPrimaryRow}: every combination of one
-         * record (or none, {@code -1}) per domain whose records — the primary's included — name at
-         * most one {@code USUBJID} and at most one {@code POOLID}, keeping only the maximal ones (a
-         * combination another one extends by a record is dropped) and none that is empty where a
-         * record was available. When every record relates to every other this is exactly the plain
-         * cross product, in its order.
+         * The rows of one relationship of primary row {@code aPrimaryRow}, or {@code null} when the
+         * primary and every record name at most one {@code USUBJID} and at most one {@code POOLID}:
+         * then every record relates to every other and the rows are the plain cross product, which
+         * the caller forms exactly as under SENDIG 3.1.1 (RV-P43 MED-1). Otherwise every
+         * combination of one record (or none, {@code -1}) per domain whose records — the primary's
+         * included — name at most one {@code USUBJID} and at most one {@code POOLID}, keeping only
+         * the maximal ones: a combination is dropped when a record of a domain it leaves empty
+         * would still fit it (that record's combination extends it; a fitting set's every subset
+         * fits, so one record suffices), so no row is empty where a record was available. Each
+         * record's identity is read once per relationship.
          */
+        @Nullable
         List<int[]> tuples(int aPrimaryRow, IntList[] aFactors, int aDomains)
         {
+            Object[] primarySeen = new Object[2];
+            int[] one = new int[1];
+            Object[] oneKey = new Object[1];
+            identity(primary, primarySubject, primaryPool, aPrimaryRow, one, oneKey, 0);
+            admit(one[0], oneKey[0], primarySeen);
+            int[][] slots = new int[aDomains][];
+            Object[][] keys = new Object[aDomains][];
+            Object[] all = primarySeen.clone();
+            boolean allRelate = true;
+            for (int d = 0; d < aDomains; d++)
+            {
+                IntList f = aFactors[d];
+                slots[d] = new int[f.size()];
+                keys[d] = new Object[f.size()];
+                for (int k = 0; k < f.size(); k++)
+                {
+                    if (f.get(k) >= 0)
+                    {
+                        identity(tables[d], subject[d], pool[d], f.get(k), slots[d], keys[d], k);
+                        if (!admit(slots[d][k], keys[d][k], all))
+                        {
+                            allRelate = false;
+                        }
+                    }
+                }
+            }
+            if (allRelate)
+            {
+                return null;
+            }
             int[] sizes = new int[aDomains];
             for (int d = 0; d < aDomains; d++)
             {
@@ -843,15 +892,17 @@ final class MergeBuilder
             }
             List<int[]> out = new ArrayList<>();
             int[] counters = new int[aDomains];
+            Object[] seen = new Object[2];
             while (true)
             {
-                int[] t = new int[aDomains];
-                for (int d = 0; d < aDomains; d++)
+                if (fits(counters, aFactors, slots, keys, primarySeen, seen)
+                        && !extendable(counters, aFactors, slots, keys, seen))
                 {
-                    t[d] = counters[d] < aFactors[d].size() ? aFactors[d].get(counters[d]) : -1;
-                }
-                if (consistent(aPrimaryRow, t))
-                {
+                    int[] t = new int[aDomains];
+                    for (int d = 0; d < aDomains; d++)
+                    {
+                        t[d] = counters[d] < aFactors[d].size() ? aFactors[d].get(counters[d]) : -1;
+                    }
                     out.add(t);
                 }
                 int d = aDomains - 1;
@@ -865,57 +916,25 @@ final class MergeBuilder
                     break;
                 }
             }
-            List<int[]> maximal = new ArrayList<>(out.size());
-            for (int[] t : out)
-            {
-                boolean dominated = false;
-                for (int[] u : out)
-                {
-                    if (u != t && strictlyExtends(u, t))
-                    {
-                        dominated = true;
-                        break;
-                    }
-                }
-                if (!dominated)
-                {
-                    maximal.add(t);
-                }
-            }
-            return maximal;
+            return out;
         }
 
 
-        /** Whether {@code aU} holds every record {@code aT} holds and at least one more. */
-        private static boolean strictlyExtends(int[] aU, int[] aT)
+        /**
+         * Whether the combination {@code aCounters} picks fits — at most one {@code USUBJID} and
+         * one {@code POOLID} among the primary and its records; {@code aSeen} = {subject, pool}
+         * then holds its identities.
+         */
+        private static boolean fits(int[] aCounters, IntList[] aFactors, int[][] aSlots,
+                Object[][] aKeys, Object[] aPrimarySeen, Object[] aSeen)
         {
-            boolean more = false;
-            for (int d = 0; d < aT.length; d++)
+            aSeen[0] = aPrimarySeen[0];
+            aSeen[1] = aPrimarySeen[1];
+            for (int d = 0; d < aCounters.length; d++)
             {
-                if (aT[d] >= 0 && aU[d] != aT[d])
-                {
-                    return false;
-                }
-                if (aT[d] < 0 && aU[d] >= 0)
-                {
-                    more = true;
-                }
-            }
-            return more;
-        }
-
-
-        /** At most one {@code USUBJID} and one {@code POOLID} among the primary and the records. */
-        private boolean consistent(int aPrimaryRow, int[] aTuple)
-        {
-            Object[] seen = new Object[2];
-            if (!admit(primary, primarySubject, primaryPool, aPrimaryRow, seen))
-            {
-                return false;
-            }
-            for (int d = 0; d < aTuple.length; d++)
-            {
-                if (aTuple[d] >= 0 && !admit(tables[d], subject[d], pool[d], aTuple[d], seen))
+                int c = aCounters[d];
+                if (c < aFactors[d].size() && aFactors[d].get(c) >= 0
+                        && !admit(aSlots[d][c], aKeys[d][c], aSeen))
                 {
                     return false;
                 }
@@ -924,23 +943,70 @@ final class MergeBuilder
         }
 
 
-        /** Admits one record's identity into {@code aSeen} = {subject, pool}; false on a clash. */
-        private static boolean admit(IDataTable aTable, int aSubject, int aPool, long aRow,
-                Object[] aSeen)
+        /**
+         * Whether a record of a domain the combination leaves empty (its counter past the domain's
+         * records) fits the combination's identities {@code aSeen}.
+         */
+        private static boolean extendable(int[] aCounters, IntList[] aFactors, int[][] aSlots,
+                Object[][] aKeys, Object[] aSeen)
         {
-            int slot = RelrecLinks.isNonBlank(RelrecLinks.cell(aTable, aSubject, aRow)) ? 0 : 1;
-            int column = slot == 0 ? aSubject : aPool;
-            if (slot == 1 && !RelrecLinks.isNonBlank(RelrecLinks.cell(aTable, aPool, aRow)))
+            for (int d = 0; d < aCounters.length; d++)
+            {
+                if (aCounters[d] < aFactors[d].size())
+                {
+                    continue;
+                }
+                for (int k = 0; k < aSlots[d].length; k++)
+                {
+                    int slot = aSlots[d][k];
+                    if (slot == NEITHER || aSeen[slot] == null || aSeen[slot].equals(aKeys[d][k]))
+                    {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+
+        /**
+         * Reads one record's identity into {@code aSlots[aAt]} / {@code aKeys[aAt]}: its
+         * {@code USUBJID} ({@link #SUBJECT}; a record carrying both counts as the subject's), else
+         * its {@code POOLID} ({@link #POOL}), else {@link #NEITHER}.
+         */
+        private static void identity(IDataTable aTable, int aSubject, int aPool, long aRow,
+                int[] aSlots, Object[] aKeys, int aAt)
+        {
+            if (RelrecLinks.isNonBlank(RelrecLinks.cell(aTable, aSubject, aRow)))
+            {
+                aSlots[aAt] = SUBJECT;
+                aKeys[aAt] = RelrecLinks.keyCell(aTable, aSubject, aRow);
+            }
+            else if (RelrecLinks.isNonBlank(RelrecLinks.cell(aTable, aPool, aRow)))
+            {
+                aSlots[aAt] = POOL;
+                aKeys[aAt] = RelrecLinks.keyCell(aTable, aPool, aRow);
+            }
+            else
+            {
+                aSlots[aAt] = NEITHER;
+            }
+        }
+
+
+        /** Admits one identity into {@code aSeen} = {subject, pool}; false on a clash. */
+        private static boolean admit(int aSlot, Object aKey, Object[] aSeen)
+        {
+            if (aSlot == NEITHER)
             {
                 return true; // names neither: no identity to clash
             }
-            Object key = RelrecLinks.keyCell(aTable, column, aRow);
-            if (aSeen[slot] == null)
+            if (aSeen[aSlot] == null)
             {
-                aSeen[slot] = key;
+                aSeen[aSlot] = aKey;
                 return true;
             }
-            return aSeen[slot].equals(key);
+            return aSeen[aSlot].equals(aKey);
         }
     }
 

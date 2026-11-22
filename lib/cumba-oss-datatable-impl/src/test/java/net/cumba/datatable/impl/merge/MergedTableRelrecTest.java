@@ -9,11 +9,15 @@ import static net.cumba.datatable.impl.merge.MergeFixtures.columnNames;
 import static net.cumba.datatable.impl.merge.MergeFixtures.request;
 import static net.cumba.datatable.impl.merge.MergeFixtures.row;
 import static net.cumba.datatable.impl.merge.MergeFixtures.table;
+import static net.cumba.datatable.impl.merge.MergeFixtures.text;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import net.cumba.datatable.IDataTable;
 import net.cumba.datatable.manager.RelrecMergeSpec;
@@ -346,6 +350,196 @@ class MergedTableRelrecTest
     }
 
 
+    /** Every cell of every column, row by row: the whole merged table as text. */
+    private static List<List<String>> cells(MergedTable aTable)
+    {
+        List<List<String>> out = new ArrayList<>();
+        for (String c : columnNames(aTable))
+        {
+            out.add(column(aTable, c));
+        }
+        return out;
+    }
+
+
+    /**
+     * RV-P43 MED-1: when the primary and every related record name at most one USUBJID and at most
+     * one POOLID (here animal A1 and pool P1, with a second relationship and a pair two
+     * relationships share), every record relates to every other, so SENDIG 3.0 forms exactly the
+     * SENDIG 3.1.1 cross product, cell for cell and in its order.
+     */
+    @Test
+    void sendig30_oneAnimalAndOnePool_isTheSendig311CrossProduct_rowForRow()
+    {
+        IDataTable cl = table("CL", "STUDYID,DOMAIN,USUBJID,POOLID,CLSEQ:N,CLTEST",
+                "S1,CL,A1,,1,FECES", "S1,CL,A1,,2,SKIN");
+        IDataTable lb = table("LB", "STUDYID,DOMAIN,USUBJID,POOLID,LBSEQ:N,LBTESTCD",
+                "S1,LB,A1,,1,ALT", "S1,LB,A1,,2,AST", "S1,LB,A1,,3,BILI");
+        IDataTable mi = table("MI", "STUDYID,DOMAIN,USUBJID,POOLID,MISEQ:N,MITESTCD",
+                "S1,MI,A1,,1,LIVER", "S1,MI,A1,P1,2,KIDNEY");
+        IDataTable pc = table("PC", "STUDYID,DOMAIN,USUBJID,POOLID,PCSEQ:N,PCSPEC",
+                "S1,PC,,P1,1,SERUM");
+        IDataTable rr = table("RELREC", "STUDYID,RDOMAIN,USUBJID,POOLID,IDVAR,IDVARVAL,RELID",
+                "S1,CL,A1,,CLSEQ,1,1", "S1,CL,A1,,CLSEQ,2,1", "S1,LB,A1,,LBSEQ,1,1",
+                "S1,LB,A1,,LBSEQ,2,1", "S1,LB,A1,,LBSEQ,3,1", "S1,MI,A1,,MISEQ,1,1",
+                "S1,MI,A1,,MISEQ,2,1", "S1,PC,,P1,PCSEQ,1,1", "S1,CL,A1,,CLSEQ,2,2",
+                "S1,LB,A1,,LBSEQ,1,2", "S1,LB,A1,,LBSEQ,2,2");
+        MergedTable v30 = send(MergeStandard.SEND_3_0, cl, rr, lb, mi, pc);
+        MergedTable v311 = send(MergeStandard.SEND, cl, rr, lb, mi, pc);
+        // CL 1: 3 x 2 x 1; CL 2: the same 6, then RELID 2's two LB records (not supplied MI, PC)
+        assertEquals(14, v311.getRowCount());
+        assertEquals(List.of("ALT", "ALT", "AST", "AST", "BILI", "BILI"),
+                column(v311, "LB.LBTESTCD").subList(0, 6));
+        assertEquals(columnNames(v311), columnNames(v30));
+        assertEquals(cells(v311), cells(v30));
+    }
+
+
+    /** RELREC under RELID 1 for the CL primaries and every LB and MI record, record-level. */
+    private static IDataTable relrecOfAll(int aPrimaries, IDataTable aLb, IDataTable aMi,
+            String aPrimaryIdentity)
+    {
+        List<String> rows = new ArrayList<>();
+        for (int i = 1; i <= aPrimaries; i++)
+        {
+            rows.add("S1,CL," + aPrimaryIdentity + ",CLSEQ," + i + ",1");
+        }
+        for (IDataTable t : List.of(aLb, aMi))
+        {
+            String domain = t.getMetaData().getName();
+            for (long r = 0; r < t.getRowCount(); r++)
+            {
+                rows.add("S1," + domain + "," + text(t, r, "USUBJID") + ",," + domain + "SEQ,"
+                        + text(t, r, domain + "SEQ") + ",1");
+            }
+        }
+        return table("RELREC", "STUDYID,RDOMAIN,USUBJID,POOLID,IDVAR,IDVARVAL,RELID",
+                rows.toArray(String[]::new));
+    }
+
+
+    /** {@code aCount} records of animal {@code aSubject} in domain {@code aDomain}, seq from 1. */
+    private static List<String> records(String aDomain, String aSubject, int aFrom, int aCount)
+    {
+        List<String> rows = new ArrayList<>();
+        for (int i = aFrom; i < aFrom + aCount; i++)
+        {
+            rows.add("S1," + aDomain + "," + aSubject + ",," + i + ",X");
+        }
+        return rows;
+    }
+
+
+    private static IDataTable domain(String aDomain, List<String> aRows)
+    {
+        return table(aDomain,
+                "STUDYID,DOMAIN,USUBJID,POOLID," + aDomain + "SEQ:N," + aDomain + "TESTCD",
+                aRows.toArray(String[]::new));
+    }
+
+    private static final int BIG = 150;
+
+    private static final int PRIMARIES = 16;
+
+    /** Generous: the quadratic maximal-combination filter needed about 25 s for these shapes. */
+    private static final Duration BOUND = Duration.ofSeconds(10);
+
+    /**
+     * RV-P43 MED-1: one animal's records under one RELID — 150 LB and 150 MI records — form the 22
+     * 500-row cross product per primary record without the pairwise search (the maximal-tuple
+     * filter over the whole output was quadratic in it: about 5 * 10^8 comparisons per primary
+     * record).
+     */
+    @Test
+    void sendig30_oneAnimal150By150_isThePlainCrossProduct_inBoundedTime()
+    {
+        List<String> clRows = new ArrayList<>();
+        for (int i = 1; i <= PRIMARIES; i++)
+        {
+            clRows.add("S1,CL,A1,," + i + ",FECES");
+        }
+        IDataTable cl = domain("CL", clRows);
+        IDataTable lb = domain("LB", records("LB", "A1", 1, BIG));
+        IDataTable mi = domain("MI", records("MI", "A1", 1, BIG));
+        IDataTable rr = relrecOfAll(PRIMARIES, lb, mi, "A1,");
+        MergedTable v30 = assertTimeoutPreemptively(BOUND,
+                () -> send(MergeStandard.SEND_3_0, cl, rr, lb, mi));
+        assertEquals((long) PRIMARIES * BIG * BIG, v30.getRowCount());
+        // the cross product's order: MI fastest, then LB, then the primary record
+        assertEquals(List.of("1", "1", "1"), row(v30, 0, "CLSEQ", "LB.LBSEQ", "MI.MISEQ"));
+        assertEquals(List.of("1", "1", "2"), row(v30, 1, "CLSEQ", "LB.LBSEQ", "MI.MISEQ"));
+        assertEquals(List.of("1", "2", "1"), row(v30, BIG, "CLSEQ", "LB.LBSEQ", "MI.MISEQ"));
+        assertEquals(List.of(String.valueOf(PRIMARIES), String.valueOf(BIG), String.valueOf(BIG)),
+                row(v30, v30.getRowCount() - 1, "CLSEQ", "LB.LBSEQ", "MI.MISEQ"));
+    }
+
+
+    /**
+     * RV-P43 MED-1, the mixed case: a cage's records related to animal A1's 150 LB and 150 MI
+     * records and to one LB record of A2. The relationship names two animals, so the rows are the
+     * maximal pairwise-related combinations — A1's 22 500 and A2's one — found without comparing
+     * every combination with every other (a combination is maximal when no record of a domain it
+     * leaves empty fits it).
+     */
+    @Test
+    void sendig30_aPoolAcrossTwoAnimals150By150_maximalRowsInBoundedTime()
+    {
+        List<String> clRows = new ArrayList<>();
+        for (int i = 1; i <= PRIMARIES; i++)
+        {
+            clRows.add("S1,CL,,CAGE1," + i + ",FECES");
+        }
+        IDataTable cl = domain("CL", clRows);
+        List<String> lbRows = new ArrayList<>(records("LB", "A1", 1, BIG));
+        lbRows.addAll(records("LB", "A2", BIG + 1, 1));
+        IDataTable lb = domain("LB", lbRows);
+        IDataTable mi = domain("MI", records("MI", "A1", 1, BIG));
+        IDataTable rr = relrecOfAll(PRIMARIES, lb, mi, ",CAGE1");
+        MergedTable v30 = assertTimeoutPreemptively(BOUND,
+                () -> send(MergeStandard.SEND_3_0, cl, rr, lb, mi));
+        long perPrimary = (long) BIG * BIG + 1;
+        assertEquals(PRIMARIES * perPrimary, v30.getRowCount());
+        assertEquals(List.of("1", "A1", "1", "A1", "1"),
+                row(v30, 0, "CLSEQ", "LB.USUBJID", "LB.LBSEQ", "MI.USUBJID", "MI.MISEQ"));
+        assertEquals(List.of("1", "A1", String.valueOf(BIG), "A1", String.valueOf(BIG)), row(v30,
+                perPrimary - 2, "CLSEQ", "LB.USUBJID", "LB.LBSEQ", "MI.USUBJID", "MI.MISEQ"));
+        assertEquals(List.of("1", "A2", String.valueOf(BIG + 1), UNSUPPLIED, UNSUPPLIED), row(v30,
+                perPrimary - 1, "CLSEQ", "LB.USUBJID", "LB.LBSEQ", "MI.USUBJID", "MI.MISEQ"));
+        assertEquals("2", text(v30, perPrimary, "CLSEQ"));
+    }
+
+
+    /**
+     * RV-P43 LOW-1 / LOW-2: animal A1's PP record related under one RELID to a PC record of pool
+     * P1, an LB record of pool P2 and an MI record carrying both A1 and P2. SENDIG 3.0 never puts
+     * two pools in one row (pool to pool only within one POOLID), and a record naming both a
+     * subject and a pool is the subject's: the MI record joins both pools' rows. Were it read as
+     * P2's, P1's row would lose it.
+     */
+    @Test
+    void sendig30_aSubjectsRecordAcrossTwoPools_neverTwoPoolsInOneRow_aRecordWithBothIsTheSubjects()
+    {
+        IDataTable pp = table("PP", "STUDYID,DOMAIN,USUBJID,POOLID,PPSEQ:N,PPTESTCD",
+                "S1,PP,A1,,1,CLR");
+        IDataTable pc = table("PC", "STUDYID,DOMAIN,USUBJID,POOLID,PCSEQ:N,PCSPEC",
+                "S1,PC,,P1,1,SERUM");
+        IDataTable lb = table("LB", "STUDYID,DOMAIN,USUBJID,POOLID,LBSEQ:N,LBTESTCD",
+                "S1,LB,,P2,1,ALT");
+        IDataTable mi = table("MI", "STUDYID,DOMAIN,USUBJID,POOLID,MISEQ:N,MITESTCD",
+                "S1,MI,A1,P2,1,LIVER");
+        IDataTable rr = table("RELREC", "STUDYID,RDOMAIN,USUBJID,POOLID,IDVAR,IDVARVAL,RELID",
+                "S1,PP,A1,,PPSEQ,1,1", "S1,PC,,P1,PCSEQ,1,1", "S1,LB,,P2,LBSEQ,1,1",
+                "S1,MI,A1,,MISEQ,1,1");
+        MergedTable v30 = send(MergeStandard.SEND_3_0, pp, rr, pc, lb, mi);
+        assertEquals(List.of("P1", UNSUPPLIED), column(v30, "PC.POOLID"));
+        assertEquals(List.of(UNSUPPLIED, "P2"), column(v30, "LB.POOLID"));
+        assertEquals(List.of("A1", "A1"), column(v30, "MI.USUBJID"), "the subject's on both rows");
+        MergedTable v311 = send(MergeStandard.SEND, pp, rr, pc, lb, mi);
+        assertEquals(List.of("P1"), column(v311, "PC.POOLID"));
+        assertEquals(List.of("P2"), column(v311, "LB.POOLID"));
+    }
+
+
     @Test
     void aMissingRelatedDomain_isReportedForTheCallerToDecide_p11()
     {
@@ -501,7 +695,7 @@ class MergedTableRelrecTest
                         .naming(MergeNaming.BROWSER).build());
         assertEquals(List.of("STUDYID", "DOMAIN", "USUBJID", "AESEQ", "FAOBJ", "FA_FAOBJ",
                 "FA_FAOBJ_2", "FASEQ", "FA_FAOBJ_3"), columnNames(t));
-        assertEquals("OBJ", MergeFixtures.text(t, 0, "FA_FAOBJ_3"));
+        assertEquals("OBJ", text(t, 0, "FA_FAOBJ_3"));
     }
 
 
