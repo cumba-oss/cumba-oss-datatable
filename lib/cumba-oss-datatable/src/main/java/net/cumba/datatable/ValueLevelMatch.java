@@ -5,7 +5,6 @@ package net.cumba.datatable;
 
 import java.util.List;
 import java.util.Locale;
-import java.util.function.Function;
 import net.cumba.datatable.values.MissingValue;
 import org.jspecify.annotations.Nullable;
 
@@ -19,10 +18,11 @@ import org.jspecify.annotations.Nullable;
  * <b>A missing value is a value</b> (owner ruling, 2026-11-17: <i>"A condition that is NE or NOT IN
  * should match a missing value. [...] A missing value is a value like any other, it can be matched
  * with eq and any other value is ne to a missing value."</i>; PLAN-bugfix-vlm-matcher-missing-ne).
- * A cell is a {@link ValueLevelCell}: a present value's text, a missing cell of one kind, an
+ * A {@link ValueLevelReader} hands each check variable's cell over as a {@link ValueLevelCell}
+ * state: a present value (its text read separately), a missing cell of one kind, an
  * {@link ValueLevelCell.State#ABSENT absent} column of the value list's own dataset (it reads its
  * absent-column default, ruling BF-Q1 (i)), or {@link ValueLevelCell.State#UNREAD unread} (never
- * holds, BF-Q1 (ii)).
+ * holds, BF-Q1 (ii)). Reading a row allocates nothing (owner ruling 2026-11-21 on BF-C10).
  * </p>
  *
  * <ul>
@@ -74,16 +74,17 @@ public final class ValueLevelMatch
 
 
     /**
-     * Whether every check of a slice holds for the row.
+     * Whether every check of a slice holds for a row.
      *
      * @param aSlice
      *            the range checks of one where clause, AND-ed.
-     * @param aCell
-     *            the row's cell of a variable by name; never {@code null}.
+     * @param aReader
+     *            reads the row's cell of a check variable ({@link ValueLevelReader}'s protocol).
+     * @param aRow
+     *            the row.
      * @return {@code true} when every check holds; never for an empty slice.
      */
-    public static boolean holds(List<ValueLevelCheck> aSlice,
-            Function<String, ValueLevelCell> aCell)
+    public static boolean holds(List<ValueLevelCheck> aSlice, ValueLevelReader aReader, int aRow)
     {
         if (aSlice.isEmpty())
         {
@@ -93,8 +94,16 @@ public final class ValueLevelMatch
         {
             String var = c.variable();
             // unresolved (C13), or another dataset's variable (BF-Q1 (ii)): read nothing
-            if (var == null || var.indexOf('.') > 0
-                    || !compare(c.comparator(), aCell.apply(var), c.values()))
+            if (var == null || var.indexOf('.') > 0)
+            {
+                return false;
+            }
+            ValueLevelCell cell = aReader.cell(var, aRow);
+            // a present value's text is read only now, directly after its state (the protocol)
+            boolean holds = cell == ValueLevelCell.State.TEXT
+                    ? compare(c.comparator(), aReader.text(var, aRow), c.values())
+                    : compare(c.comparator(), cell, c.values());
+            if (!holds)
             {
                 return false;
             }
@@ -104,20 +113,47 @@ public final class ValueLevelMatch
 
 
     /**
-     * One range check (class comment).
+     * One range check on a present value's text (class comment).
      *
      * @param aComparator
      *            the comparator.
-     * @param aCell
-     *            the cell.
+     * @param aText
+     *            the text; a blank one is compared as {@code ""}.
      * @param aValues
      *            the check values, normalised as {@link ValueLevelCheck} carries them (a blank
      *            value is {@code ""}).
      * @return whether the check holds.
      */
+    public static boolean compare(@Nullable String aComparator, String aText, List<String> aValues)
+    {
+        return aComparator != null && compareText(aComparator.trim().toUpperCase(Locale.ROOT),
+                aText.isBlank() ? "" : aText, aValues);
+    }
+
+
+    /**
+     * One range check on a cell that is not a present value (class comment): a missing cell, an
+     * absent column (its default) or an unread one (never holds).
+     *
+     * @param aComparator
+     *            the comparator.
+     * @param aCell
+     *            the cell; a present value is compared by its text
+     *            ({@link #compare(String, String, List)}).
+     * @param aValues
+     *            the check values, normalised as {@link ValueLevelCheck} carries them.
+     * @return whether the check holds.
+     * @throws IllegalArgumentException
+     *             for {@link ValueLevelCell.State#TEXT}, which carries no text.
+     */
     public static boolean compare(@Nullable String aComparator, ValueLevelCell aCell,
             List<String> aValues)
     {
+        if (aCell == ValueLevelCell.State.TEXT)
+        {
+            throw new IllegalArgumentException(
+                    "a present value is compared by its text: compare(String, String, List)");
+        }
         if (aComparator == null)
         {
             return false;
@@ -125,7 +161,6 @@ public final class ValueLevelMatch
         String op = aComparator.trim().toUpperCase(Locale.ROOT);
         return switch (aCell)
         {
-        case ValueLevelCell.Text t -> compareText(op, t.text().isBlank() ? "" : t.text(), aValues);
         case ValueLevelCell.Missing m -> compareMissing(op, m.kind(), aValues);
         case ValueLevelCell.State s -> s == ValueLevelCell.State.ABSENT
                 && compareText(op, "", aValues);

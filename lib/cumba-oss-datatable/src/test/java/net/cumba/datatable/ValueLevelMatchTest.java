@@ -5,6 +5,7 @@ package net.cumba.datatable;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
@@ -28,32 +29,88 @@ import org.junit.jupiter.params.provider.MethodSource;
  * table as re-pinned by the second (R0: <i>"A condition that is NE or NOT IN should match a missing
  * value"</i>; R1 (i) an absent own-dataset column reads its default, (ii) another dataset's
  * variable is unread; R2 a blank check value is "no value"; R4 the SAS order, which supersedes
- * C125).
+ * C125). The cells reach the matcher through the allocation-free {@link ValueLevelReader} (owner
+ * ruling 2026-11-21 on BF-C10): a state, and for a present value its text.
  */
 class ValueLevelMatchTest
 {
 
     private static final ValueLevelCell MIS = ValueLevelCell.missing(MissingValue.MIS);
 
-    private static ValueLevelCell t(String aText)
+    /** A test cell: a reader's state and, for {@link State#TEXT}, the text it hands over. */
+    record Cell(ValueLevelCell state, String text)
     {
-        return ValueLevelCell.text(aText);
+
+        @Override
+        public String toString()
+        {
+            return state == State.TEXT ? "\"" + text + "\"" : state.toString();
+        }
+    }
+
+    private static final Cell MISSING = new Cell(MIS, "");
+
+    private static final Cell ABSENT = new Cell(State.ABSENT, "");
+
+    private static final Cell UNREAD = new Cell(State.UNREAD, "");
+
+    private static Cell t(String aText)
+    {
+        return new Cell(State.TEXT, aText);
+    }
+
+
+    /** One check on a test cell, through the overload its state takes. */
+    private static boolean compare(@Nullable String aComparator, Cell aCell, List<String> aValues)
+    {
+        return aCell.state() == State.TEXT
+                ? ValueLevelMatch.compare(aComparator, aCell.text(), aValues)
+                : ValueLevelMatch.compare(aComparator, aCell.state(), aValues);
+    }
+
+
+    /** A reader over test cells by name (every row alike). */
+    private static ValueLevelReader reader(Function<String, Cell> aCells)
+    {
+        return new ValueLevelReader()
+        {
+
+            @Override
+            public ValueLevelCell cell(String aVariable, int aRow)
+            {
+                return aCells.apply(aVariable).state();
+            }
+
+
+            @Override
+            public String text(String aVariable, int aRow)
+            {
+                return aCells.apply(aVariable).text();
+            }
+        };
+    }
+
+
+    /** {@link ValueLevelMatch#holds} over a reader of test cells, at row 0. */
+    private static boolean holds(List<ValueLevelCheck> aSlice, Function<String, Cell> aCells)
+    {
+        return ValueLevelMatch.holds(aSlice, reader(aCells), 0);
     }
 
 
     /** A row of present texts; a name it does not carry is an ABSENT column. */
-    private static Function<String, ValueLevelCell> row(String... aKeyValues)
+    private static Function<String, Cell> row(String... aKeyValues)
     {
-        Map<String, ValueLevelCell> m = new HashMap<>();
+        Map<String, Cell> m = new HashMap<>();
         for (int i = 0; i + 1 < aKeyValues.length; i += 2)
         {
             m.put(aKeyValues[i], t(aKeyValues[i + 1]));
         }
-        return name -> m.getOrDefault(name, State.ABSENT);
+        return name -> m.getOrDefault(name, ABSENT);
     }
 
 
-    private static Function<String, ValueLevelCell> only(ValueLevelCell aCell)
+    private static Function<String, Cell> only(Cell aCell)
     {
         return _ -> aCell;
     }
@@ -69,19 +126,19 @@ class ValueLevelMatchTest
     @Test
     void equalityFamilyComparesStrings()
     {
-        assertTrue(ValueLevelMatch.holds(slice("EQ", "X", "1"), row("X", "1")));
-        assertFalse(ValueLevelMatch.holds(slice("EQ", "X", "1"), row("X", "1.0")));
-        assertTrue(ValueLevelMatch.holds(slice("ne", "X", "1"), row("X", "2")));
-        assertTrue(ValueLevelMatch.holds(slice("IN", "X", "A", "B"), row("X", "B")));
-        assertFalse(ValueLevelMatch.holds(slice("IN", "X", "A", "B"), row("X", "C")));
-        assertTrue(ValueLevelMatch.holds(slice("NOTIN", "X", "A", "B"), row("X", "C")));
-        assertFalse(ValueLevelMatch.holds(slice("NOTIN", "X", "A", "B"), row("X", "A")));
+        assertTrue(holds(slice("EQ", "X", "1"), row("X", "1")));
+        assertFalse(holds(slice("EQ", "X", "1"), row("X", "1.0")));
+        assertTrue(holds(slice("ne", "X", "1"), row("X", "2")));
+        assertTrue(holds(slice("IN", "X", "A", "B"), row("X", "B")));
+        assertFalse(holds(slice("IN", "X", "A", "B"), row("X", "C")));
+        assertTrue(holds(slice("NOTIN", "X", "A", "B"), row("X", "C")));
+        assertFalse(holds(slice("NOTIN", "X", "A", "B"), row("X", "A")));
         // the equality family compares a blank as "" like any value
-        assertTrue(ValueLevelMatch.holds(slice("EQ", "X", ""), row("X", "")));
-        assertFalse(ValueLevelMatch.holds(slice("EQ", "X"), row("X", "")));
+        assertTrue(holds(slice("EQ", "X", ""), row("X", "")));
+        assertFalse(holds(slice("EQ", "X"), row("X", "")));
         // BF-C4: a whitespace-only cell is read as "", on the cell side and the value side
-        assertTrue(ValueLevelMatch.holds(slice("EQ", "X", ""), row("X", " ")));
-        assertTrue(ValueLevelMatch.holds(slice("EQ", "X", " "), row("X", "")));
+        assertTrue(holds(slice("EQ", "X", ""), row("X", " ")));
+        assertTrue(holds(slice("EQ", "X", " "), row("X", "")));
     }
 
 
@@ -90,17 +147,17 @@ class ValueLevelMatchTest
     void orderingFamilyIsNumericAwareAndPutsABlankCellLowest()
     {
         // numeric: 10 > 9; lexical would say "10" < "9"
-        assertTrue(ValueLevelMatch.holds(slice("GT", "X", "9"), row("X", "10")));
-        assertFalse(ValueLevelMatch.holds(slice("GT", "X", "9"), row("X", "8.5")));
+        assertTrue(holds(slice("GT", "X", "9"), row("X", "10")));
+        assertFalse(holds(slice("GT", "X", "9"), row("X", "8.5")));
         // lexical when one side is not a number
-        assertTrue(ValueLevelMatch.holds(slice("GT", "X", "9"), row("X", "A")));
-        assertTrue(ValueLevelMatch.holds(slice("LE", "X", "5"), row("X", "5.0")));
-        assertTrue(ValueLevelMatch.holds(slice("GE", "X", "5"), row("X", "5")));
-        assertTrue(ValueLevelMatch.holds(slice("LT", "X", "5"), row("X", "-1")));
-        assertTrue(ValueLevelMatch.holds(slice("LT", "X", "5"), row("X", " ")));
-        assertFalse(ValueLevelMatch.holds(slice("GT", "X", "5"), row("X", " ")));
-        assertFalse(ValueLevelMatch.holds(slice("LT", "X"), row("X", "1")));
-        assertFalse(ValueLevelMatch.holds(slice("XX", "X", "1"), row("X", "1")));
+        assertTrue(holds(slice("GT", "X", "9"), row("X", "A")));
+        assertTrue(holds(slice("LE", "X", "5"), row("X", "5.0")));
+        assertTrue(holds(slice("GE", "X", "5"), row("X", "5")));
+        assertTrue(holds(slice("LT", "X", "5"), row("X", "-1")));
+        assertTrue(holds(slice("LT", "X", "5"), row("X", " ")));
+        assertFalse(holds(slice("GT", "X", "5"), row("X", " ")));
+        assertFalse(holds(slice("LT", "X"), row("X", "1")));
+        assertFalse(holds(slice("XX", "X", "1"), row("X", "1")));
     }
 
 
@@ -111,16 +168,16 @@ class ValueLevelMatchTest
     @Test
     void anAbsentColumnReadsItsDefaultAndUnreadUnresolvedOrNoCheckNeverMatch()
     {
-        assertTrue(ValueLevelMatch.holds(slice("NOTIN", "X", "A"), row()));
-        assertTrue(ValueLevelMatch.holds(slice("NE", "X", "A"), row()));
-        assertTrue(ValueLevelMatch.holds(slice("EQ", "X", ""), row()));
-        assertTrue(ValueLevelMatch.holds(slice("LT", "X", "5"), row()));
-        assertFalse(ValueLevelMatch.holds(slice("EQ", "X", "A"), row()));
-        assertFalse(ValueLevelMatch.holds(slice("NE", "X", "A"), only(State.UNREAD)));
-        assertFalse(ValueLevelMatch.holds(slice("NOTIN", "X", "A"), only(State.UNREAD)));
-        assertFalse(ValueLevelMatch.holds(slice("EQ", "X", ""), only(State.UNREAD)));
-        assertFalse(ValueLevelMatch.holds(slice("NOTIN", null, "A"), row("X", "B")));
-        assertFalse(ValueLevelMatch.holds(List.of(), row("X", "B")));
+        assertTrue(holds(slice("NOTIN", "X", "A"), row()));
+        assertTrue(holds(slice("NE", "X", "A"), row()));
+        assertTrue(holds(slice("EQ", "X", ""), row()));
+        assertTrue(holds(slice("LT", "X", "5"), row()));
+        assertFalse(holds(slice("EQ", "X", "A"), row()));
+        assertFalse(holds(slice("NE", "X", "A"), only(UNREAD)));
+        assertFalse(holds(slice("NOTIN", "X", "A"), only(UNREAD)));
+        assertFalse(holds(slice("EQ", "X", ""), only(UNREAD)));
+        assertFalse(holds(slice("NOTIN", null, "A"), row("X", "B")));
+        assertFalse(holds(List.of(), row("X", "B")));
     }
 
 
@@ -137,7 +194,7 @@ class ValueLevelMatchTest
         assertTrue(ValueLevelMatch.compare("NOTIN", MIS, List.of()));
         // R2: a blank check value is "no value" — it equals every missing kind
         assertTrue(ValueLevelMatch.compare("EQ", MIS, List.of("")));
-        assertTrue(ValueLevelMatch.holds(slice("EQ", "X", " "), only(MIS)));
+        assertTrue(holds(slice("EQ", "X", " "), only(MISSING)));
         assertTrue(ValueLevelMatch.compare("IN", MIS, List.of("A", "")));
         assertFalse(ValueLevelMatch.compare("NE", MIS, List.of("")));
         assertFalse(ValueLevelMatch.compare("NOTIN", MIS, List.of("A", "")));
@@ -210,11 +267,11 @@ class ValueLevelMatchTest
             for (List<String> values : VALUE_LISTS)
             {
                 String what = op + " " + quoted(values);
-                boolean blank = ValueLevelMatch.compare(op, t(""), values);
-                assertEquals(blank, ValueLevelMatch.compare(op, State.ABSENT, values), what);
-                assertEquals(blank, ValueLevelMatch.compare(op, MIS, values), what);
-                assertEquals(blank, ValueLevelMatch.compare(op, t("  "), values), what);
-                assertFalse(ValueLevelMatch.compare(op, State.UNREAD, values), what);
+                boolean blank = compare(op, t(""), values);
+                assertEquals(blank, compare(op, ABSENT, values), what);
+                assertEquals(blank, compare(op, MISSING, values), what);
+                assertEquals(blank, compare(op, t("  "), values), what);
+                assertFalse(compare(op, UNREAD, values), what);
             }
         }
     }
@@ -227,14 +284,14 @@ class ValueLevelMatchTest
     void aForeignVariableIsNeverReadAndNeverHolds()
     {
         List<String> read = new ArrayList<>();
-        Function<String, ValueLevelCell> cells = name ->
+        Function<String, Cell> cells = name ->
         {
             read.add(name);
-            return MIS;
+            return MISSING;
         };
-        assertFalse(ValueLevelMatch.holds(slice("NE", "DM.ARMCD", "X"), cells));
-        assertFalse(ValueLevelMatch.holds(slice("NOTIN", "DM.ARMCD", "X"), cells));
-        assertFalse(ValueLevelMatch.holds(slice("EQ", "DM.ARMCD", ""), cells));
+        assertFalse(holds(slice("NE", "DM.ARMCD", "X"), cells));
+        assertFalse(holds(slice("NOTIN", "DM.ARMCD", "X"), cells));
+        assertFalse(holds(slice("EQ", "DM.ARMCD", ""), cells));
         assertEquals(List.of(), read);
     }
 
@@ -248,12 +305,12 @@ class ValueLevelMatchTest
         return Stream.of(
                 // C1 (re-pinned, R0 / R4): a missing cell is a value — NE / NOTIN hold, it orders
                 // lowest
-                Arguments.of("EQ", MIS, List.of("A"), false, "C1 EQ missing"),
-                Arguments.of("NE", MIS, List.of("A"), true, "C1 NE missing"),
-                Arguments.of("IN", MIS, List.of("A"), false, "C1 IN missing"),
-                Arguments.of("NOTIN", MIS, List.of("A"), true, "C1 NOTIN missing"),
-                Arguments.of("LT", MIS, List.of("5"), true, "C1 LT missing"),
-                Arguments.of("GE", MIS, List.of("5"), false, "C1 GE missing"),
+                Arguments.of("EQ", MISSING, List.of("A"), false, "C1 EQ missing"),
+                Arguments.of("NE", MISSING, List.of("A"), true, "C1 NE missing"),
+                Arguments.of("IN", MISSING, List.of("A"), false, "C1 IN missing"),
+                Arguments.of("NOTIN", MISSING, List.of("A"), true, "C1 NOTIN missing"),
+                Arguments.of("LT", MISSING, List.of("5"), true, "C1 LT missing"),
+                Arguments.of("GE", MISSING, List.of("5"), false, "C1 GE missing"),
                 // C2 comparator null, blank or unknown
                 Arguments.of(null, t("A"), List.of("A"), false, "C2 null comparator"),
                 Arguments.of("", t("A"), List.of("A"), false, "C2 blank comparator"),
@@ -310,15 +367,14 @@ class ValueLevelMatchTest
 
     @ParameterizedTest(name = "{4}")
     @MethodSource("checks")
-    void oneRangeCheck(@Nullable String aComparator, ValueLevelCell aCell, List<String> aValues,
+    void oneRangeCheck(@Nullable String aComparator, Cell aCell, List<String> aValues,
             boolean aExpected, String aCase)
     {
-        assertEquals(aExpected, ValueLevelMatch.compare(aComparator, aCell, aValues), aCase);
+        assertEquals(aExpected, compare(aComparator, aCell, aValues), aCase);
         // the same check as a one-check slice over a row carrying the cell
-        Function<String, ValueLevelCell> cell = name -> "X".equals(name) ? aCell : State.UNREAD;
+        Function<String, Cell> cell = name -> "X".equals(name) ? aCell : UNREAD;
         String comparator = aComparator != null ? aComparator : "";
-        boolean viaSlice = ValueLevelMatch
-                .holds(List.of(new ValueLevelCheck("X", comparator, aValues)), cell);
+        boolean viaSlice = holds(List.of(new ValueLevelCheck("X", comparator, aValues)), cell);
         assertEquals(aComparator != null && aExpected, viaSlice, aCase);
     }
 
@@ -331,8 +387,8 @@ class ValueLevelMatchTest
         ValueLevelCheck c = new ValueLevelCheck("X", "EQ", values);
         values.set(0, "Z");
         assertEquals(List.of("B", "A"), c.values());
-        assertTrue(ValueLevelMatch.holds(List.of(c), row("X", "B")));
-        assertFalse(ValueLevelMatch.holds(List.of(c), row("X", "A")));
+        assertTrue(holds(List.of(c), row("X", "B")));
+        assertFalse(holds(List.of(c), row("X", "A")));
     }
 
 
@@ -341,20 +397,16 @@ class ValueLevelMatchTest
     {
         // C12
         List<String> read = new ArrayList<>();
-        Function<String, ValueLevelCell> cells = name ->
-        {
-            read.add(name);
-            return t(Map.of("A", "1", "B", "2").get(name));
-        };
+        ValueLevelReader cells = recording(read, Map.of("A", t("1"), "B", t("2")));
         List<ValueLevelCheck> both = List.of(new ValueLevelCheck("A", "EQ", List.of("1")),
                 new ValueLevelCheck("B", "EQ", List.of("2")));
-        assertTrue(ValueLevelMatch.holds(both, cells));
-        assertEquals(List.of("A", "B"), read);
+        assertTrue(ValueLevelMatch.holds(both, cells, 4));
+        assertEquals(List.of("cell A 4", "text A 4", "cell B 4", "text B 4"), read);
         read.clear();
         List<ValueLevelCheck> firstFails = List.of(new ValueLevelCheck("A", "EQ", List.of("0")),
                 new ValueLevelCheck("B", "EQ", List.of("2")));
-        assertFalse(ValueLevelMatch.holds(firstFails, cells));
-        assertEquals(List.of("A"), read);
+        assertFalse(ValueLevelMatch.holds(firstFails, cells, 4));
+        assertEquals(List.of("cell A 4", "text A 4"), read);
     }
 
 
@@ -363,19 +415,119 @@ class ValueLevelMatchTest
     {
         // C13 an unresolved RangeCheck/@ItemOID or a nameless condition ItemDef: variable null
         List<String> read = new ArrayList<>();
-        Function<String, ValueLevelCell> cells = name ->
+        Function<String, Cell> cells = name ->
         {
             read.add(name);
             return t("B");
         };
-        assertFalse(ValueLevelMatch.holds(slice("NE", null, "A"), cells));
-        assertFalse(ValueLevelMatch.holds(slice("NOTIN", null, "A"), cells));
+        assertFalse(holds(slice("NE", null, "A"), cells));
+        assertFalse(holds(slice("NOTIN", null, "A"), cells));
         assertEquals(List.of(), read);
         // C14 a condition ItemDef with Name="": the cell of "" is whatever the caller answers
         // (no column: ABSENT, which reads its default "", R1 (i))
-        assertTrue(ValueLevelMatch.holds(slice("NOTIN", "", "A"), row("X", "B")));
-        assertFalse(ValueLevelMatch.holds(slice("NOTIN", "", "A"), only(State.UNREAD)));
-        assertTrue(ValueLevelMatch.holds(slice("EQ", "", "B"), row("", "B")));
+        assertTrue(holds(slice("NOTIN", "", "A"), row("X", "B")));
+        assertFalse(holds(slice("NOTIN", "", "A"), only(UNREAD)));
+        assertTrue(holds(slice("EQ", "", "B"), row("", "B")));
+    }
+
+
+    /** A reader that records every call ({@code "cell A 4"}, {@code "text A 4"}). */
+    private static ValueLevelReader recording(List<String> aRead, Map<String, Cell> aCells)
+    {
+        return new ValueLevelReader()
+        {
+
+            @Override
+            public ValueLevelCell cell(String aVariable, int aRow)
+            {
+                aRead.add("cell " + aVariable + " " + aRow);
+                return aCells.getOrDefault(aVariable, ABSENT).state();
+            }
+
+
+            @Override
+            public String text(String aVariable, int aRow)
+            {
+                aRead.add("text " + aVariable + " " + aRow);
+                return aCells.getOrDefault(aVariable, ABSENT).text();
+            }
+        };
+    }
+
+
+    /**
+     * The reader protocol (owner ruling 2026-11-21 on BF-C10): the matcher reads a cell's state
+     * first and the text only for a present value, directly after its state and with the same
+     * variable and row; a missing, absent or unread cell is never asked for a text.
+     */
+    @Test
+    void theTextIsReadOnlyDirectlyAfterAPresentState()
+    {
+        List<String> read = new ArrayList<>();
+        ValueLevelReader cells = recording(read,
+                Map.of("A", t("1"), "M", MISSING, "U", UNREAD, "C", t("3")));
+        List<ValueLevelCheck> slice = List.of(new ValueLevelCheck("A", "EQ", List.of("1")),
+                new ValueLevelCheck("M", "NE", List.of("x")),
+                new ValueLevelCheck("Z", "NE", List.of("x")),
+                new ValueLevelCheck("C", "IN", List.of("2", "3")));
+        assertTrue(ValueLevelMatch.holds(slice, cells, 9));
+        assertEquals(
+                List.of("cell A 9", "text A 9", "cell M 9", "cell Z 9", "cell C 9", "text C 9"),
+                read);
+        read.clear();
+        assertFalse(ValueLevelMatch.holds(List.of(new ValueLevelCheck("U", "NE", List.of("x")),
+                new ValueLevelCheck("A", "EQ", List.of("1"))), cells, 2));
+        assertEquals(List.of("cell U 2"), read,
+                "an unread cell stops the slice, unasked for a text");
+    }
+
+
+    /** The row reaches the reader: a table-backed reader answers each row's own cell. */
+    @Test
+    void theRowReachesTheReader()
+    {
+        String[] codes =
+        {
+                "GLUC", "HGB", ""
+        };
+        ValueLevelReader table = new ValueLevelReader()
+        {
+
+            @Override
+            public ValueLevelCell cell(String aVariable, int aRow)
+            {
+                return aRow == 3 ? MIS : State.TEXT;
+            }
+
+
+            @Override
+            public String text(String aVariable, int aRow)
+            {
+                return codes[aRow];
+            }
+        };
+        List<ValueLevelCheck> gluc = slice("EQ", "LBTESTCD", "GLUC");
+        List<ValueLevelCheck> blank = slice("EQ", "LBTESTCD", "");
+        assertTrue(ValueLevelMatch.holds(gluc, table, 0));
+        assertFalse(ValueLevelMatch.holds(gluc, table, 1));
+        assertTrue(ValueLevelMatch.holds(blank, table, 2), "a stored \"\" is no value");
+        assertTrue(ValueLevelMatch.holds(blank, table, 3), "so is a missing cell (R2)");
+        assertFalse(ValueLevelMatch.holds(blank, table, 1));
+    }
+
+
+    /** A present value carries its text separately; the state overload refuses it. */
+    @Test
+    void theStateOverloadRefusesAPresentValue()
+    {
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> ValueLevelMatch.compare("EQ", State.TEXT, List.of("A")));
+        assertEquals("a present value is compared by its text: compare(String, String, List)",
+                e.getMessage());
+        assertThrows(IllegalArgumentException.class,
+                () -> ValueLevelMatch.compare(null, State.TEXT, List.of("A")));
+        assertTrue(ValueLevelMatch.compare("EQ", "A", List.of("A")));
+        assertFalse(ValueLevelMatch.compare(null, "A", List.of("A")));
     }
 
 
