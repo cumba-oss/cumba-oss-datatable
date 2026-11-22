@@ -26,6 +26,7 @@ import net.cumba.datatable.merge.MergeIssue;
 import net.cumba.datatable.merge.MergeKind;
 import net.cumba.datatable.merge.MergeMeta;
 import net.cumba.datatable.merge.MergeNaming;
+import net.cumba.datatable.merge.MergeStandard;
 import net.cumba.datatable.merge.MergedPart;
 import net.cumba.datatable.merge.MergedTable;
 import net.cumba.datatable.merge.MergedTables;
@@ -220,6 +221,35 @@ class MergedTableRelrecTest
         MergedTable t = merge(all(), ae, rr, cm);
         assertEquals(List.of("A", "B"), column(t, "CM.CMTRT"));
         assertEquals(2, RelrecLinks.collect(rr, "AE", null).relationshipCount());
+    }
+
+
+    /**
+     * EG-CG-W5R-1: SENDIG 3.0's {@code RELID} is "unique value within USUBJID" and "all records for
+     * the same USUBJID that have the same RELID are considered related" (SENDIG 3.0 sec. 8.3), so
+     * two animals that both use RELID 1 form two relationships: each animal's PP record pairs its
+     * own PC record. From SENDIG 3.1 the {@code RELID} is unique within the study: the same RELREC
+     * is one relationship, and every PP record pairs both PC records.
+     */
+    @Test
+    void sendig30_twoAnimalsReusingARelid_pairWithinTheAnimal_sendig311StudyWide()
+    {
+        IDataTable pp = table("PP", "STUDYID,DOMAIN,USUBJID,POOLID,PPSEQ:N,PPTESTCD",
+                "S1,PP,A1,,1,CLR", "S1,PP,A2,,1,CLR");
+        IDataTable pc = table("PC", "STUDYID,DOMAIN,USUBJID,POOLID,PCSEQ:N,PCSPEC",
+                "S1,PC,A1,,1,SERUM", "S1,PC,A2,,1,URINE");
+        IDataTable rr = table("RELREC", "STUDYID,RDOMAIN,USUBJID,POOLID,IDVAR,IDVARVAL,RELID",
+                "S1,PP,A1,,PPSEQ,1,1", "S1,PC,A1,,PCSEQ,1,1", "S1,PP,A2,,PPSEQ,1,1",
+                "S1,PC,A2,,PCSEQ,1,1");
+        MergedTable v30 = MergedTables
+                .build(request(pp, rr, pc).standard(MergeStandard.SEND_3_0).relrec(all()).build());
+        assertEquals(List.of("A1", "A2"), column(v30, "USUBJID"));
+        assertEquals(List.of("A1", "A2"), column(v30, "PC.USUBJID"), "never the other animal");
+        assertEquals(List.of("SERUM", "URINE"), column(v30, "PC.PCSPEC"));
+        MergedTable v311 = MergedTables
+                .build(request(pp, rr, pc).standard(MergeStandard.SEND).relrec(all()).build());
+        assertEquals(List.of("A1", "A1", "A2", "A2"), column(v311, "USUBJID"));
+        assertEquals(List.of("SERUM", "URINE", "SERUM", "URINE"), column(v311, "PC.PCSPEC"));
     }
 
 

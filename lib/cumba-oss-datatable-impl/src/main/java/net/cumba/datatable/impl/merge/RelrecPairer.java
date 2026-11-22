@@ -81,7 +81,9 @@ import org.jspecify.annotations.Nullable;
  * study.</li>
  * <li><b>SEND</b> (OD-3): a link's subject is every one of {@code USUBJID} and {@code POOLID} its
  * row populates, each side probed on the columns it names, so a relationship may span subjects and
- * pools; pool records never take part in dataset-level relationships.</li>
+ * pools; pool records never take part in dataset-level relationships. Under SENDIG 3.0
+ * ({@code MergeStandard.SEND_3_0}, EG-CG-W5R-1) {@link RelrecLinks} groups a relationship within
+ * its subject or pool, so it never spans two of them.</li>
  * <li>A related domain lacking the {@code IDVAR} column or a subject identifier column RELREC names
  * (or the primary lacking the one the RELREC row names for it) is reported as a {@link DomainIssue}
  * — the merge flags that domain's columns (OD-7) — and those links pair nothing. Before W1 a

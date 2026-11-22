@@ -295,6 +295,51 @@ class MergeApiTypesTest
     }
 
 
+    /**
+     * EG-CG-W5R-1: SENDIG 3.0 reads as SEND in every respect but the RELREC grouping — its
+     * {@code RELID} is unique within the subject or pool, so a relationship is not study-wide.
+     */
+    @Test
+    void mergeStandard_send30_isSend_butItsRelidIsNotStudyWide()
+    {
+        assertTrue(MergeStandard.SEND_3_0.isSend(false));
+        assertTrue(MergeStandard.SEND_3_0.isSend(true));
+        assertFalse(MergeStandard.SEND_3_0.relidIsStudyWide(false));
+        assertFalse(MergeStandard.SEND_3_0.relidIsStudyWide(true));
+        assertTrue(MergeStandard.SEND.relidIsStudyWide(false));
+        assertTrue(MergeStandard.SEND.relidIsStudyWide(true));
+        assertFalse(MergeStandard.SDTM.relidIsStudyWide(true));
+        assertFalse(MergeStandard.SDTM.relidIsStudyWide(false));
+        assertTrue(MergeStandard.UNKNOWN.relidIsStudyWide(true), "the POOLID inference: SEND");
+        assertFalse(MergeStandard.UNKNOWN.relidIsStudyWide(false));
+    }
+
+
+    /**
+     * EG-CG-W5R-1: the run's (or a Define-XML's) version selects SENDIG 3.0 — the engine's
+     * {@code 3-0} and the define's {@code 3.0} alike; every other SEND version, a supplement, and a
+     * missing version stay {@link MergeStandard#SEND}; a non-SEND standard is unaffected.
+     */
+    @Test
+    void mergeStandard_ofStandard_selectsSendig30ByItsVersion()
+    {
+        assertSame(MergeStandard.SEND_3_0, MergeStandard.ofStandard("sendig", "3-0"));
+        assertSame(MergeStandard.SEND_3_0, MergeStandard.ofStandard(" SENDIG ", " 3.0 "));
+        assertSame(MergeStandard.SEND_3_0, MergeStandard.ofStandard("SENDIG", "3_0"));
+        assertSame(MergeStandard.SEND, MergeStandard.ofStandard("sendig", "3-1"));
+        assertSame(MergeStandard.SEND, MergeStandard.ofStandard("sendig", "3-1-1"));
+        assertSame(MergeStandard.SEND, MergeStandard.ofStandard("sendig", "dart-1-1"));
+        assertSame(MergeStandard.SEND, MergeStandard.ofStandard("SENDIG", "3.0.1"));
+        assertSame(MergeStandard.SEND, MergeStandard.ofStandard("sendig-dart", "3.0"),
+                "only the SENDIG itself has a 3.0");
+        assertSame(MergeStandard.SEND, MergeStandard.ofStandard("sendig", null),
+                "no version: the name alone");
+        assertSame(MergeStandard.SDTM, MergeStandard.ofStandard("sdtmig", "3-0"));
+        assertSame(MergeStandard.UNKNOWN, MergeStandard.ofStandard("adamig", "3.0"));
+        assertSame(MergeStandard.UNKNOWN, MergeStandard.ofStandard(null, "3-0"));
+    }
+
+
     @Test
     void mergeStandard_ofStandardName_mapsTheRunStandard()
     {

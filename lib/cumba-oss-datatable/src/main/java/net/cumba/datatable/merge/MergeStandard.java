@@ -18,7 +18,12 @@ import org.jspecify.annotations.Nullable;
  * SDTM has no study-wide supplemental row);</li>
  * <li>a {@code RELREC} relationship: under <b>SEND</b> the rows sharing {@code (STUDYID, RELID)},
  * each naming its record by {@code USUBJID} or {@code POOLID} (OD-3, SENDIG 3.1.1 sec. 8.2); under
- * <b>SDTM</b> the rows sharing {@code (STUDYID, USUBJID, RELID)} (SDTMIG 3.4 sec. 8.2).</li>
+ * <b>SENDIG 3.0</b> ({@link #SEND_3_0}) the rows sharing
+ * {@code (STUDYID, USUBJID or POOLID, RELID)} — the 3.0 {@code RELID} is "unique value within
+ * USUBJID" and "all records for the same USUBJID that have the same RELID are considered related"
+ * (SENDIG 3.0 sec. 8.3, the RELID row); SENDIG 3.1 made it "unique value within a study"
+ * (EG-CG-W5R-1); under <b>SDTM</b> the rows sharing {@code (STUDYID, USUBJID, RELID)} (SDTMIG 3.4
+ * sec. 8.2).</li>
  * </ul>
  *
  * <p>
@@ -33,8 +38,15 @@ public enum MergeStandard
     /** SDTM (SDTMIG, its device and associated-persons supplements). */
     SDTM,
 
-    /** SEND (SENDIG). */
+    /** SEND (SENDIG 3.1 and later, and the SENDIG-DART / -GENETOX / -AR supplements). */
     SEND,
+
+    /**
+     * SEND under SENDIG 3.0: read as {@link #SEND} in every respect but one — a {@code RELREC}
+     * relationship is scoped to its subject or pool, {@code (STUDYID, USUBJID or POOLID, RELID)}
+     * ({@link #relidIsStudyWide}; EG-CG-W5R-1).
+     */
+    SEND_3_0,
 
     /** Not known: a dataset carrying {@code POOLID} is read as SEND. */
     UNKNOWN;
@@ -70,6 +82,34 @@ public enum MergeStandard
 
 
     /**
+     * The standard a CDISC standard name and its version select: {@link #ofStandardName}, except
+     * that {@code SENDIG} at version 3.0 is {@link #SEND_3_0} (EG-CG-W5R-1). The version is the
+     * run's ({@code 3-0}, the engine's spelling) or a Define-XML's ({@code 3.0}); {@code -} and
+     * {@code _} read as {@code .}. Only the SENDIG itself has a 3.0: a supplement
+     * ({@code sendig-dart} …) or any other version is {@link #SEND}.
+     *
+     * @param aStandardName
+     *            the standard's name, any case; {@code null} when the caller knows none.
+     * @param aVersion
+     *            the standard's version, {@code null} when the caller knows none (then
+     *            {@link #ofStandardName}).
+     * @return the standard the name and version select, never null.
+     */
+    public static MergeStandard ofStandard(@Nullable String aStandardName,
+            @Nullable String aVersion)
+    {
+        MergeStandard family = ofStandardName(aStandardName);
+        if (family != SEND || aStandardName == null || aVersion == null)
+        {
+            return family;
+        }
+        String name = aStandardName.trim().toLowerCase(Locale.ROOT);
+        String version = aVersion.trim().replace('-', '.').replace('_', '.');
+        return "sendig".equals(name) && "3.0".equals(version) ? SEND_3_0 : SEND;
+    }
+
+
+    /**
      * The standard a study's metadata library names — the one lookup every browser merge and the
      * RELREC dialog share ({@code PLAN-merge-followups} FU-2 / M1): the library's
      * {@link IMetadataLibrary#META_KEY_STANDARD_NAME} (a Define-XML's IG, {@code SDTMIG} /
@@ -98,10 +138,27 @@ public enum MergeStandard
      * @param aCarriesPoolid
      *            whether the dataset carries a {@code POOLID} column — consulted for
      *            {@link #UNKNOWN} only.
-     * @return {@code true} for SEND, {@code false} for SDTM.
+     * @return {@code true} for SEND (either reading), {@code false} for SDTM.
      */
     public boolean isSend(boolean aCarriesPoolid)
     {
-        return this == SEND || (this == UNKNOWN && aCarriesPoolid);
+        return this == SEND || this == SEND_3_0 || (this == UNKNOWN && aCarriesPoolid);
+    }
+
+
+    /**
+     * Whether a {@code RELREC} relationship is study-wide, the rows sharing
+     * {@code (STUDYID, RELID)} whatever subject or pool each names: SEND from SENDIG 3.1 on (OD-3).
+     * Under {@link #SEND_3_0} the {@code RELID} is unique within {@code USUBJID} (or
+     * {@code POOLID}) and under SDTM within the subject, so a relationship never spans two of them.
+     *
+     * @param aCarriesPoolid
+     *            whether the RELREC carries a {@code POOLID} column — consulted for
+     *            {@link #UNKNOWN} only.
+     * @return {@code true} when the relationship is grouped by {@code (STUDYID, RELID)} alone.
+     */
+    public boolean relidIsStudyWide(boolean aCarriesPoolid)
+    {
+        return this != SEND_3_0 && isSend(aCarriesPoolid);
     }
 }
