@@ -1099,7 +1099,8 @@ public final class DefineMetadataLibrary implements IMetadataLibrary
         case "text" -> DataValueType.STRING;
         case "integer" -> DataValueType.LONG;
         case "float" -> DataValueType.DOUBLE;
-        case "datetime", "date", "partialDate", "partialDatetime", "durationDatetime" -> DataValueType.STRING;
+        // Define-XML 2.1 §4.3.1, the data type table: every date / time type is Char.
+        case "datetime", "date", "time", "partialDate", "partialTime", "partialDatetime", "incompleteDatetime", "durationDatetime", "intervalDatetime" -> DataValueType.STRING;
         default -> DataValueType.OTHER;
         };
     }

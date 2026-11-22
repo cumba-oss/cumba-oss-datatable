@@ -603,7 +603,8 @@ class DefineMetadataLibraryIntegrationTest
     {
             "text,STRING", "integer,LONG", "float,DOUBLE", "datetime,STRING", "date,STRING",
             "partialDate,STRING", "partialDatetime,STRING", "durationDatetime,STRING",
-            "weird,OTHER",
+            "time,STRING", "partialTime,STRING", "incompleteDatetime,STRING",
+            "intervalDatetime,STRING", "weird,OTHER",
     })
     void column_typeMapping(String aDataType, DataValueType aExpected)
     {
