@@ -113,8 +113,10 @@ public enum MergeStandard
      * The standard a study's metadata library names — the one lookup every browser merge and the
      * RELREC dialog share ({@code PLAN-merge-followups} FU-2 / M1): the library's
      * {@link IMetadataLibrary#META_KEY_STANDARD_NAME} (a Define-XML's IG, {@code SDTMIG} /
-     * {@code SENDIG}) through {@link #ofStandardName}; {@link #UNKNOWN} when no library is attached
-     * or it names no standard, which keeps the POOLID inference.
+     * {@code SENDIG}) and {@link IMetadataLibrary#META_KEY_STANDARD_VERSION} through
+     * {@link #ofStandard}, so a SENDIG 3.0 define is {@link #SEND_3_0} (EG-CG-W5R-1);
+     * {@link #UNKNOWN} when no library is attached or it names no standard, which keeps the POOLID
+     * inference.
      *
      * @param aLibrary
      *            the metadata library attached to the study's library, or {@code null} when none is
@@ -127,8 +129,11 @@ public enum MergeStandard
         {
             return UNKNOWN;
         }
-        return ofStandardName(aLibrary.getMetaValue(IMetadataLibrary.META_KEY_STANDARD_NAME)
-                .map(Object::toString).orElse(null));
+        return ofStandard(
+                aLibrary.getMetaValue(IMetadataLibrary.META_KEY_STANDARD_NAME).map(Object::toString)
+                        .orElse(null),
+                aLibrary.getMetaValue(IMetadataLibrary.META_KEY_STANDARD_VERSION)
+                        .map(Object::toString).orElse(null));
     }
 
 
