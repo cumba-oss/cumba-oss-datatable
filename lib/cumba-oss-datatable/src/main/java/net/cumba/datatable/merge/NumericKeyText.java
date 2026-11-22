@@ -4,6 +4,7 @@ package net.cumba.datatable.merge;
 // Edit in cumba-datatable, then copy; check_oss_identity.py fails on any divergence.
 
 import java.math.BigDecimal;
+import net.cumba.datatable.values.NumberText;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -74,11 +75,12 @@ public final class NumericKeyText
             // 401 zeros are one key).
             return aToken;
         }
-        if (!isDecimalSpelling(aToken))
+        if (!isDecimalSpelling(aToken) || NumberText.cannotBeBigDecimal(aToken))
         {
             // A text id with any character outside [0-9+-.eE] ("L1", "AE-001") never reaches the
-            // parser; one that is spelt only of those ("1-2") still throws once per row -- an
-            // accepted cost, such ids are rare.
+            // parser, nor does one spelt only of those that BigDecimal refuses by its shape ("1-2",
+            // "1e", "1.2.3"; the probe is sound): only an exponent beyond int ("1e9999999999")
+            // still reaches the parse and its catch.
             return null;
         }
         try

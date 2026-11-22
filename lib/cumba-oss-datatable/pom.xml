@@ -77,7 +77,7 @@
             each mutant would re-run a population of exceptions); the small pins tests kill the
             probes' mutants. Append here, never pass -DexcludedTestClasses (it replaces this list).
         -->
-        <pitest.excludedTestClasses>net.cumba.datatable.values.MissingValueNumberTokenAllocationTest,net.cumba.datatable.values.NumberTextDifferentialTest</pitest.excludedTestClasses>
+        <pitest.excludedTestClasses>net.cumba.datatable.values.MissingValueNumberTokenAllocationTest,net.cumba.datatable.values.NumberTextDifferentialTest,net.cumba.datatable.values.DataValueSupportConversionDifferentialTest</pitest.excludedTestClasses>
     </properties>
 
     <dependencies>

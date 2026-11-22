@@ -53,6 +53,7 @@ import net.cumba.datatable.impl.provider.DataTableMetaSupport;
 import net.cumba.datatable.io.FileInfo;
 import net.cumba.datatable.values.DataValueType;
 import net.cumba.datatable.values.MissingValue;
+import net.cumba.datatable.values.NumberText;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -1119,6 +1120,11 @@ public class DsjTableProvider extends AbstractDataTableProvider
                 // noisier than every other unreadable value on the same path. Consistency within
                 // the path beats symmetry across the two paths; the outcome is identical either
                 // way, and that is what the corpus sees.
+                aColumn.addElement(MissingValue.MIS_ERROR);
+                return;
+            }
+            if (NumberText.cannotBeJavaDouble(withoutSeparators))
+            {
                 aColumn.addElement(MissingValue.MIS_ERROR);
                 return;
             }

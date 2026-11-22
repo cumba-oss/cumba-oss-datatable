@@ -7,6 +7,7 @@ import lombok.Builder;
 import net.cumba.datatable.ExMsgs;
 import net.cumba.datatable.help.CDT;
 import net.cumba.datatable.values.MissingValue;
+import net.cumba.datatable.values.NumberText;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -135,6 +136,10 @@ public class CsvRecord
     {
         String valStr = getValue(aColumn);
 
+        if (NumberText.cannotBeJavaDouble(valStr))
+        {
+            return Double.NaN;
+        }
         try
         {
             return Double.parseDouble(valStr);
@@ -212,6 +217,10 @@ public class CsvRecord
             return !isQuoted(aColumn);
         }
 
+        if (NumberText.cannotBeJavaDouble(valStr))
+        {
+            return false;
+        }
         try
         {
             Double.parseDouble(valStr);
@@ -381,6 +390,10 @@ public class CsvRecord
     public boolean isLongValue(int aColumn) throws IndexOutOfBoundsException
     {
         String valStr = getValue(aColumn);
+        if (NumberText.cannotBeJavaLong(valStr))
+        {
+            return false;
+        }
         try
         {
             Long.parseLong(valStr);

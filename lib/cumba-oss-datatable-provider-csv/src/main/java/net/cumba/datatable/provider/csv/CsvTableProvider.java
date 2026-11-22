@@ -36,6 +36,7 @@ import net.cumba.datatable.library.ILibraryMember;
 import net.cumba.datatable.provider.IDataTableProvider;
 import net.cumba.datatable.values.DataValueType;
 import net.cumba.datatable.values.MissingValue;
+import net.cumba.datatable.values.NumberText;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -978,6 +979,10 @@ public class CsvTableProvider extends AbstractDataTableProvider
                 {
                     return token;
                 }
+            }
+            if (NumberText.cannotBeJavaDouble(text))
+            {
+                return MissingValue.MIS_ERROR;
             }
             double parsed;
             try

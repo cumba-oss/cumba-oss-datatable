@@ -498,15 +498,14 @@ public class DataValueSupport
             {
                 return new DataValueMissing(retired);
             }
-            try
+            // forName is valueOf without the exception for a text that names no constant
+            // (PLAN-engine-exceptions-as-control-flow EX-A4); the TRACE line keeps its text
+            MissingValue mv = MissingValue.forName(str, null);
+            if (mv != null)
             {
-                MissingValue mv = MissingValue.valueOf(str);
                 return new DataValueMissing(mv);
             }
-            catch (Exception e)
-            {
-                LOGGER.log(TRACE, "not a missing-value sentinel; keep it as plain string", e);
-            }
+            LOGGER.log(TRACE, "not a missing-value sentinel; keep it as plain string");
 
             // keep it as string
             return new DataValueString(str);
@@ -535,7 +534,13 @@ public class DataValueSupport
 
         if (aValue instanceof String str)
         {
-            // try to parse as long
+            // try to parse as long; the probe refuses most non-numbers without the parser's
+            // exception (PLAN-engine-exceptions-as-control-flow EX-A10), the JDK decides the rest
+            if (NumberText.cannotBeJavaLong(str))
+            {
+                LOGGER.log(TRACE, "not parseable as long; fall through and return null");
+                return null;
+            }
             try
             {
                 return new DataValueLong(Long.parseLong(str));
@@ -568,7 +573,13 @@ public class DataValueSupport
 
         if (aValue instanceof String str)
         {
-            // try to parse as long
+            // try to parse as double; the probe refuses most non-numbers without the parser's
+            // exception (EX-A10), the JDK decides the rest
+            if (NumberText.cannotBeJavaDouble(str))
+            {
+                LOGGER.log(TRACE, "not parseable as double; fall through and return null");
+                return null;
+            }
             try
             {
                 return new DataValueDouble(Double.parseDouble(str));
@@ -617,7 +628,13 @@ public class DataValueSupport
                 return new DataValueBoolean(false);
             }
 
-            // try to parse as number and convert from number to boolean
+            // try to parse as number and convert from number to boolean; the probe refuses most
+            // non-numbers without the parser's exception (EX-A10)
+            if (NumberText.cannotBeJavaDouble(str))
+            {
+                LOGGER.log(TRACE, "not parseable as number; fall through and return null");
+                return null;
+            }
             try
             {
                 double val = Double.parseDouble(str);
@@ -707,14 +724,13 @@ public class DataValueSupport
             {
                 return new DataValueMissing(retired);
             }
-            try
+            // valueOf without the exception (EX-A4); the TRACE line keeps its text
+            MissingValue byName = MissingValue.forName(str, null);
+            if (byName != null)
             {
-                return new DataValueMissing(MissingValue.valueOf(str));
+                return new DataValueMissing(byName);
             }
-            catch (Exception e)
-            {
-                LOGGER.log(TRACE, "not a missing-value sentinel; fall through and return null", e);
-            }
+            LOGGER.log(TRACE, "not a missing-value sentinel; fall through and return null");
         }
         // no way to access as boolean
         return null;

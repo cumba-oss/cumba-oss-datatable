@@ -6,6 +6,7 @@ package net.cumba.datatable;
 import java.util.List;
 import java.util.Locale;
 import net.cumba.datatable.values.MissingValue;
+import net.cumba.datatable.values.NumberText;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -230,8 +231,9 @@ public final class ValueLevelMatch
 
     private static @Nullable Double parseDouble(String aText)
     {
-        if (aText.isBlank())
+        if (aText.isBlank() || NumberText.cannotBeJavaDouble(aText))
         {
+            // the probe trims what trim() trims, so it judges the text the parse is handed
             return null;
         }
         try
