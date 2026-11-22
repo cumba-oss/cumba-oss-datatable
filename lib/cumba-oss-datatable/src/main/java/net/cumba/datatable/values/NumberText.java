@@ -118,8 +118,11 @@ public final class NumberText
      * {@link Double#parseDouble(String)}, or the given answer where it throws. Exact wherever the
      * caller's reject answer means what {@code aOnReject} means (for example {@link Double#NaN},
      * which the text {@code "NaN"} also parses to, where the caller cannot tell the two apart
-     * either). The JDK is asked only for a text it reads ({@link #cannotBeJavaDouble} is exact), so
-     * this never throws.
+     * either). A text {@link #cannotBeJavaDouble} refuses is answered without the JDK; every other
+     * text goes to the parse, which on JDK 25 reads it (the probe is exact). The catch behind it
+     * keeps the answer {@code aOnReject} on a runtime whose double grammar differs from the one the
+     * probe reads: the promise it guards is the running JDK's grammar, which
+     * {@code NumberTextDifferentialTest} proves only on the build's JDK.
      *
      * @param aText
      *            the text.
@@ -129,7 +132,18 @@ public final class NumberText
      */
     public static double parseDoubleOr(String aText, double aOnReject)
     {
-        return cannotBeJavaDouble(aText) ? aOnReject : Double.parseDouble(aText);
+        if (cannotBeJavaDouble(aText))
+        {
+            return aOnReject;
+        }
+        try
+        {
+            return Double.parseDouble(aText);
+        }
+        catch (NumberFormatException _)
+        {
+            return aOnReject;
+        }
     }
 
 
