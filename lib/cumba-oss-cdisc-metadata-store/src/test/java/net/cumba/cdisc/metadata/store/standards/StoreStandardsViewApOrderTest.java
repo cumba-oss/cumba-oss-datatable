@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.BiFunction;
 import net.cumba.cdisc.metadata.store.StoredClass;
 import net.cumba.cdisc.metadata.store.StoredDataset;
@@ -191,6 +192,125 @@ class StoreStandardsViewApOrderTest
                 .modelHref(plain.modelHref()).classes(classes).build();
         return new StoreStandardsView("sdtmig", "3-4", composed, model(false), List.of(), null,
                 null, null);
+    }
+
+
+    /**
+     * The real store's shapes ({@code PLAN-engine-gap-model-column-order-supp-relrec} MCO-T2 /
+     * MCO-T8): the Model gains SDTM 2.0's top-level SUPPQUAL ({@code APID}, {@code POOLID},
+     * {@code SPDEVID} after {@code USUBJID}), RELSUB ({@code POOLID} included) and APRELSUB; the IG
+     * gains SDTMIG 3.4's RELSUB beside the composed APDM / APRELSUB of {@link #viewWithApIg}.
+     */
+    private static StoreStandardsView viewWithModelRelationshipDatasets()
+    {
+        StoredProduct plain = model(false);
+        List<StoredDataset> datasets = new ArrayList<>(plain.datasets());
+        datasets.add(ds("SUPPQUAL", v("STUDYID", "1", "Identifier"),
+                v("RDOMAIN", "2", "Identifier"), v("USUBJID", "3", "Identifier"),
+                v("APID", "4", "Identifier"), v("POOLID", "5", "Identifier"),
+                v("SPDEVID", "6", "Identifier"), v("IDVAR", "7", "Identifier"),
+                v("IDVARVAL", "8", "Identifier"), v("QNAM", "9", "Topic"),
+                v("QLABEL", "10", "Synonym Qualifier"), v("QVAL", "11", "Result Qualifier"),
+                v("QORIG", "12", "Record Qualifier"), v("QEVAL", "13", "Record Qualifier")));
+        datasets.add(ds("RELSUB", v("STUDYID", "1", "Identifier"), v("USUBJID", "2", "Identifier"),
+                v("POOLID", "3", "Identifier"), v("RSUBJID", "4", "Identifier"),
+                v("SREL", "5", "Record Qualifier")));
+        datasets.add(ds("APRELSUB", v("STUDYID", "1", "Identifier"), v("APID", "2", "Identifier"),
+                v("RSUBJID", "3", "Identifier"), v("RDEVID", "4", "Record Qualifier"),
+                v("SREL", "5", "Record Qualifier")));
+        StoredProduct model = StoredProduct.builder().key(plain.key()).version(plain.version())
+                .classes(plain.classes()).datasets(datasets).build();
+        StoredProduct ig = Objects.requireNonNull(viewWithApIg().sdtmProduct());
+        List<StoredClass> classes = new ArrayList<>();
+        for (StoredClass c : ig.classes())
+        {
+            List<StoredDataset> igDatasets = new ArrayList<>(c.datasets());
+            if ("Relationship".equals(c.name()))
+            {
+                igDatasets.add(ds("RELSUB", v("STUDYID", "1", "Identifier", "Req"),
+                        v("USUBJID", "2", "Identifier", "Exp"),
+                        v("RSUBJID", "3", "Identifier", "Req"),
+                        v("SREL", "4", "Record Qualifier", "Req")));
+            }
+            classes.add(cls(c.name(), c.classVariables(), igDatasets));
+        }
+        StoredProduct composed = StoredProduct.builder().key(ig.key()).version(ig.version())
+                .modelHref(ig.modelHref()).classes(classes).build();
+        return new StoreStandardsView("sdtmig", "3-4", composed, model, List.of(), null, null,
+                null);
+    }
+
+
+    /**
+     * MCO-T2 (MCO-D1, MCO-D13): over a Model SUPPQUAL that lists {@code APID} and {@code SPDEVID},
+     * algorithm A's SQAP-- walk holds {@code APID} once after {@code USUBJID} — the ASSOCIATED
+     * PERSONS class's, with its SDTMIG-AP Core — {@code USUBJID} permissible and <b>no</b>
+     * {@code SPDEVID} (SDTMIG-AP 1.0 §2.1: a subject-only identifier); a subject's SUPP-- walk is
+     * the Model's table whole; algorithm B keeps the IG's.
+     */
+    @Test
+    void anApSupplementOverTheModelsSuppQualHoldsApidOnceAndNoSpdevid()
+    {
+        StoreStandardsView view = viewWithModelRelationshipDatasets();
+        List<StandardVariable> sqap = view.modelVariables("SQAPAE",
+                StoreStandardsViewApOrderTest::noClass);
+        assertEquals(List.of("STUDYID", "RDOMAIN", "USUBJID", "APID", "POOLID", "IDVAR", "IDVARVAL",
+                "QNAM", "QLABEL", "QVAL", "QORIG", "QEVAL"), names(sqap));
+        assertEquals(Tier.AP_IDENTIFIERS, row(sqap, "APID").provenance().tier());
+        assertEquals("Req", row(sqap, "APID").attributes().get("core"));
+        assertEquals("Perm", row(sqap, "USUBJID").attributes().get("core"));
+        assertEquals(Tier.SUPPQUAL, row(sqap, "POOLID").provenance().tier());
+        assertEquals(
+                List.of("STUDYID", "RDOMAIN", "USUBJID", "APID", "POOLID", "SPDEVID", "IDVAR",
+                        "IDVARVAL", "QNAM", "QLABEL", "QVAL", "QORIG", "QEVAL"),
+                names(view.modelVariables("SUPPAE", StoreStandardsViewApOrderTest::noClass)),
+                "a subject supplement: the Model's SUPPQUAL whole");
+        assertEquals(
+                List.of("STUDYID", "RDOMAIN", "USUBJID", "APID", "IDVAR", "IDVARVAL", "QNAM",
+                        "QLABEL", "QVAL", "QORIG", "QEVAL"),
+                names(view.standardVariables("SQAPAE", StoreStandardsViewApOrderTest::noClass)),
+                "algorithm B: the IG's SUPPQUAL with APID placed");
+    }
+
+
+    /** MCO-T2: {@link StoreStandardsView#placeSupplementApid} places nothing twice. */
+    @Test
+    void theSupplementApidPlacementIsIdempotent()
+    {
+        StandardVariable apid = ap("APID");
+        List<StandardVariable> once = StoreStandardsView.placeSupplementApid(
+                List.of(walkRow("STUDYID", "Identifier"), walkRow("USUBJID", "Identifier")), apid);
+        assertSame(once, StoreStandardsView.placeSupplementApid(once, apid));
+        assertEquals(List.of("STUDYID", "USUBJID", "APID"), names(once));
+    }
+
+
+    /**
+     * MCO-T8 (MCO-D16): an {@code AP--} dataset the Model defines under its own name walks that
+     * Model dataset — APRELSUB is SDTM 1.4–2.1's {@code STUDYID APID RSUBJID RDEVID SREL}, not
+     * RELSUB's walk with the Associated Persons variables placed (which carried RELSUB's
+     * {@code POOLID}); APDM and APMH, which the Model does not define, keep their parents' walks.
+     */
+    @Test
+    void anApDatasetTheModelDefinesWalksItsOwnModelDataset()
+    {
+        StoreStandardsView view = viewWithModelRelationshipDatasets();
+        List<StandardVariable> aprelsub = view.modelVariables("APRELSUB",
+                StoreStandardsViewApOrderTest::noClass);
+        assertEquals(List.of("STUDYID", "APID", "RSUBJID", "RDEVID", "SREL"), names(aprelsub));
+        assertEquals(Tier.MODEL_DATASET, row(aprelsub, "APID").provenance().tier());
+        assertEquals(List.of("STUDYID", "USUBJID", "POOLID", "RSUBJID", "SREL"),
+                names(view.modelVariables("RELSUB", StoreStandardsViewApOrderTest::noClass)),
+                "RELSUB keeps its own table");
+        assertEquals(
+                List.of("STUDYID", "DOMAIN", "APID", "RSUBJID", "RDEVID", "SREL", "SUBJID", "AGE"),
+                names(view.modelVariables("APDM", StoreStandardsViewApOrderTest::noClass)),
+                "APDM: DM's walk with the Associated Persons variables placed");
+        assertEquals(APMH,
+                names(view.modelVariables("APMH", StoreStandardsViewApOrderTest::noClass)));
+        assertEquals(List.of("STUDYID", "APID", "RSUBJID", "RDEVID", "SREL"),
+                names(view.standardVariables("APRELSUB", StoreStandardsViewApOrderTest::noClass)),
+                "algorithm B: the IG's APRELSUB");
     }
 
 

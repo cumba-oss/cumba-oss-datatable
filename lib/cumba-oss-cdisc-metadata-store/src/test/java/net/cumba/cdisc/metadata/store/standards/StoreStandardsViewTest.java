@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -327,6 +328,55 @@ class StoreStandardsViewTest
                 "IDVARVAL", "QNAM", "QLABEL", "QVAL", "QORIG", "QEVAL"), names(builtIn));
         assertEquals(Provenance.of(Tier.RELATIONSHIP_FALLBACK, Source.BUILT_IN),
                 builtIn.get(0).provenance());
+    }
+
+
+    /**
+     * The fixture Model with a top-level SUPPQUAL dataset in SDTM 1.4–1.8's shape ({@code APID},
+     * {@code POOLID} after {@code USUBJID}), which the fixture IG's SUPPQUAL does not list.
+     */
+    private static StoredProduct modelWithSuppQual()
+    {
+        StoredProduct base = model();
+        List<StoredDataset> datasets = new ArrayList<>(base.datasets());
+        datasets.add(ds("SUPPQUAL", v("STUDYID", "1", null, "Identifier"),
+                v("RDOMAIN", "2", null, "Identifier"), v("USUBJID", "3", null, "Identifier"),
+                v("APID", "4", null, "Identifier"), v("POOLID", "5", null, "Identifier"),
+                v("QNAM", "6", null, "Topic"), v("QVAL", "7", null, "Result Qualifier")));
+        return StoredProduct.builder().key(base.key()).version(base.version())
+                .classes(base.classes()).datasets(datasets).build();
+    }
+
+
+    /**
+     * {@code PLAN-engine-gap-model-column-order-supp-relrec} MCO-T1 (MCO-D1): algorithm A walks a
+     * SUPP-- dataset as the bound Model's own SUPPQUAL dataset — the Model's {@code APID} /
+     * {@code POOLID} included — while algorithm B keeps the IG's table; a Model without a SUPPQUAL
+     * dataset answers the IG's table as before; a forced class changes nothing (D-3).
+     */
+    @Test
+    void algorithmAWalksASupplementAsTheModelsSuppQualDataset()
+    {
+        StoreStandardsView view = sdtm(modelWithSuppQual(), true);
+        List<StandardVariable> walk = view.modelVariables("SUPPAE",
+                StoreStandardsViewTest::noClass);
+        assertEquals(List.of("STUDYID", "RDOMAIN", "USUBJID", "APID", "POOLID", "QNAM", "QVAL"),
+                names(walk));
+        assertEquals(new Provenance(Tier.SUPPQUAL, Source.STORE, MODEL),
+                row(walk, "POOLID").provenance());
+        assertEquals(names(walk), names(view.modelVariablesForClass("SUPPAE", "EVENTS")),
+                "a SUPP-- table ignores the forced class");
+        List<StandardVariable> ig = view.standardVariables("SUPPAE",
+                StoreStandardsViewTest::noClass);
+        assertEquals(List.of("STUDYID", "RDOMAIN", "QNAM", "QVAL"), names(ig),
+                "algorithm B keeps the IG's SUPPQUAL");
+        assertEquals(new Provenance(Tier.SUPPQUAL, Source.STORE, IG), ig.get(0).provenance());
+        List<StandardVariable> noModelSuppQual = sdtm(model(), true).modelVariables("SUPPAE",
+                StoreStandardsViewTest::noClass);
+        assertEquals(List.of("STUDYID", "RDOMAIN", "QNAM", "QVAL"), names(noModelSuppQual),
+                "a Model without SUPPQUAL: the IG's table");
+        assertEquals(new Provenance(Tier.SUPPQUAL, Source.STORE, IG),
+                noModelSuppQual.get(0).provenance());
     }
 
 

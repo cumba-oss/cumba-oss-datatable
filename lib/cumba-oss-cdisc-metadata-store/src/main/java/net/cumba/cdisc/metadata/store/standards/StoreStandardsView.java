@@ -542,11 +542,13 @@ public final class StoreStandardsView implements StandardsView
 
     private static final String VAR_APID = "APID";
 
+    private static final String VAR_SPDEVID = "SPDEVID";
+
     /**
      * The identifiers SDTMIG-AP 1.0 §2.1 names as applicable to study subjects only, which leave
      * every {@code AP--} walk ({@link #placeAssociatedPersonsIdentifiers}).
      */
-    private static final Set<String> SUBJECT_ONLY_IDENTIFIERS = Set.of(VAR_USUBJID, "SPDEVID");
+    private static final Set<String> SUBJECT_ONLY_IDENTIFIERS = Set.of(VAR_USUBJID, VAR_SPDEVID);
 
     private static final String DOMAIN_SUPPQUAL = "SUPPQUAL";
 
@@ -1378,8 +1380,14 @@ public final class StoreStandardsView implements StandardsView
      * The class <em>name</em> is still resolved from the IG ({@link #sdtmClassForDomain}); only the
      * variables are sourced from the Model. A domain the IG does not define is classified from the
      * dataset's own columns via the scope ladder ({@code customDomainClass}) and emits the Model
-     * walk of that class. SUPP/SQ domains short-circuit through the shared
-     * {@link #resolveSuppQualVariables} cascade, identical to algorithm B.
+     * walk of that class. SUPP/SQ domains short-circuit to the bound Model's own {@code SUPPQUAL}
+     * dataset ({@link #resolveSuppQualModelVariables},
+     * {@code PLAN-engine-gap-model-column-order-supp-relrec} MCO-D1: SDTM 1.4+ lists {@code APID}
+     * and {@code POOLID}, 2.0+ {@code SPDEVID}, which the IGs' SUPPQUAL tables do not), as every
+     * other non-detectable dataset reads its Model table; only a Model without one falls back to
+     * algorithm B's {@link #resolveSuppQualVariables} cascade. An {@code AP--} dataset the Model
+     * defines under its own name ({@code APRELSUB}, SDTM 1.4–2.1) walks that Model dataset
+     * (MCO-D16); every other {@code AP--} dataset walks its parent.
      * </p>
      *
      * <p>
@@ -1415,6 +1423,18 @@ public final class StoreStandardsView implements StandardsView
         boolean addAP = canon.addAP();
         String effectiveDomain = canon.effectiveDomain();
         String wildcardDomain = canon.wildcardDomain();
+        if (addAP && aForcedClass == null && !DOMAIN_SUPPQUAL.equals(effectiveDomain))
+        {
+            // MCO-D16: the Model's own dataset of an AP-- name it defines (APRELSUB, SDTM 1.4-2.1:
+            // STUDYID APID RSUBJID RDEVID SREL) is that dataset's walk; RELSUB's with the AP
+            // variables placed would carry RELSUB's POOLID, which no APRELSUB table lists.
+            StoredDataset own = findModelDatasetByDomain(aOriginalDomain);
+            if (own != null && !own.variables().isEmpty())
+            {
+                return assembleNonDetectable(own.variables(), aOriginalDomain, false,
+                        tag(Tier.MODEL_DATASET, sdtmModelProduct));
+            }
+        }
 
         // Step 2 — Class resolution (SUPPQUAL short-circuit, IG class name, custom-domain ladder).
         // Identical to buildResolvedSdtm.
@@ -1423,7 +1443,8 @@ public final class StoreStandardsView implements StandardsView
         if (DOMAIN_SUPPQUAL.equals(effectiveDomain))
         {
             // D-3: a SUPP-- table has no general observation class; the forced class is ignored.
-            return resolveSuppQualVariables(wildcardDomain, addAP);
+            // MCO-D1: the pure Model walk is the bound Model's SUPPQUAL dataset.
+            return resolveSuppQualModelVariables(wildcardDomain, addAP);
         }
         if (aForcedClass != null)
         {
@@ -1891,11 +1912,72 @@ public final class StoreStandardsView implements StandardsView
 
 
     /**
+     * Algorithm A's SUPP/SQ walk ({@code PLAN-engine-gap-model-column-order-supp-relrec} MCO-D1):
+     * the bound SDTM Model's own {@code SUPPQUAL} dataset in ordinal order, tagged
+     * {@link Tier#SUPPQUAL} from the Model product — SDTM 1.4–1.8 list {@code APID} and
+     * {@code POOLID} after {@code USUBJID}, 2.0 / 2.1 also {@code SPDEVID}, variables SDTMIG §2.7
+     * admits ("Other variables defined in the SDTM are allowed") and the IGs' SUPPQUAL tables do
+     * not print. A Model without a {@code SUPPQUAL} dataset answers algorithm B's
+     * {@link #resolveSuppQualVariables} cascade, unchanged.
+     *
+     * <p>
+     * An {@code SQAP--} walk (MCO-D13) drops {@code SPDEVID} — a subject-only identifier absent
+     * from AP structures (SDTMIG-AP 1.0 §2.1) — and takes its {@code APID} from the ASSOCIATED
+     * PERSONS class as every {@code SQAP--} walk does ({@link #mergeAssociatedPersonsIdentifiers}:
+     * the class's attributes, placed after {@code USUBJID}, which is the Model SUPPQUAL's place
+     * too); the Model's own {@code APID} row stays only when that class is unreachable.
+     * </p>
+     */
+    private List<StandardVariable> resolveSuppQualModelVariables(String aWildcardDomain,
+            boolean aAddAP)
+    {
+        StoredDataset model = findModelDatasetByDomain(DOMAIN_SUPPQUAL);
+        if (model == null || model.variables().isEmpty())
+        {
+            return resolveSuppQualVariables(aWildcardDomain, aAddAP);
+        }
+        List<StandardVariable> base = substituteAndResolve(
+                StandardVariable.byOrdinal(model.variables()), aWildcardDomain,
+                tag(Tier.SUPPQUAL, sdtmModelProduct));
+        if (!aAddAP)
+        {
+            return base;
+        }
+        List<StandardVariable> subjectFree = withoutName(base, VAR_SPDEVID);
+        List<StandardVariable> merged = mergeAssociatedPersonsIdentifiers(
+                withoutName(subjectFree, VAR_APID), aWildcardDomain);
+        return indexOfName(merged, VAR_APID) >= 0 ? merged
+                : mergeAssociatedPersonsIdentifiers(subjectFree, aWildcardDomain);
+    }
+
+
+    /** {@code aWalk} without its variables named {@code aName}; {@code aWalk} itself when none. */
+    private static List<StandardVariable> withoutName(List<StandardVariable> aWalk, String aName)
+    {
+        if (indexOfName(aWalk, aName) < 0)
+        {
+            return aWalk;
+        }
+        List<StandardVariable> out = new ArrayList<>(aWalk.size());
+        for (StandardVariable v : aWalk)
+        {
+            if (!aName.equals(v.name()))
+            {
+                out.add(v);
+            }
+        }
+        return out;
+    }
+
+
+    /**
      * Fix #61: A→B→C cascade for SUPP/SQ-prefixed datasets that have already been pivoted to the
-     * effective {@code SUPPQUAL} domain. The canonical SUPPQUAL variables don't contain {@code --}
-     * so {@code aWildcardDomain} is unused for substitution, but we keep the parameter for the AP
-     * merge path that may add {@code --}-bearing identifiers from the {@code ASSOCIATED PERSONS}
-     * class.
+     * effective {@code SUPPQUAL} domain — algorithm B's walk (the IG view), and algorithm A's only
+     * when the bound Model has no {@code SUPPQUAL} dataset
+     * ({@link #resolveSuppQualModelVariables}). The canonical SUPPQUAL variables don't contain
+     * {@code --} so {@code aWildcardDomain} is unused for substitution, but we keep the parameter
+     * for the AP merge path that may add {@code --}-bearing identifiers from the
+     * {@code ASSOCIATED PERSONS} class.
      *
      * <ul>
      * <li><b>Tier A:</b> IG product's {@code SUPPQUAL} dataset {@code datasetVariables}. The happy
@@ -1973,14 +2055,14 @@ public final class StoreStandardsView implements StandardsView
 
 
     /**
-     * SQ-AP tail of {@link #resolveSuppQualVariables}: the supplement gains the ASSOCIATED PERSONS
-     * class's {@code APID} — and only it — placed by {@link #placeSupplementApid}. The class's
-     * other variables ({@code RSUBJID, RDEVID, SREL}) are no SUPPQUAL variables: SDTM Model
-     * 1.4–2.1's SUPPQUAL lists {@code APID} alone, and so do SDTMIG-AP 1.0's {@code sqapae} /
-     * {@code sqapmh} examples. The class is read like every other {@code AP--} walk reads it
-     * ({@link #associatedPersonsVariables}, the Model first): the real IGs carry no ASSOCIATED
-     * PERSONS class, so the former IG-only lookup gave every SQAP-- walk no {@code APID} at all.
-     * {@code USUBJID} keeps its place with Core {@code Perm}
+     * SQ-AP tail of {@link #resolveSuppQualVariables} and {@link #resolveSuppQualModelVariables}:
+     * the supplement gains the ASSOCIATED PERSONS class's {@code APID} — and only it — placed by
+     * {@link #placeSupplementApid}. The class's other variables ({@code RSUBJID, RDEVID, SREL}) are
+     * no SUPPQUAL variables: SDTM Model 1.4–2.1's SUPPQUAL lists {@code APID} alone, and so do
+     * SDTMIG-AP 1.0's {@code sqapae} / {@code sqapmh} examples. The class is read like every other
+     * {@code AP--} walk reads it ({@link #associatedPersonsVariables}, the Model first): the real
+     * IGs carry no ASSOCIATED PERSONS class, so the former IG-only lookup gave every SQAP-- walk no
+     * {@code APID} at all. {@code USUBJID} keeps its place with Core {@code Perm}
      * ({@link #withSubjectOnlyIdentifiersPermissible}). Returns {@code aBase} unchanged when the
      * class is unreachable (SDTM Model 1.2 / 1.3).
      */

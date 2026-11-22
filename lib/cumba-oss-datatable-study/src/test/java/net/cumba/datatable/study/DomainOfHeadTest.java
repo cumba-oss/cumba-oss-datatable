@@ -2,6 +2,8 @@ package net.cumba.datatable.study;
 
 import static net.cumba.datatable.study.StudyTables.row;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -247,5 +249,55 @@ class DomainOfHeadTest
         IDataTable rdomainLower = StudyTables.table("FACE", false, List.of("rdomain"), List.of());
         assertEquals("FACE", DomainOfHead.of(rdomainLower, declared),
                 "RDOMAIN is found as the table resolves names (here case-insensitively)");
+    }
+
+
+    /**
+     * {@code PLAN-engine-gap-model-column-order-supp-relrec} MCO-T3: a data set the SDTM Model
+     * names has no {@code DOMAIN} variable at any version, so its {@code DOMAIN} cell is an extra
+     * variable and never its domain — it stays what its (unsplit) name says. A data set the Model
+     * does not name keeps the cell (DR lists {@code DOMAIN}; a sponsor dataset with both
+     * {@code RDOMAIN} and {@code DOMAIN} is read by its cell, MCO-D5).
+     */
+    @Test
+    void aDatasetTheModelNamesIsNeverReIdentifiedByADomainCell()
+    {
+        for (String name : List.of("RELREC", "RELSUB", "RELSPEC", "RELREF", "POOLDEF", "APRELSUB",
+                "SUPPAE", "SQAPAE"))
+        {
+            assertEquals(name, DomainOfHead.of(head(name, true, "X", 1), null), name);
+            assertEquals(name, DomainOfHead.of(head(name, true, "AE", 1), new Declared("AE")),
+                    name + " with a declaration");
+        }
+        assertEquals("SUPPLBH", DomainOfHead.of(head("SUPPLBHM", true, "X", 1), null),
+                "a split supplemental: its unsplit name");
+        assertEquals("RELREC", DomainOfHead.of(head("RELREC1", true, "X", 1), null));
+        assertEquals("relrec", DomainOfHead.of(head("relrec", true, "X", 1), null),
+                "any case; the member keeps its own spelling");
+        assertEquals("XX", DomainOfHead.of(head("DR", true, "XX", 1), null),
+                "DR lists DOMAIN: not Model-named");
+        assertEquals("LB", DomainOfHead.of(head("LBHE", true, "LB", 1), null));
+        assertEquals("XX", DomainOfHead.of(head("AE", true, "XX", 1), null));
+        IDataTable sponsor = StudyTables.table("XX", true, List.of("STUDYID", "RDOMAIN", "DOMAIN"),
+                List.of(row("S1", "AE", "XX")));
+        assertEquals("XX", DomainOfHead.of(sponsor, null), "MCO-D5: the name decides, not RDOMAIN");
+    }
+
+
+    /** MCO-T3: the exported predicate both cell readers ask. */
+    @Test
+    void theModelNamedPredicate()
+    {
+        for (String name : List.of("RELREC", "relsub", "RELSPEC1", "RELREF", "POOLDEF", "APRELSUB",
+                "SUPPAE", "suppqual", "SQAPAE"))
+        {
+            assertTrue(DomainOfHead.namedByTheModel(name), name);
+        }
+        for (String name : List.of("DR", "AE", "LBHE", "APDM", "RELRECX", "XX"))
+        {
+            assertFalse(DomainOfHead.namedByTheModel(name), name);
+        }
+        assertFalse(DomainOfHead.namedByTheModel(null));
+        assertFalse(DomainOfHead.namedByTheModel(""));
     }
 }

@@ -1,6 +1,7 @@
 package net.cumba.datatable.study;
 
 import java.util.Locale;
+import java.util.Set;
 import java.util.function.Function;
 import net.cumba.datatable.DataTableMeta;
 import net.cumba.datatable.IDataTable;
@@ -36,14 +37,56 @@ import org.jspecify.annotations.Nullable;
  * </p>
  *
  * <p>
+ * ⚠ A data set the SDTM Model names — {@code SUPP…} / {@code SQ…} or one of
+ * {@link #MODEL_NAMED_DATASETS} — has no {@code DOMAIN} variable at any SDTM version, so its
+ * {@code DOMAIN} cell is an extra variable, never its identity ({@link #namedByTheModel};
+ * {@code PLAN-engine-gap-model-column-order-supp-relrec} MCO-D3): a RELREC carrying
+ * {@code DOMAIN=AE} stays RELREC. The engine's scope reader
+ * ({@code DatasetIdentity.unsplitNameFromData}) asks the same predicate.
+ * </p>
+ *
+ * <p>
  * Stateless and thread-safe.
  * </p>
  */
 public final class DomainOfHead
 {
 
+    /**
+     * The SDTM Model's datasets that list no {@code DOMAIN} variable at any version that defines
+     * them, SUPPQUAL aside (the {@code SUPP…} / {@code SQ…} prefix family): SDTM 1.2 RELREC; 1.3
+     * POOLDEF; 1.4 RELSUB, APRELSUB; 2.0 RELSPEC; 2.1 RELREF. DR, though a Relationship-class
+     * dataset from SDTM 1.7, lists {@code DOMAIN} and is a domain. Recomputed per Model version
+     * from the store by the corpus's {@code ModelNamedDatasetsRosterTest}
+     * ({@code PLAN-engine-gap-model-column-order-supp-relrec} MCO-D4 / MCO-T7).
+     */
+    public static final Set<String> MODEL_NAMED_DATASETS = Set.of("APRELSUB", "POOLDEF", "RELREC",
+            "RELREF", "RELSPEC", "RELSUB");
+
     private DomainOfHead()
     {
+    }
+
+
+    /**
+     * Whether a data set named {@code aName} is one the SDTM Model names, whose {@code DOMAIN} cell
+     * (an extra variable: no Model version gives it one) never re-identifies it: a {@code SUPP…} /
+     * {@code SQ…} name in any case, or an unsplit name in {@link #MODEL_NAMED_DATASETS}
+     * ({@code RELREC}, {@code RELREC1}, {@code relsub}).
+     *
+     * @param aName
+     *            the member name; {@code null} or empty answers {@code false}
+     * @return {@code true} for a Model-named data set
+     */
+    public static boolean namedByTheModel(@Nullable String aName)
+    {
+        if (aName == null || aName.isEmpty())
+        {
+            return false;
+        }
+        String upper = aName.toUpperCase(Locale.ROOT);
+        return upper.startsWith("SUPP") || upper.startsWith("SQ")
+                || MODEL_NAMED_DATASETS.contains(SplitDatasets.unsplitName(upper));
     }
 
 
@@ -52,14 +95,17 @@ public final class DomainOfHead
      *
      * <ol>
      * <li>The {@code DOMAIN} cell on row 0 (when the column exists, the table has a row, and the
-     * value is non-missing and non-empty).</li>
+     * value is non-missing and non-empty) — never for a data set the SDTM Model names
+     * ({@link #namedByTheModel}: {@code SUPP…}, {@code SQ…}, RELREC, RELSUB, …), which has no
+     * {@code DOMAIN} variable; there the cell is an extra variable.</li>
      * <li>When there is no such cell and {@code aDeclaredDomain} answers a non-blank domain for the
      * member name, that declared domain ({@code PLAN-bugfix-engine-leftovers} EB2, ruling EB-Q2
      * (c), 2026-10-24) — a zero-row {@code FACE} with {@code Domain="FA"} is part of {@code FA}. ⚠
      * The declaration is <b>never</b> read for a supplemental or relationship data set (one with an
-     * {@code RDOMAIN} column, or named {@code SUPP…} / {@code SQ…} in any case): Define-XML 2.1
-     * requires its {@code Domain} to be the PARENT's ({@code SUPPFA} → {@code FA}), so reading it
-     * would make the supplemental data set a member of its parent domain.</li>
+     * {@code RDOMAIN} column, or named {@code SUPP…} / {@code SQ…} in any case, or another data set
+     * the SDTM Model names, {@link #namedByTheModel}): Define-XML 2.1 requires its {@code Domain}
+     * to be the PARENT's ({@code SUPPFA} → {@code FA}), so reading it would make the supplemental
+     * data set a member of its parent domain.</li>
      * <li>Else {@link SplitDatasets#unsplitName(String)} of the member name — no declaration: the
      * member stays what its name says, never a guessed prefix.</li>
      * </ol>
@@ -81,8 +127,9 @@ public final class DomainOfHead
             return "";
         }
         DataTableMeta meta = aTable.getMetaData();
+        String name = meta.getName();
         int domainCol = meta.getColumnIndex("DOMAIN");
-        if (domainCol >= 0 && aTable.getRowCount() > 0)
+        if (domainCol >= 0 && aTable.getRowCount() > 0 && !namedByTheModel(name))
         {
             IDataValue dv = aTable.getColumn(domainCol).getDataValue(0);
             if (!dv.isMissingOrInvalid())
@@ -94,7 +141,6 @@ public final class DomainOfHead
                 }
             }
         }
-        String name = meta.getName();
         if (name == null || name.isEmpty())
         {
             return "";
@@ -112,15 +158,15 @@ public final class DomainOfHead
 
 
     /**
-     * A supplemental qualifiers or relationship data set: it carries {@code RDOMAIN}, or is named
-     * {@code SUPP…} / {@code SQ…}. Its Define {@code Domain} names the parent, so it is no member
-     * of that domain.
+     * A supplemental qualifiers or relationship data set: it carries {@code RDOMAIN}, or is one the
+     * SDTM Model names ({@link #namedByTheModel}: {@code SUPP…} / {@code SQ…}, RELREC, RELSUB,
+     * RELSPEC, RELREF, POOLDEF, APRELSUB — the relationship data sets without an {@code RDOMAIN}
+     * column too, MCO-D3). Its Define {@code Domain} names the parent, so it is no member of that
+     * domain.
      */
     private static boolean isSupplementalOrRelationship(IDataTable aTable, String aName)
     {
-        String upper = aName.toUpperCase(Locale.ROOT);
-        return aTable.getMetaData().getColumnIndex("RDOMAIN") >= 0 || upper.startsWith("SUPP")
-                || upper.startsWith("SQ");
+        return aTable.getMetaData().getColumnIndex("RDOMAIN") >= 0 || namedByTheModel(aName);
     }
 
 }
