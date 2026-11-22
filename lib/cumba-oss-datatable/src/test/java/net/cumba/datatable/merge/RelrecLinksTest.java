@@ -292,37 +292,45 @@ class RelrecLinksTest
 
 
     /**
-     * EG-CG-W5R-1: under SENDIG 3.0 a relationship is {@code (STUDYID, USUBJID or POOLID, RELID)}
-     * (SENDIG 3.0 sec. 8.3: "Unique value within USUBJID"): two animals and a pool that all use
-     * RELID 1 form three relationships, each linking only its own records; the dataset-level rows,
-     * which name no subject, still form one. SENDIG 3.1.1 (SEND) reads the same RELREC as one
-     * study-wide relationship for the record-level rows.
+     * EG-CG-W5R-1 (RV-RELREC HIGH-1): under SENDIG 3.0 a relationship is still the rows sharing
+     * {@code (STUDYID, RELID)}, but its {@code RELID} is unique within {@code USUBJID} (sec.
+     * 8.3.1): two subject rows link only within one animal, two pool rows only within one pool, and
+     * a pool row links to every subject row (sec. 8.3.2 Example 3). The dataset-level rows, which
+     * name neither, link as under SEND. SENDIG 3.1.1 links every PP row to every PC row.
      */
     @Test
-    void send30_groupsWithinTheSubjectOrPool_send311StudyWide()
+    void send30_linksSubjectRowsWithinTheAnimal_poolRowsToEverySubject_send311Everything()
     {
         IDataTable rr = new ListTable("RELREC",
                 "STUDYID,RDOMAIN,USUBJID,POOLID,IDVAR,IDVARVAL,RELID", "S1,PP,A1,,PPSEQ,1,1",
                 "S1,PC,A1,,PCSEQ,1,1", "S1,PP,A2,,PPSEQ,1,1", "S1,PC,A2,,PCSEQ,1,1",
-                "S1,PP,,P1,PPSEQ,1,1", "S1,PC,,P1,PCSEQ,1,1", "S1,PP,,,PPCAT,,2",
-                "S1,PC,,,PCCAT,,2");
+                "S1,PP,,P1,PPSEQ,1,1", "S1,PC,,P1,PCSEQ,1,1", "S1,PC,,P2,PCSEQ,2,1",
+                "S1,PP,,,PPCAT,,2", "S1,PC,,,PCCAT,,2");
         Links v30 = RelrecLinks.collect(rr, "PP", null, MergeStandard.SEND_3_0);
         assertTrue(v30.send(), "SENDIG 3.0 is read as SEND");
-        assertEquals(4, v30.relationshipCount());
-        List<Link> pc30 = v30.domains().get(0).links();
-        assertEquals(4, pc30.size(), "A1-A1, A2-A2, P1-P1 and the dataset-level link");
-        for (Link l : pc30)
-        {
-            assertEquals(l.srcIdentity(), l.tgtIdentity(), "a link never crosses the subject");
-        }
-        assertEquals(List.of(new SubjectId("USUBJID", "A1")), pc30.get(0).tgtIdentity());
-        assertEquals(List.of(new SubjectId("USUBJID", "A2")), pc30.get(1).tgtIdentity());
-        assertEquals(List.of(new SubjectId("POOLID", "P1")), pc30.get(2).tgtIdentity());
-        assertFalse(pc30.get(3).recordLevel());
+        assertEquals(2, v30.relationshipCount(), "grouped by (STUDYID, RELID), as under SEND");
+        assertEquals(
+                List.of("A1>A1", "A1>P1", "A1>P2", "A2>A2", "A2>P1", "A2>P2", "P1>A1", "P1>A2",
+                        "P1>P1", "->-"),
+                pairs(v30.domains().get(0).links()), "never A1>A2 or A2>A1, never P1>P2");
         Links v311 = RelrecLinks.collect(rr, "PP", null, MergeStandard.SEND);
         assertEquals(2, v311.relationshipCount());
-        assertEquals(10, v311.domains().get(0).links().size(),
-                "three PP rows times three PC rows, plus the dataset-level link");
+        assertEquals(13, v311.domains().get(0).links().size(),
+                "three PP rows times four PC rows, plus the dataset-level link");
+    }
+
+
+    /** Each link as {@code src>tgt}, each side its first identifier's key ({@code -} for none). */
+    private static List<String> pairs(List<Link> aLinks)
+    {
+        return aLinks.stream().map(l -> side(l.srcIdentity()) + ">" + side(l.tgtIdentity()))
+                .toList();
+    }
+
+
+    private static String side(List<SubjectId> aIdentity)
+    {
+        return aIdentity.isEmpty() ? "-" : String.valueOf(aIdentity.get(0).key());
     }
 
 

@@ -253,6 +253,33 @@ class MergedTableRelrecTest
     }
 
 
+    /**
+     * EG-CG-W5R-1 (RV-RELREC HIGH-1): SENDIG 3.0 sec. 8.3.2 Example 3 (p. 231) relates a clinical
+     * observation for a cage (pool CAGE1, CLGRPID FECES1) to two laboratory results on individual
+     * subjects (B00001 LBSEQ 47, B00002 LBSEQ 48) under one RELID: the 3.0 "unique within USUBJID"
+     * constrains subject rows, and a pool row names no USUBJID, so the cage's record pairs both
+     * subjects' records — at 3.0 exactly as at 3.1.1.
+     */
+    @Test
+    void sendig30_example3_aPoolsRecordPairsBothSubjectsRecords_asAt311()
+    {
+        IDataTable cl = table("CL", "STUDYID,DOMAIN,USUBJID,POOLID,CLSEQ:N,CLGRPID,CLTEST",
+                "EFC1234,CL,,CAGE1,1,FECES1,FECES");
+        IDataTable lb = table("LB", "STUDYID,DOMAIN,USUBJID,POOLID,LBSEQ:N,LBTESTCD",
+                "EFC1234,LB,B00001,,47,OCCBLD", "EFC1234,LB,B00002,,48,OCCBLD");
+        IDataTable rr = table("RELREC", "STUDYID,RDOMAIN,USUBJID,POOLID,IDVAR,IDVARVAL,RELID",
+                "EFC1234,CL,,CAGE1,CLGRPID,FECES1,1", "EFC1234,LB,B00001,,LBSEQ,47,1",
+                "EFC1234,LB,B00002,,LBSEQ,48,1");
+        for (MergeStandard standard : List.of(MergeStandard.SEND_3_0, MergeStandard.SEND))
+        {
+            MergedTable t = MergedTables
+                    .build(request(cl, rr, lb).standard(standard).relrec(all()).build());
+            assertEquals(List.of("B00001", "B00002"), column(t, "LB.USUBJID"), standard.name());
+            assertEquals(List.of("47", "48"), column(t, "LB.LBSEQ"), standard.name());
+        }
+    }
+
+
     @Test
     void aMissingRelatedDomain_isReportedForTheCallerToDecide_p11()
     {

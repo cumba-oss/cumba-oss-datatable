@@ -296,22 +296,18 @@ class MergeApiTypesTest
 
 
     /**
-     * EG-CG-W5R-1: SENDIG 3.0 reads as SEND in every respect but the RELREC grouping — its
-     * {@code RELID} is unique within the subject or pool, so a relationship is not study-wide.
+     * EG-CG-W5R-1: SENDIG 3.0 reads as SEND in every respect but one — inside a RELREC relationship
+     * two subject rows relate only within one {@code USUBJID}.
      */
     @Test
-    void mergeStandard_send30_isSend_butItsRelidIsNotStudyWide()
+    void mergeStandard_send30_isSend_butRelatesWithinTheSubject()
     {
         assertTrue(MergeStandard.SEND_3_0.isSend(false));
         assertTrue(MergeStandard.SEND_3_0.isSend(true));
-        assertFalse(MergeStandard.SEND_3_0.relidIsStudyWide(false));
-        assertFalse(MergeStandard.SEND_3_0.relidIsStudyWide(true));
-        assertTrue(MergeStandard.SEND.relidIsStudyWide(false));
-        assertTrue(MergeStandard.SEND.relidIsStudyWide(true));
-        assertFalse(MergeStandard.SDTM.relidIsStudyWide(true));
-        assertFalse(MergeStandard.SDTM.relidIsStudyWide(false));
-        assertTrue(MergeStandard.UNKNOWN.relidIsStudyWide(true), "the POOLID inference: SEND");
-        assertFalse(MergeStandard.UNKNOWN.relidIsStudyWide(false));
+        assertTrue(MergeStandard.SEND_3_0.relatesWithinSubject());
+        assertFalse(MergeStandard.SEND.relatesWithinSubject());
+        assertFalse(MergeStandard.SDTM.relatesWithinSubject());
+        assertFalse(MergeStandard.UNKNOWN.relatesWithinSubject());
     }
 
 

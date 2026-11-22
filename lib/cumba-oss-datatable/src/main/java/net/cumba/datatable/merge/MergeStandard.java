@@ -18,12 +18,14 @@ import org.jspecify.annotations.Nullable;
  * SDTM has no study-wide supplemental row);</li>
  * <li>a {@code RELREC} relationship: under <b>SEND</b> the rows sharing {@code (STUDYID, RELID)},
  * each naming its record by {@code USUBJID} or {@code POOLID} (OD-3, SENDIG 3.1.1 sec. 8.2); under
- * <b>SENDIG 3.0</b> ({@link #SEND_3_0}) the rows sharing
- * {@code (STUDYID, USUBJID or POOLID, RELID)} — the 3.0 {@code RELID} is "unique value within
- * USUBJID" and "all records for the same USUBJID that have the same RELID are considered related"
- * (SENDIG 3.0 sec. 8.3, the RELID row); SENDIG 3.1 made it "unique value within a study"
- * (EG-CG-W5R-1); under <b>SDTM</b> the rows sharing {@code (STUDYID, USUBJID, RELID)} (SDTMIG 3.4
- * sec. 8.2).</li>
+ * <b>SENDIG 3.0</b> ({@link #SEND_3_0}) the same rows, but two rows naming a subject relate only
+ * when they name the same {@code USUBJID} (and two pool rows only the same {@code POOLID}) — the
+ * 3.0 {@code RELID} is "unique value within USUBJID" and "all records for the same USUBJID that
+ * have the same RELID are considered related" (SENDIG 3.0 sec. 8.3.1, the RELID row), while a pool
+ * row names no {@code USUBJID} and relates to the subjects' rows of its relationship (sec. 8.3.2
+ * Example 3: a cage's CL record and two subjects' LB records under one RELID); SENDIG 3.1 made
+ * {@code RELID} "unique value within a study" (EG-CG-W5R-1); under <b>SDTM</b> the rows sharing
+ * {@code (STUDYID, USUBJID, RELID)} (SDTMIG 3.4 sec. 8.2).</li>
  * </ul>
  *
  * <p>
@@ -42,9 +44,10 @@ public enum MergeStandard
     SEND,
 
     /**
-     * SEND under SENDIG 3.0: read as {@link #SEND} in every respect but one — a {@code RELREC}
-     * relationship is scoped to its subject or pool, {@code (STUDYID, USUBJID or POOLID, RELID)}
-     * ({@link #relidIsStudyWide}; EG-CG-W5R-1).
+     * SEND under SENDIG 3.0: read as {@link #SEND} in every respect but one — inside a
+     * {@code RELREC} relationship two subject rows relate only within one {@code USUBJID} (two pool
+     * rows only within one {@code POOLID}); a pool row relates to every subject row
+     * ({@link #relatesWithinSubject}; EG-CG-W5R-1).
      */
     SEND_3_0,
 
@@ -147,18 +150,23 @@ public enum MergeStandard
 
 
     /**
-     * Whether a {@code RELREC} relationship is study-wide, the rows sharing
-     * {@code (STUDYID, RELID)} whatever subject or pool each names: SEND from SENDIG 3.1 on (OD-3).
-     * Under {@link #SEND_3_0} the {@code RELID} is unique within {@code USUBJID} (or
-     * {@code POOLID}) and under SDTM within the subject, so a relationship never spans two of them.
+     * Whether the rows of one SEND {@code RELREC} relationship ({@code (STUDYID, RELID)}) relate
+     * only within a subject: {@code true} for {@link #SEND_3_0}, whose {@code RELID} is unique
+     * within {@code USUBJID} (SENDIG 3.0 sec. 8.3.1) — two rows naming a {@code USUBJID} relate
+     * only when it is the same, two pool rows only when they name the same {@code POOLID}, and a
+     * pool row relates to the subject rows of its relationship (sec. 8.3.2 Example 3). From SENDIG
+     * 3.1 on every row of the relationship relates to every other (OD-3).
      *
-     * @param aCarriesPoolid
-     *            whether the RELREC carries a {@code POOLID} column — consulted for
-     *            {@link #UNKNOWN} only.
-     * @return {@code true} when the relationship is grouped by {@code (STUDYID, RELID)} alone.
+     * <p>
+     * ⚠ Named gap: with two different pools in one relationship, each pool row relates to every
+     * subject row of it; the subjects' pool membership ({@code POOLDEF}) could narrow that and is
+     * not read.
+     * </p>
+     *
+     * @return {@code true} under {@link #SEND_3_0} only.
      */
-    public boolean relidIsStudyWide(boolean aCarriesPoolid)
+    public boolean relatesWithinSubject()
     {
-        return this != SEND_3_0 && isSend(aCarriesPoolid);
+        return this == SEND_3_0;
     }
 }

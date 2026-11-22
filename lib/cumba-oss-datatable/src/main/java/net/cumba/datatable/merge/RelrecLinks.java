@@ -45,11 +45,14 @@ import org.jspecify.annotations.Nullable;
  * its record by every one of {@code USUBJID} and {@code POOLID} it populates — one of them for a
  * subject's or a pool's record, both when a row carries both (G7-R1 (a) applies under SEND too; the
  * grouping alone ignores the subject).</li>
- * <li><b>SENDIG 3.0</b> ({@link MergeStandard#SEND_3_0}, EG-CG-W5R-1): the 3.0 {@code RELID} is
- * unique within {@code USUBJID} (SENDIG 3.0 sec. 8.3), so a relationship is the rows sharing
- * {@code (STUDYID, USUBJID or POOLID, RELID)} — grouped as SDTM groups, by the row's first
- * populated subject identifier; each row still identifies its record as under SEND. Two animals
- * that reuse a {@code RELID} form two relationships, never one.</li>
+ * <li><b>SENDIG 3.0</b> ({@link MergeStandard#SEND_3_0}, EG-CG-W5R-1): grouped as under SEND, but
+ * the 3.0 {@code RELID} is unique within {@code USUBJID} (SENDIG 3.0 sec. 8.3.1), so two rows that
+ * both name a {@code USUBJID} link only when it is the same one, and two pool rows only when they
+ * name the same {@code POOLID}; a pool row links to the subject rows of its relationship (sec.
+ * 8.3.2 Example 3), and a row naming neither (a dataset-level row) links as under SEND. Two animals
+ * that reuse a {@code RELID} never pair each other's records
+ * ({@link MergeStandard#relatesWithinSubject}, whose named gap is two pools in one
+ * relationship).</li>
  * <li>A link is <b>record-level</b> when both of its rows carry an {@code IDVARVAL} (it joins the
  * records whose {@code IDVAR} column equals it), else <b>dataset-level</b> (it joins within the
  * subject on equal {@code IDVAR} values).</li>
@@ -319,9 +322,9 @@ public final class RelrecLinks
 
 
     /**
-     * {@link #scan(IDataTable, String)} under a known standard: SEND groups a relationship by
-     * {@code (STUDYID, RELID)} (OD-3), SDTM and SENDIG 3.0 by {@code (STUDYID, subject, RELID)}
-     * (G7-R1 (a), EG-CG-W5R-1).
+     * {@link #scan(IDataTable, String)} under a known standard: SEND (SENDIG 3.0 too) groups a
+     * relationship by {@code (STUDYID, RELID)} (OD-3, EG-CG-W5R-1), SDTM by
+     * {@code (STUDYID, subject, RELID)} (G7-R1 (a)).
      *
      * @param aRelrec
      *            the RELREC dataset.
@@ -392,9 +395,9 @@ public final class RelrecLinks
      * SEND groups a relationship by {@code (STUDYID, RELID)} and names each record by
      * {@code USUBJID} or {@code POOLID} (OD-3); SDTM groups by {@code (STUDYID, subject, RELID)},
      * the subject {@code USUBJID} when populated, else the first populated of {@code APID},
-     * {@code POOLID}, {@code SPDEVID} (G7-R1 (a)); {@link MergeStandard#SEND_3_0} groups as SDTM
-     * groups and names each record as SEND does (EG-CG-W5R-1); {@link MergeStandard#UNKNOWN} reads
-     * a RELREC carrying {@code POOLID} as SEND.
+     * {@code POOLID}, {@code SPDEVID} (G7-R1 (a)); {@link MergeStandard#SEND_3_0} groups as SEND
+     * and links two subject rows only within one {@code USUBJID} (EG-CG-W5R-1);
+     * {@link MergeStandard#UNKNOWN} reads a RELREC carrying {@code POOLID} as SEND.
      *
      * @param aRelrec
      *            the RELREC dataset.
@@ -454,7 +457,8 @@ public final class RelrecLinks
             return Links.empty();
         }
         boolean send = aStandard.isSend(cPool >= 0);
-        boolean studyWide = aStandard.relidIsStudyWide(cPool >= 0);
+        boolean withinSubject = aStandard.relatesWithinSubject();
+        int cUsubjid = cSubjects[0];
 
         // Group RELREC rows into relationships, each component its key identity (JKM R5).
         Map<GroupKey, List<Long>> groups = new LinkedHashMap<>();
@@ -466,7 +470,7 @@ public final class RelrecLinks
             {
                 continue;
             }
-            Object subject = studyWide ? "" : subjectOf(aRelrec, cSubjects, rr).groupKey();
+            Object subject = send ? "" : subjectOf(aRelrec, cSubjects, rr).groupKey();
             GroupKey key = new GroupKey(keyCell(aRelrec, cStudy, rr), subject, relid);
             groups.computeIfAbsent(key, _ -> new ArrayList<>()).add(rr);
         }
@@ -497,6 +501,10 @@ public final class RelrecLinks
                             && !aSelectedRdomains.contains(rdom.toUpperCase(Locale.ROOT)))
                     {
                         continue; // selection push-down: an unselected domain is never joined
+                    }
+                    if (withinSubject && !relateUnderSend30(aRelrec, cUsubjid, cPool, lrr, rrr))
+                    {
+                        continue; // SENDIG 3.0: RELID is unique within USUBJID
                     }
                     String srcIdvar = cell(aRelrec, cIdvar, lrr);
                     String tgtIdvar = cell(aRelrec, cIdvar, rrr);
@@ -532,6 +540,32 @@ public final class RelrecLinks
             domains.add(new DomainLinks(e.getKey(), e.getValue()));
         }
         return new Links(send, domains, List.copyOf(mixed), relationship);
+    }
+
+
+    /**
+     * Whether two rows of one SENDIG 3.0 relationship relate ({@link MergeStandard#SEND_3_0}): two
+     * rows naming a {@code USUBJID} only when it is the same (its {@code RELID} is unique within
+     * {@code USUBJID}, sec. 8.3.1), two pool rows only when they name the same {@code POOLID}; a
+     * pool row and a subject row relate (sec. 8.3.2 Example 3), as does a row naming neither.
+     */
+    private static boolean relateUnderSend30(IDataTable aRelrec, int aCUsubjid, int aCPool,
+            long aLeft, long aRight)
+    {
+        boolean leftSubject = isNonBlank(cell(aRelrec, aCUsubjid, aLeft));
+        boolean rightSubject = isNonBlank(cell(aRelrec, aCUsubjid, aRight));
+        if (leftSubject && rightSubject)
+        {
+            return keyCell(aRelrec, aCUsubjid, aLeft).equals(keyCell(aRelrec, aCUsubjid, aRight));
+        }
+        if (leftSubject || rightSubject)
+        {
+            return true;
+        }
+        boolean leftPool = isNonBlank(cell(aRelrec, aCPool, aLeft));
+        boolean rightPool = isNonBlank(cell(aRelrec, aCPool, aRight));
+        return !(leftPool && rightPool)
+                || keyCell(aRelrec, aCPool, aLeft).equals(keyCell(aRelrec, aCPool, aRight));
     }
 
 
