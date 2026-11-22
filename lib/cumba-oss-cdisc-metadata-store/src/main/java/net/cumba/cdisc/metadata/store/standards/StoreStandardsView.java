@@ -544,6 +544,8 @@ public final class StoreStandardsView implements StandardsView
 
     private static final String VAR_SPDEVID = "SPDEVID";
 
+    private static final String VAR_POOLID = "POOLID";
+
     /**
      * The identifiers SDTMIG-AP 1.0 §2.1 names as applicable to study subjects only, which leave
      * every {@code AP--} walk ({@link #placeAssociatedPersonsIdentifiers}).
@@ -1437,7 +1439,7 @@ public final class StoreStandardsView implements StandardsView
         }
 
         // Step 2 — Class resolution (SUPPQUAL short-circuit, IG class name, custom-domain ladder).
-        // Identical to buildResolvedSdtm.
+        // Identical to buildResolvedSdtm except the SUPPQUAL branch (MCO-D1).
         String className;
         boolean isCustom;
         if (DOMAIN_SUPPQUAL.equals(effectiveDomain))
@@ -1921,11 +1923,14 @@ public final class StoreStandardsView implements StandardsView
      * {@link #resolveSuppQualVariables} cascade, unchanged.
      *
      * <p>
-     * An {@code SQAP--} walk (MCO-D13) drops {@code SPDEVID} — a subject-only identifier absent
-     * from AP structures (SDTMIG-AP 1.0 §2.1) — and takes its {@code APID} from the ASSOCIATED
-     * PERSONS class as every {@code SQAP--} walk does ({@link #mergeAssociatedPersonsIdentifiers}:
-     * the class's attributes, placed after {@code USUBJID}, which is the Model SUPPQUAL's place
-     * too); the Model's own {@code APID} row stays only when that class is unreachable.
+     * An {@code SQAP--} walk (MCO-D13) drops {@code SPDEVID} and {@code POOLID} — variables only
+     * applicable to study subjects, absent from AP structures (SDTMIG-AP 1.0 §2.1; {@code POOLID}
+     * identifies a pool of subjects, a pool of associated persons is an {@code APID}, and the
+     * guide's {@code sqapae} / {@code sqapmh} examples print neither) — and takes its {@code APID}
+     * from the ASSOCIATED PERSONS class as every {@code SQAP--} walk does
+     * ({@link #mergeAssociatedPersonsIdentifiers}: the class's attributes, placed after
+     * {@code USUBJID}, which is the Model SUPPQUAL's place too); the Model's own {@code APID} row
+     * stays only when that class is unreachable.
      * </p>
      */
     private List<StandardVariable> resolveSuppQualModelVariables(String aWildcardDomain,
@@ -1943,11 +1948,11 @@ public final class StoreStandardsView implements StandardsView
         {
             return base;
         }
-        List<StandardVariable> subjectFree = withoutName(base, VAR_SPDEVID);
+        List<StandardVariable> subjectFree = withoutName(withoutName(base, VAR_SPDEVID),
+                VAR_POOLID);
         List<StandardVariable> merged = mergeAssociatedPersonsIdentifiers(
                 withoutName(subjectFree, VAR_APID), aWildcardDomain);
-        return indexOfName(merged, VAR_APID) >= 0 ? merged
-                : mergeAssociatedPersonsIdentifiers(subjectFree, aWildcardDomain);
+        return indexOfName(merged, VAR_APID) >= 0 ? merged : subjectFree;
     }
 
 
