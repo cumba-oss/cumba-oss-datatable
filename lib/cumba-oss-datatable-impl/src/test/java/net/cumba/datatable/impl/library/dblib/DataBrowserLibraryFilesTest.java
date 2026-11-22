@@ -295,4 +295,56 @@ class DataBrowserLibraryFilesTest
         DataBrowserLibraryFiles.write(DataBrowserLibraryBean.builder().name("L").build(), out);
         assertTrue(out.size() > 0);
     }
+
+    // ==================== the identity key (review RV-T2a LOW-2) ====================
+
+
+    /**
+     * A folder reached through a symbolic link and directly is one source: the key of an existing
+     * file is its real path (on a case-insensitive file system a name in another case meets the
+     * same way).
+     */
+    @Test
+    void anExistingFileIsKeyedByItsRealPath(
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path aDir)
+        throws IOException
+    {
+        java.nio.file.Path real = java.nio.file.Files.createDirectories(aDir.resolve("sdtm"));
+        java.nio.file.Files.writeString(real.resolve("ae.xpt"), "x");
+        java.nio.file.Path link;
+        try
+        {
+            link = java.nio.file.Files.createSymbolicLink(aDir.resolve("linked"), real);
+        }
+        catch (UnsupportedOperationException | IOException ex)
+        {
+            org.junit.jupiter.api.Assumptions.abort("no symbolic links here: " + ex);
+            return;
+        }
+
+        assertEquals(DataBrowserLibraryFiles.identityKey(real.resolve("ae.xpt").toUri()),
+                DataBrowserLibraryFiles.identityKey(link.resolve("ae.xpt").toUri()));
+        assertEquals(DataBrowserLibraryFiles.identityKey(real.toUri()),
+                DataBrowserLibraryFiles.identityKey(link.toUri()));
+        assertEquals(DataBrowserLibraryFiles.identityKey(URI.create(real.toUri() + "ae.xpt#AE")),
+                DataBrowserLibraryFiles.identityKey(URI.create(link.toUri() + "ae.xpt#AE")),
+                "the fragment is kept");
+        String json = "{\"version\":2,\"name\":\"L\",\"groups\":[{\"name\":\"A\",\"sources\":"
+                + "[{\"uri\":\"" + real.resolve("ae.xpt").toUri() + "\"},{\"uri\":\""
+                + link.resolve("ae.xpt").toUri() + "\"}]}]}";
+        String refused = refusal(json);
+        assertTrue(refused.contains("ae.xpt is listed twice, in the group A and in the group A"),
+                refused);
+    }
+
+
+    /** A file that does not exist keeps the lexical key: absolute, normalized. */
+    @Test
+    void aMissingFileKeepsTheLexicalKey()
+    {
+        String lexical = java.nio.file.Path.of(URI.create("file:/studies/s1/ae.xpt"))
+                .toAbsolutePath().toUri() + "#AE";
+        assertEquals(lexical,
+                DataBrowserLibraryFiles.identityKey(URI.create("file:/studies/s1/x/../ae.xpt#AE")));
+    }
 }

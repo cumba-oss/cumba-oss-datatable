@@ -196,7 +196,10 @@ public final class DataBrowserLibraryFiles
     /**
      * The key two source URIs are the same member by: a {@code file:} URI as its absolute,
      * normalized path's URI (so {@code file:/a} and {@code file:///a} meet) plus its fragment, any
-     * other URI normalized.
+     * other URI normalized. A file that exists is keyed by its <b>real</b> path, so a folder
+     * reached once through a symbolic link and once directly, or named in another case on a
+     * case-insensitive file system (NTFS, APFS), is one source (review RV-T2a LOW-2); a file that
+     * cannot be resolved keeps the lexical key.
      *
      * @param aUri
      *            a source or member URI.
@@ -212,7 +215,7 @@ public final class DataBrowserLibraryFiles
                 String raw = aUri.toString();
                 URI file = fragment == null ? aUri
                         : new URI(raw.substring(0, raw.length() - fragment.length() - 1));
-                String path = Path.of(file).toAbsolutePath().normalize().toUri().toString();
+                String path = realOrNormalized(Path.of(file)).toUri().toString();
                 return fragment == null ? path : path + "#" + fragment;
             }
             catch (URISyntaxException | RuntimeException ex)
@@ -222,6 +225,22 @@ public final class DataBrowserLibraryFiles
             }
         }
         return aUri.normalize().toString();
+    }
+
+
+    /** The real path of an existing file, else the absolute, normalized one. */
+    private static Path realOrNormalized(Path aPath)
+    {
+        Path absolute = aPath.toAbsolutePath().normalize();
+        try
+        {
+            return absolute.toRealPath();
+        }
+        catch (IOException | SecurityException ex)
+        {
+            // not there (yet), or not to be resolved: the lexical key, as before
+            return absolute;
+        }
     }
 
 
