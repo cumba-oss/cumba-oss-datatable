@@ -27,12 +27,18 @@ import org.junit.jupiter.api.io.TempDir;
  * one only as a <b>text cell</b> &mdash; {@code pandas.DataFrame.to_excel} writes {@code inf}, an R
  * frame {@code Inf} / {@code NaN}. Such a cell is {@link MissingValue#NAN},
  * {@link MissingValue#POS_INF} or {@link MissingValue#NEG_INF} in a numeric column, and in the
- * type-guessing sample it is no evidence either way, as the text {@code NA} is.
+ * type-guessing sample it is evidence of a number (owner, 2026-11-22: <i>"yes agreed as
+ * recommended"</i>, IF-C6 amended; the CSV rule for an unquoted token, a sheet having no quoting),
+ * so a column of nothing but text tokens and blanks types DOUBLE. It is the only text that counts:
+ * a numeric-looking text such as {@code "0001"} still types its column STRING.
  *
  * <p>
  * Until this plan ANY text cell in the sample typed its column STRING, so a numeric column holding
  * one token reopened as text; past the sample text {@code NaN} was {@code MIS} (ruling BNM E5),
  * {@code Infinity} {@code MIS_ERROR} (RVS OQ2) and {@code Inf} {@code MIS_ERROR} as unparseable.
+ * From 2026-11-19 to 2026-11-22 a token was no evidence either way, as the text {@code NA} is, so a
+ * column of only tokens - what the XLSX exporter writes for an all-NaN numeric column - reopened as
+ * text.
  * </p>
  */
 class ExcelNonFiniteTokenTest
@@ -108,21 +114,67 @@ class ExcelNonFiniteTokenTest
     }
 
 
-    /** No evidence either way: a column of nothing but tokens keeps the STRING default. */
+    /**
+     * A text token is numeric evidence (owner, 2026-11-22): a column of nothing but text tokens,
+     * blank cells and the text {@code NA} types DOUBLE, every token its kind. It was the STRING
+     * default, the tokens present text.
+     */
     @Test
-    void aColumnOfOnlyTokensIsTheCharacterDefault() throws Exception
+    void aColumnOfOnlyTokensTypesDoubleWithTheKinds() throws Exception
     {
         URI uri = write(s ->
         {
             text(s, 1, "Inf");
             text(s, 2, "NaN");
+            text(s, 3, "NA");
+            s.createRow(4).createCell(0).setBlank();
+            text(s, 5, " -infinity ");
+            text(s, 6, "nan");
+        });
+
+        IDataTable table = provider.provide(uri, ExcelProviderSupplier.FI_XLSX);
+
+        assertEquals(DataValueType.DOUBLE, table.getMetaData().getColumn(0).getType());
+        assertAll(() -> assertSame(MissingValue.POS_INF, table.getValue(0, 0), "Inf"),
+                () -> assertSame(MissingValue.NAN, table.getValue(1, 0), "NaN"),
+                () -> assertSame(MissingValue.MIS, table.getValue(2, 0), "NA"),
+                () -> assertSame(MissingValue.MIS, table.getValue(3, 0), "blank"),
+                () -> assertSame(MissingValue.NEG_INF, table.getValue(4, 0), "padded -infinity"),
+                () -> assertSame(MissingValue.NAN, table.getValue(5, 0), "nan"));
+    }
+
+
+    /** <i>Pin</i>: a token is the only text that counts - a numeric-looking text still vetoes. */
+    @Test
+    void aNumericLookingTextBesideATokenStaysText() throws Exception
+    {
+        URI uri = write(s ->
+        {
+            text(s, 1, "NaN");
+            text(s, 2, "0001");
         });
 
         IDataTable table = provider.provide(uri, ExcelProviderSupplier.FI_XLSX);
 
         assertEquals(DataValueType.STRING, table.getMetaData().getColumn(0).getType());
-        assertEquals("Inf", table.getValue(0, 0));
-        assertEquals("NaN", table.getValue(1, 0));
+        assertEquals("NaN", table.getValue(0, 0));
+        assertEquals("0001", table.getValue(1, 0));
+    }
+
+
+    /** <i>Pin</i>: a column of only the text NA and blanks, no token, keeps the STRING default. */
+    @Test
+    void aColumnWithoutATokenOrNumberKeepsTheCharacterDefault() throws Exception
+    {
+        URI uri = write(s ->
+        {
+            text(s, 1, "NA");
+            text(s, 2, "");
+        });
+
+        IDataTable table = provider.provide(uri, ExcelProviderSupplier.FI_XLSX);
+
+        assertEquals(DataValueType.STRING, table.getMetaData().getColumn(0).getType());
     }
 
 

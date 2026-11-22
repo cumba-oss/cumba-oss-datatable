@@ -657,7 +657,8 @@ public class ExcelTableProvider extends AbstractDataTableProvider
     /**
      * The type of each column, from the sampled rows: {@link DataValueType#DOUBLE} when no sampled
      * cell vetoes a number ({@link ExcelRow#isNumberOrMissing}) <b>and</b> at least one sampled
-     * cell is a real number ({@link ExcelRow#isNumber}), otherwise {@link DataValueType#STRING}.
+     * cell is a real number ({@link ExcelRow#isNumber}) or a text cell spelling a NaN / infinity
+     * token ({@link ExcelRow#isNumberToken}), otherwise {@link DataValueType#STRING}.
      * <p>
      * A column with no evidence either way - every sampled cell absent, {@code BLANK}, a numeric
      * cell whose stored value is blank, or {@link Unreadable}, and a header-only sheet - is
@@ -669,6 +670,17 @@ public class ExcelTableProvider extends AbstractDataTableProvider
      * blank text is {@code ""}, spaces only, or a formula whose cached result is {@code ""}); an
      * error cell is no evidence either way (CX-D48). A present {@code 0}, even under a zero-hiding
      * format, is evidence of a number.
+     * <p>
+     * A text cell holding exactly a NaN / infinity token ({@code NaN}, {@code Inf}, {@code -Inf},
+     * {@code Infinity}, ... in any case, {@link MissingValue#forNumberToken(CharSequence)}) is
+     * evidence of a number too (owner, 2026-11-22: <i>"yes agreed as recommended"</i>; it follows
+     * the CSV rule for an unquoted token, and a sheet has no quoting, so every text cell counts):
+     * Excel has no infinity and no NaN, so text is the only way a sheet holds one, and the XLSX
+     * exporter writes the kinds of a numeric column as exactly such text cells. A column of only
+     * tokens and blanks therefore types {@code DOUBLE} and reads the kinds; as no evidence it kept
+     * the {@code STRING} default and an exported all-NaN column reopened as present text. This is
+     * the one text cell that counts as numeric evidence: a numeric-looking text such as
+     * {@code "0001"} still does not ({@link ExcelRow#isNumberOrMissing}).
      * <p>
      * The types come from the sample only and are never revised: a column empty for the whole
      * sample and numeric after it is {@code STRING}, its numbers read as text
@@ -691,7 +703,7 @@ public class ExcelTableProvider extends AbstractDataTableProvider
                     possiblyDouble = false;
                     break;
                 }
-                sawNumericEvidence |= row.isNumber(i);
+                sawNumericEvidence |= row.isNumber(i) || row.isNumberToken(i);
             }
 
             if (possiblyDouble && sawNumericEvidence)
@@ -1436,8 +1448,8 @@ public class ExcelTableProvider extends AbstractDataTableProvider
          * <i>"yes stay an error."</i> - an overflow is no source infinity).</li>
          * </ul>
          * Text past the sample that parses keeps its number: {@link #isNumberOrMissing} keeps a
-         * text cell out of the sample's evidence (see there), but a column the sample did type
-         * {@code DOUBLE} loses nothing a later text cell spells.
+         * numeric-looking text cell out of the sample's evidence (see there), but a column the
+         * sample did type {@code DOUBLE} loses nothing a later text cell spells.
          */
         Object numericCell(int aColumn)
         {
@@ -1613,7 +1625,8 @@ public class ExcelTableProvider extends AbstractDataTableProvider
             // error cell, blank text and the text NA (owner ruling CX-D48, 2026-11-10: a missing
             // value is not evidence of text, and an error cell is evidence of nothing) - and a
             // text cell spelling a NaN / infinity token, which is a missing kind of a numeric
-            // column and the only way a sheet holds one (owner rulings IF-D4, 2026-11-15).
+            // column and the only way a sheet holds one (owner rulings IF-D4, 2026-11-15); such a
+            // cell is even evidence FOR a number (isNumberToken, owner 2026-11-22).
             return val == null || val instanceof Number || val instanceof Unreadable
                     || val instanceof ErrorCell || isBlankText(val) || isNaText(val)
                     || isNumberTokenText(val);
@@ -1623,11 +1636,22 @@ public class ExcelTableProvider extends AbstractDataTableProvider
         /**
          * Whether a present cell value is text spelling a NaN / infinity token
          * ({@link MissingValue#forNumberToken(CharSequence)}): in a numeric column its missing
-         * kind, and in the type-guessing sample no evidence either way.
+         * kind, and in the type-guessing sample evidence of a number ({@link #isNumberToken}).
          */
-        private static boolean isNumberTokenText(Object aValue)
+        private static boolean isNumberTokenText(@Nullable Object aValue)
         {
             return aValue instanceof String text && MissingValue.forNumberToken(text) != null;
+        }
+
+
+        /**
+         * Whether the cell is a text cell spelling a NaN / infinity token - evidence of a number in
+         * the type-guessing sample, as a real number is (owner, 2026-11-22: only a number column
+         * holds one, and the exporter writes the kinds so; {@code determineTypes}).
+         */
+        boolean isNumberToken(int aColumn)
+        {
+            return isNumberTokenText(values[aColumn]);
         }
 
 

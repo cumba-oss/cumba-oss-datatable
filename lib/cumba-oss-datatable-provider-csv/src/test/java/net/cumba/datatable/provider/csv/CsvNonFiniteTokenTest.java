@@ -24,7 +24,8 @@ import org.junit.jupiter.api.io.TempDir;
  * {@code -Inf}, {@code Infinity} ... in any case &mdash; as R ({@code Inf}, {@code NaN}) and pandas
  * ({@code inf}, {@code nan}) write them &mdash; is {@link MissingValue#NAN},
  * {@link MissingValue#POS_INF} or {@link MissingValue#NEG_INF}, and in the type-guessing sample it
- * is no evidence either way, as an unquoted {@code NA} is. A <b>quoted</b> token is text (owner,
+ * is evidence of a number (owner, 2026-11-22: <i>"yes agreed as recommended"</i>, IF-C6 amended),
+ * so a column of nothing but tokens and blanks types DOUBLE. A <b>quoted</b> token is text (owner,
  * 2026-11-17: <i>"quoted means text"</i>): it types its column STRING inside the sample and is
  * {@code MIS_ERROR} past it. A literal that merely overflows ({@code 1e400}) stays
  * {@code MIS_ERROR} (owner ruling IF-Q3, 2026-11-16).
@@ -33,6 +34,8 @@ import org.junit.jupiter.api.io.TempDir;
  * Until this plan {@code Inf} / {@code inf} in the sample typed the whole column STRING (they are
  * no number to {@code Double.parseDouble}), so an exported numeric column holding one reopened as
  * text; past the sample {@code NaN} was {@code MIS}, every infinity spelling {@code MIS_ERROR}.
+ * From 2026-11-19 to 2026-11-22 a token was no evidence either way, as {@code NA} is, so a column
+ * of only tokens - what the CSV exporter writes for an all-NaN numeric column - reopened as text.
  * </p>
  */
 class CsvNonFiniteTokenTest
@@ -60,7 +63,7 @@ class CsvNonFiniteTokenTest
 
     /** IF-R9: the tokens sit INSIDE the sample, beside numbers: the column types DOUBLE. */
     @Test
-    void tokensInTheSampleAreNoEvidenceAndReadAsTheirKinds() throws Exception
+    void tokensInTheSampleReadAsTheirKinds() throws Exception
     {
         IDataTable table = load("S,N\n" //
                 + "a,1.5\n" //
@@ -89,11 +92,52 @@ class CsvNonFiniteTokenTest
     }
 
 
-    /** No evidence either way: a column of nothing but tokens keeps the STRING default. */
+    /**
+     * A token is numeric evidence (owner, 2026-11-22): a column of nothing but tokens, blanks and
+     * the other missing values types DOUBLE, every token its kind. It was the STRING default, the
+     * tokens present text.
+     */
     @Test
-    void aColumnOfOnlyTokensIsTheCharacterDefault() throws Exception
+    void aColumnOfOnlyTokensTypesDoubleWithTheKinds() throws Exception
     {
-        IDataTable table = load("S,N\na,Inf\nb,NaN\nc,\n");
+        IDataTable table = load("S,N,M\n" //
+                + "a,Inf,NaN\n" //
+                + "b,NaN,NA\n" //
+                + "c,,.\n" //
+                + "d,-infinity,nan\n" //
+                + "e,+Inf,\n");
+
+        assertSame(DataValueType.DOUBLE, table.getMetaData().getColumn(1).getType(),
+                "tokens and a blank");
+        assertSame(DataValueType.DOUBLE, table.getMetaData().getColumn(2).getType(),
+                "tokens beside NA, a blank and a dot");
+        assertAll(() -> assertSame(MissingValue.POS_INF, table.getValue(0, 1), "Inf"),
+                () -> assertSame(MissingValue.NAN, table.getValue(1, 1), "NaN"),
+                () -> assertSame(MissingValue.MIS, table.getValue(2, 1), "blank"),
+                () -> assertSame(MissingValue.NEG_INF, table.getValue(3, 1), "-infinity"),
+                () -> assertSame(MissingValue.POS_INF, table.getValue(4, 1), "+Inf"),
+                () -> assertSame(MissingValue.NAN, table.getValue(0, 2), "NaN"),
+                () -> assertSame(MissingValue.MIS, table.getValue(1, 2), "NA"),
+                () -> assertSame(MissingValue.MIS, table.getValue(2, 2), "."),
+                () -> assertSame(MissingValue.NAN, table.getValue(3, 2), "nan"));
+    }
+
+
+    /** <i>Pin</i>: a column of only NA, blanks and dots, no token, keeps the STRING default. */
+    @Test
+    void aColumnWithoutATokenOrNumberKeepsTheCharacterDefault() throws Exception
+    {
+        IDataTable table = load("S,N\na,NA\nb,\nc,.\n");
+
+        assertSame(DataValueType.STRING, table.getMetaData().getColumn(1).getType());
+    }
+
+
+    /** K7c: a column of only QUOTED tokens is text - the quote, not the token, decides. */
+    @Test
+    void aColumnOfOnlyQuotedTokensIsText() throws Exception
+    {
+        IDataTable table = load("S,N\na,\"Inf\"\nb,\"NaN\"\n");
 
         assertSame(DataValueType.STRING, table.getMetaData().getColumn(1).getType());
         assertEquals("Inf", table.getValue(0, 1));

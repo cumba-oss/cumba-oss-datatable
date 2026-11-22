@@ -710,7 +710,9 @@ public class CsvTableProvider extends AbstractDataTableProvider
      * sentinel or an unquoted {@code NA} (CX-D48), and every column of a header-only file - is
      * {@link DataValueType#STRING}: the default type of a column with no value is Char (owner,
      * 2026-10-16: <i>"agree to Char as default type."</i>; the XLSX provider follows the same rule
-     * since {@code PLAN-bugfix-empty-column-type}).
+     * since {@code PLAN-bugfix-empty-column-type}). An unquoted NaN / infinity token
+     * ({@link CsvRecord#getUnquotedNumberToken}) is numeric evidence, so a column of only tokens
+     * and blanks is {@link DataValueType#DOUBLE} (owner, 2026-11-22).
      *
      * @param aRowBlock
      *            the row block used to determine the column type of the columns.
@@ -771,11 +773,17 @@ public class CsvTableProvider extends AbstractDataTableProvider
                 // a numeric column and turn every number in it into text.
                 //
                 // ⚠ An unquoted NaN / infinity token (NaN, Inf, -Infinity, ... as R and pandas
-                // write them) is a missing kind of a numeric column and so no evidence either way
-                // as well (owner rulings IF-D4, 2026-11-15): Inf used to veto a numeric column,
-                // so an exported column holding one reopened as text.
+                // write them, and as the CSV exporter writes the kinds NAN / POS_INF / NEG_INF of
+                // a numeric column) IS numeric evidence (owner, 2026-11-22: "yes agreed as
+                // recommended", PLAN-feature-infinity-missing-values IF-C6 amended): only a number
+                // column holds one, so a column of nothing but tokens (and blanks) types DOUBLE
+                // and every token reads as its missing kind. As "no evidence" (IF-D4's first
+                // reading) such a column kept the STRING default, so an exported all-NaN column
+                // reopened as present text "NaN". isDoubleOrMissing accepts the unquoted token;
+                // a quoted one is text (K7c above). The cost the owner took: a character column
+                // whose whole sample is tokens types DOUBLE.
                 boolean blankOrDot = CDT.isBlankOrNull(cell) || row.getUnquotedMissing(i) != null
-                        || row.isUnquotedNa(i) || row.getUnquotedNumberToken(i) != null;
+                        || row.isUnquotedNa(i);
                 if (!blankOrDot)
                 {
                     sawNumericEvidence = true;

@@ -48,9 +48,16 @@ and Apache POI.
   has no infinity and no NaN, so a sheet holds one only as a text cell: in a
   numeric column the text `NaN`, `Inf`, `-Inf`, `+Inf`, `Infinity`,
   `+Infinity` or `-Infinity` (any case; pandas writes `inf`) reads as
-  `MissingValue.NAN`, `POS_INF` or `NEG_INF`, and for type inference such a
-  cell is no evidence. A number that merely overflows a double (a stored
-  `1E+400`, the text `1e400`) is no infinity and stays `MIS_ERROR`.
+  `MissingValue.NAN`, `POS_INF` or `NEG_INF`. For type inference such a text
+  cell is **numeric evidence** (owner, 2026-11-22; the CSV rule for an
+  unquoted token — a sheet has no quoting, so every text cell holding exactly
+  a token counts): a column of nothing but tokens and blanks types `DOUBLE`,
+  so an all-NaN column written as text `NaN` cells reopens as a numeric
+  column of `NAN`. It is the only text that counts — a numeric-looking text
+  such as `0001` still types its column `STRING`. The cost taken: a character
+  column whose whole sample is token text types `DOUBLE`. A number that
+  merely overflows a double (a stored `1E+400`, the text `1e400`) is no
+  infinity and stays `MIS_ERROR`.
 - **Number formats** (`PLAN-xlsx-format-catalog`): a numeric column whose
   sampled data cells all carry the same Excel number format gets the SAS
   display format `ExcelFormatMapping` maps it to, and its values are converted
