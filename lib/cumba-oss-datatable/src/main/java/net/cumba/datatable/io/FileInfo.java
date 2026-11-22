@@ -61,8 +61,10 @@ public class FileInfo
     private static final Map<String, Optional<Pattern>> PATTERNS = new ConcurrentHashMap<>();
 
     /**
-     * Create a combined FileInfo that matches all elements that would match at least one of the
-     * given {@link FileInfo}s.
+     * {@link #createCombined(List, String)} without a description prefix: a combined FileInfo that
+     * matches all elements that would match at least one of the given {@link FileInfo}s that are
+     * {@link #offeredForFiles offered for files}; a type that is not opened from a file, and a
+     * folder-type info (blank extension), is left out.
      *
      * @param aFileInfos
      *            the list of file infos to combine.

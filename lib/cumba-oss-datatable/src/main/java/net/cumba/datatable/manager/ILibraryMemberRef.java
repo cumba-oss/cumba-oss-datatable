@@ -24,9 +24,9 @@ public interface ILibraryMemberRef
 
 
     /**
-     * Returns the name of the library.
+     * Returns the name of the referenced member (not of its library).
      *
-     * @return the name of the library.
+     * @return the name of the member.
      */
     String getName();
 

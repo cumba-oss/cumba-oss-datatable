@@ -494,6 +494,62 @@ class StoreStandardsViewTest
     }
 
 
+    /**
+     * BACKLOG / LOW batch B16: ADaMIG 1.3 publishes a {@code TIME-TO-EVENT} structure with no
+     * variable set (measured on the real store: {@code TTE}, 0 variable sets). Declared first, it
+     * used to supply the whole TTE tier, so ADaM-TTE 1.0's {@code BDS for TTE} (its subclass from
+     * {@code SUBCLASS_OVERRIDES}) was never consulted. An empty structure is no description: the
+     * first declared product that publishes a variable at the level governs it, whatever the
+     * declaration order; and with only empty structures there the first declared one still does.
+     */
+    @Test
+    void anEmptyStructureNeverGovernsATierAnotherProductDescribes()
+    {
+        String tte = "standards/adam/adam-tte-1-0";
+        StoredProduct ig = StoredProduct.builder().key(ADAMIG).version("1-3")
+                .dataStructures(List.of(
+                        structure("BDS", AdamDataStructureDetector.BDS, null,
+                                v("PARAMCD", "1", "Req", "x")),
+                        new StoredDataStructure("TTE", "TTE", "3", AdamDataStructureDetector.BDS,
+                                AdamSubclassDetector.TIME_TO_EVENT, List.of(), null)))
+                .build();
+        StoredProduct tteProduct = StoredProduct.builder().key(tte).version("1-0")
+                .dataStructures(List.of(structure("BDS for TTE", AdamDataStructureDetector.BDS,
+                        null, v("CNSR", "1", "Req", "x"))))
+                .build();
+        List<String> tteToken = List.of(AdamSubclassDetector.TIME_TO_EVENT);
+        for (List<DeclaredAdamProduct> order : List.of(
+                List.of(new DeclaredAdamProduct(ADAMIG, ig),
+                        new DeclaredAdamProduct(tte, tteProduct)),
+                List.of(new DeclaredAdamProduct(tte, tteProduct),
+                        new DeclaredAdamProduct(ADAMIG, ig))))
+        {
+            StoreStandardsView view = new StoreStandardsView("adamig", "1-3", null, null, order,
+                    null, null, null);
+            List<GoverningTier> tiers = view.governingTiers(AdamDataStructureDetector.BDS,
+                    tteToken);
+            assertEquals(2, tiers.size(), order.get(0).cacheKey() + " first");
+            assertEquals(AdamSubclassDetector.TIME_TO_EVENT, tiers.get(0).subClass());
+            assertEquals(tte, tiers.get(0).cacheKey(),
+                    order.get(0).cacheKey() + " first: ADaM-TTE 1.0 governs the TTE tier");
+            assertEquals(ADAMIG, tiers.get(1).cacheKey(), "the IG's BDS is the base");
+            assertEquals(List.of("CNSR", "PARAMCD"),
+                    view.requiredForStructure(AdamDataStructureDetector.BDS, tteToken));
+        }
+
+        StoredProduct emptyToo = StoredProduct.builder().key(tte).version("1-0")
+                .dataStructures(List.of(new StoredDataStructure("BDS for TTE", "BDS for TTE", "1",
+                        AdamDataStructureDetector.BDS, null, List.of(), null)))
+                .build();
+        StoreStandardsView bothEmpty = new StoreStandardsView("adamig", "1-3", null, null, List
+                .of(new DeclaredAdamProduct(ADAMIG, ig), new DeclaredAdamProduct(tte, emptyToo)),
+                null, null, null);
+        assertEquals(ADAMIG,
+                bothEmpty.governingTiers(AdamDataStructureDetector.BDS, tteToken).get(0).cacheKey(),
+                "no product describes the level: the first declared one keeps it");
+    }
+
+
     @Test
     void theAdamWalkReadsTheNamedStructureElseTheDeclaredClassElseBds()
     {

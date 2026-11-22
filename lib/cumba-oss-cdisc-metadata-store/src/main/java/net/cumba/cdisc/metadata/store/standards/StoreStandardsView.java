@@ -874,7 +874,7 @@ public final class StoreStandardsView implements StandardsView
      * <p>
      * ⭐ <b>Specificity is the primary key; the user's product order is only the tie-break among
      * equal specificity</b> (plan Phase 8). Each tier is therefore supplied by exactly one product
-     * — {@link #tierAt} picks the first declared product publishing anything at that level — but
+     * — {@link #tierAt} picks the first declared product publishing a variable at that level — but
      * <em>different</em> tiers may come from different products, which is the whole point: a
      * supplement's specialisation governs even when the base product is declared first.
      * </p>
@@ -924,8 +924,15 @@ public final class StoreStandardsView implements StandardsView
 
     /**
      * The tier for one specificity level: the structures at that level published by the <b>first
-     * declared product</b> that publishes any, or {@code null} when no pooled structure sits at the
-     * level.
+     * declared product</b> that publishes any with a variable (else by the first declared product
+     * that publishes any), or {@code null} when no pooled structure sits at the level.
+     *
+     * <p>
+     * ⚠ An empty structure is no description: ADaMIG 1.3 publishes a {@code TIME-TO-EVENT}
+     * structure with no variable set, and as the first declared product it used to supply the whole
+     * TTE tier, so {@code -mp adam/adamig-1-3,adam/adam-tte-1-0} never consulted ADaM-TTE 1.0's
+     * variables (BACKLOG, LOW batch B16). It loses the tie-break to a product that publishes one.
+     * </p>
      *
      * <p>
      * ⚠⚠ <b>This is where ruling 1 lives after Phase 8.</b> Product order no longer decides which
@@ -957,17 +964,30 @@ public final class StoreStandardsView implements StandardsView
         {
             return null;
         }
-        Map.Entry<String, List<SourcedStructure>> winner = byProduct.entrySet().iterator().next();
+        // A product whose structures at this level publish no variable describes nothing there
+        // (ADaMIG 1.3 publishes an empty TTE, so declared before ADaM-TTE 1.0 it hid that
+        // product's whole TTE tier): the first declared product that publishes a variable at the
+        // level governs it, the first declared one only when none does.
+        Map.Entry<String, List<SourcedStructure>> winner = byProduct.entrySet().stream()
+                .filter(e -> e.getValue().stream().anyMatch(StoreStandardsView::publishesVariables))
+                .findFirst().orElse(byProduct.entrySet().iterator().next());
         if (byProduct.size() > 1)
         {
             LOGGER.log(System.Logger.Level.INFO,
                     "{0} declared products publish an equally-specific data structure (subClass "
-                            + "{1}); {2} governs it by declaration order and {3} is not consulted "
-                            + "at that specificity",
+                            + "{1}); {2} governs it by declaration order (the first that publishes "
+                            + "a variable there) and {3} is not consulted at that specificity",
                     byProduct.size(), aSubClass != null ? aSubClass : "<base>", winner.getKey(),
-                    byProduct.keySet().stream().skip(1).toList());
+                    byProduct.keySet().stream().filter(k -> !k.equals(winner.getKey())).toList());
         }
         return new GoverningTier(aSubClass, winner.getKey(), List.copyOf(winner.getValue()));
+    }
+
+
+    /** Whether {@code aSourced}'s structure publishes at least one variable. */
+    private static boolean publishesVariables(SourcedStructure aSourced)
+    {
+        return aSourced.structure().variableSets().stream().anyMatch(s -> !s.variables().isEmpty());
     }
 
 
