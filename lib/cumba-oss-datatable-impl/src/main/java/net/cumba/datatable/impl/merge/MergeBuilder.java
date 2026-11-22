@@ -621,8 +621,11 @@ final class MergeBuilder
             positionOfOrdinal[ordinals.get(d)] = d;
         }
         int[] tupleStart = new int[primaryRows + 1];
+        Send30Scope scope = request.getStandard().relatesWithinSubject()
+                ? Send30Scope.of(primary, ordinals, pairing.relatedTables())
+                : null;
         IntList tuples = crossProductPerRelationship(pairs, positionOfOrdinal, ordinals.size(),
-                tupleStart);
+                tupleStart, scope);
         return new RelrecUnit(spec, pairing, ordinals, tupleStart, tuples);
     }
 
@@ -653,12 +656,23 @@ final class MergeBuilder
      * summed (OD-4); a row identical in every domain to one already produced for the same record is
      * produced once (a pair shared by two relationships is one row).
      *
+     * <p>
+     * Under SENDIG 3.0 ({@code aScope} given; EG-CG-W5R-1, CL-RELREC MED-1) a row combines only
+     * records that relate pairwise: no two different {@code USUBJID}s and no two different
+     * {@code POOLID}s, the primary's included — a pool's record related to two animals' LB and MI
+     * records gives each animal its own rows, never one row holding both animals. A relationship's
+     * rows are then its maximal such combinations ({@link Send30Scope#tuples}); a domain none of an
+     * animal's records reaches reads not supplied on that animal's row.
+     * </p>
+     *
      * @param aTupleStart
      *            filled: per primary row the index of its first tuple, plus the end.
+     * @param aScope
+     *            the SENDIG 3.0 identities, or {@code null} under every other standard.
      * @return the tuples, {@code aDomains} values each.
      */
     private static IntList crossProductPerRelationship(List<RelrecPairer.Pair> aPairs,
-            int[] aPositionOfOrdinal, int aDomains, int[] aTupleStart)
+            int[] aPositionOfOrdinal, int aDomains, int[] aTupleStart, @Nullable Send30Scope aScope)
     {
         IntList tuples = new IntList(Math.max(1, aPairs.size() * Math.max(1, aDomains)));
         IntList none = new IntList(1);
@@ -699,6 +713,27 @@ final class MergeBuilder
                     IntList f = perDomain.get(d);
                     factors[d] = f == null ? none : f;
                 }
+                if (aScope != null)
+                {
+                    for (int[] t : aScope.tuples(p, factors, aDomains))
+                    {
+                        int offset = count * aDomains;
+                        for (int v : t)
+                        {
+                            tuples.add(v);
+                        }
+                        if (seen == null || seen.add(new TupleKey(tuples, offset, aDomains,
+                                tuples.sliceHash(offset, aDomains))))
+                        {
+                            count++;
+                        }
+                        else
+                        {
+                            tuples.truncate(offset);
+                        }
+                    }
+                    continue;
+                }
                 java.util.Arrays.fill(counters, 0);
                 while (true)
                 {
@@ -735,6 +770,180 @@ final class MergeBuilder
         }
         return tuples;
     }
+
+    /**
+     * The record identities a SENDIG 3.0 RELREC row may combine (EG-CG-W5R-1, CL-RELREC MED-1):
+     * each record's own {@code USUBJID} (a subject's record, a record carrying both counting as the
+     * subject's) or else its {@code POOLID} (a pool's record), read from the primary and the
+     * related tables. SENDIG 3.0's {@code RELID} is unique within {@code USUBJID} (sec. 8.3.1), so
+     * one merged row never holds two animals' records, nor two pools' records; a pool's record
+     * relates to the subjects' records (sec. 8.3.2 Example 3).
+     */
+    private static final class Send30Scope
+    {
+
+        private final IDataTable primary;
+
+        private final int primarySubject;
+
+        private final int primaryPool;
+
+        private final IDataTable[] tables;
+
+        private final int[] subject;
+
+        private final int[] pool;
+
+        private Send30Scope(IDataTable aPrimary, IDataTable[] aTables)
+        {
+            primary = aPrimary;
+            primarySubject = aPrimary.getMetaData().getColumnIndex("USUBJID");
+            primaryPool = aPrimary.getMetaData().getColumnIndex("POOLID");
+            tables = aTables;
+            subject = new int[aTables.length];
+            pool = new int[aTables.length];
+            for (int d = 0; d < aTables.length; d++)
+            {
+                subject[d] = aTables[d].getMetaData().getColumnIndex("USUBJID");
+                pool[d] = aTables[d].getMetaData().getColumnIndex("POOLID");
+            }
+        }
+
+
+        /** The scope over the related tables at the merge's positions. */
+        static Send30Scope of(IDataTable aPrimary, List<Integer> aOrdinals,
+                List<IDataTable> aRelatedTables)
+        {
+            IDataTable[] tables = new IDataTable[aOrdinals.size()];
+            for (int d = 0; d < tables.length; d++)
+            {
+                tables[d] = aRelatedTables.get(aOrdinals.get(d));
+            }
+            return new Send30Scope(aPrimary, tables);
+        }
+
+
+        /**
+         * The rows of one relationship of primary row {@code aPrimaryRow}: every combination of one
+         * record (or none, {@code -1}) per domain whose records — the primary's included — name at
+         * most one {@code USUBJID} and at most one {@code POOLID}, keeping only the maximal ones (a
+         * combination another one extends by a record is dropped) and none that is empty where a
+         * record was available. When every record relates to every other this is exactly the plain
+         * cross product, in its order.
+         */
+        List<int[]> tuples(int aPrimaryRow, IntList[] aFactors, int aDomains)
+        {
+            int[] sizes = new int[aDomains];
+            for (int d = 0; d < aDomains; d++)
+            {
+                IntList f = aFactors[d];
+                // a domain with records may also be left empty (-1, tried last); one without
+                // records is the single -1 already
+                sizes[d] = f.size() == 1 && f.get(0) < 0 ? 1 : f.size() + 1;
+            }
+            List<int[]> out = new ArrayList<>();
+            int[] counters = new int[aDomains];
+            while (true)
+            {
+                int[] t = new int[aDomains];
+                for (int d = 0; d < aDomains; d++)
+                {
+                    t[d] = counters[d] < aFactors[d].size() ? aFactors[d].get(counters[d]) : -1;
+                }
+                if (consistent(aPrimaryRow, t))
+                {
+                    out.add(t);
+                }
+                int d = aDomains - 1;
+                while (d >= 0 && ++counters[d] == sizes[d])
+                {
+                    counters[d] = 0;
+                    d--;
+                }
+                if (d < 0)
+                {
+                    break;
+                }
+            }
+            List<int[]> maximal = new ArrayList<>(out.size());
+            for (int[] t : out)
+            {
+                boolean dominated = false;
+                for (int[] u : out)
+                {
+                    if (u != t && strictlyExtends(u, t))
+                    {
+                        dominated = true;
+                        break;
+                    }
+                }
+                if (!dominated)
+                {
+                    maximal.add(t);
+                }
+            }
+            return maximal;
+        }
+
+
+        /** Whether {@code aU} holds every record {@code aT} holds and at least one more. */
+        private static boolean strictlyExtends(int[] aU, int[] aT)
+        {
+            boolean more = false;
+            for (int d = 0; d < aT.length; d++)
+            {
+                if (aT[d] >= 0 && aU[d] != aT[d])
+                {
+                    return false;
+                }
+                if (aT[d] < 0 && aU[d] >= 0)
+                {
+                    more = true;
+                }
+            }
+            return more;
+        }
+
+
+        /** At most one {@code USUBJID} and one {@code POOLID} among the primary and the records. */
+        private boolean consistent(int aPrimaryRow, int[] aTuple)
+        {
+            Object[] seen = new Object[2];
+            if (!admit(primary, primarySubject, primaryPool, aPrimaryRow, seen))
+            {
+                return false;
+            }
+            for (int d = 0; d < aTuple.length; d++)
+            {
+                if (aTuple[d] >= 0 && !admit(tables[d], subject[d], pool[d], aTuple[d], seen))
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+
+        /** Admits one record's identity into {@code aSeen} = {subject, pool}; false on a clash. */
+        private static boolean admit(IDataTable aTable, int aSubject, int aPool, long aRow,
+                Object[] aSeen)
+        {
+            int slot = RelrecLinks.isNonBlank(RelrecLinks.cell(aTable, aSubject, aRow)) ? 0 : 1;
+            int column = slot == 0 ? aSubject : aPool;
+            if (slot == 1 && !RelrecLinks.isNonBlank(RelrecLinks.cell(aTable, aPool, aRow)))
+            {
+                return true; // names neither: no identity to clash
+            }
+            Object key = RelrecLinks.keyCell(aTable, column, aRow);
+            if (aSeen[slot] == null)
+            {
+                aSeen[slot] = key;
+                return true;
+            }
+            return aSeen[slot].equals(key);
+        }
+    }
+
 
     /** A side of a RELREC pair for the cardinality check: (relationship or -1, domain, row). */
     private record PairSide(int relationship, int ordinal, int row)

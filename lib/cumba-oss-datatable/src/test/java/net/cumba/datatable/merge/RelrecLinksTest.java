@@ -320,6 +320,23 @@ class RelrecLinksTest
     }
 
 
+    /**
+     * CL-RELREC LOW-2 (pinned, accepted behaviour): under SENDIG 3.0 a RELREC row carrying both
+     * {@code USUBJID} and {@code POOLID} counts as a subject row — two such rows of different
+     * subjects do not link though they name the same pool, while a pool-only row links to both.
+     */
+    @Test
+    void send30_aRowWithSubjectAndPool_isASubjectRow()
+    {
+        IDataTable rr = new ListTable("RELREC",
+                "STUDYID,RDOMAIN,USUBJID,POOLID,IDVAR,IDVARVAL,RELID", "S1,PP,A1,P1,PPSEQ,1,1",
+                "S1,PC,A2,P1,PCSEQ,1,1", "S1,PC,,P9,PCSEQ,2,1");
+        Links v30 = RelrecLinks.collect(rr, "PP", null, MergeStandard.SEND_3_0);
+        assertEquals(List.of("A1>P9"), pairs(v30.domains().get(0).links()),
+                "A1 (pool P1) never links A2 (pool P1); the pool-only row links");
+    }
+
+
     /** Each link as {@code src>tgt}, each side its first identifier's key ({@code -} for none). */
     private static List<String> pairs(List<Link> aLinks)
     {

@@ -280,6 +280,72 @@ class MergedTableRelrecTest
     }
 
 
+    /** A cage's clinical observation: one CL record of pool CAGE1. */
+    private static IDataTable cage()
+    {
+        return table("CL", "STUDYID,DOMAIN,USUBJID,POOLID,CLSEQ:N,CLTEST",
+                "EFC1234,CL,,CAGE1,1,FECES");
+    }
+
+
+    private static MergedTable send(MergeStandard aStandard, IDataTable aPrimary,
+            IDataTable... aOthers)
+    {
+        return MergedTables
+                .build(request(aPrimary, aOthers).standard(aStandard).relrec(all()).build());
+    }
+
+
+    /**
+     * EG-CG-W5R-1 (CL-RELREC MED-1): a cage's record related under one RELID to an LB record of
+     * B00001 and an MI record of B00002. SENDIG 3.0's RELID is unique within USUBJID, so no merged
+     * row holds both animals: each animal's record gets its own row, the other domain not supplied.
+     * SENDIG 3.1.1 relates every record of the relationship: one row with both.
+     */
+    @Test
+    void sendig30_aPoolsRecordAcrossTwoDomains_neverPutsTwoAnimalsInOneRow()
+    {
+        IDataTable lb = table("LB", "STUDYID,DOMAIN,USUBJID,POOLID,LBSEQ:N,LBTESTCD",
+                "EFC1234,LB,B00001,,47,OCCBLD");
+        IDataTable mi = table("MI", "STUDYID,DOMAIN,USUBJID,POOLID,MISEQ:N,MITESTCD",
+                "EFC1234,MI,B00002,,5,MIEXAM");
+        IDataTable rr = table("RELREC", "STUDYID,RDOMAIN,USUBJID,POOLID,IDVAR,IDVARVAL,RELID",
+                "EFC1234,CL,,CAGE1,CLSEQ,1,1", "EFC1234,LB,B00001,,LBSEQ,47,1",
+                "EFC1234,MI,B00002,,MISEQ,5,1");
+        MergedTable v30 = send(MergeStandard.SEND_3_0, cage(), rr, lb, mi);
+        assertEquals(List.of("B00001", UNSUPPLIED), column(v30, "LB.USUBJID"));
+        assertEquals(List.of(UNSUPPLIED, "B00002"), column(v30, "MI.USUBJID"));
+        MergedTable v311 = send(MergeStandard.SEND, cage(), rr, lb, mi);
+        assertEquals(List.of("B00001"), column(v311, "LB.USUBJID"));
+        assertEquals(List.of("B00002"), column(v311, "MI.USUBJID"));
+    }
+
+
+    /**
+     * CL-RELREC MED-1: the cage's record related to both animals' LB and MI records — at 3.0 each
+     * row pairs one animal's LB record with the same animal's MI record (B00001 with B00001, B00002
+     * with B00002); 3.1.1 forms the whole cross product.
+     */
+    @Test
+    void sendig30_aPoolsRecordAcrossTwoDomains_pairsTheSameAnimalAcrossThem()
+    {
+        IDataTable lb = table("LB", "STUDYID,DOMAIN,USUBJID,POOLID,LBSEQ:N,LBTESTCD",
+                "EFC1234,LB,B00001,,47,OCCBLD", "EFC1234,LB,B00002,,48,OCCBLD");
+        IDataTable mi = table("MI", "STUDYID,DOMAIN,USUBJID,POOLID,MISEQ:N,MITESTCD",
+                "EFC1234,MI,B00001,,5,MIEXAM", "EFC1234,MI,B00002,,6,MIEXAM");
+        IDataTable rr = table("RELREC", "STUDYID,RDOMAIN,USUBJID,POOLID,IDVAR,IDVARVAL,RELID",
+                "EFC1234,CL,,CAGE1,CLSEQ,1,1", "EFC1234,LB,B00001,,LBSEQ,47,1",
+                "EFC1234,LB,B00002,,LBSEQ,48,1", "EFC1234,MI,B00001,,MISEQ,5,1",
+                "EFC1234,MI,B00002,,MISEQ,6,1");
+        MergedTable v30 = send(MergeStandard.SEND_3_0, cage(), rr, lb, mi);
+        assertEquals(List.of("B00001", "B00002"), column(v30, "LB.USUBJID"));
+        assertEquals(List.of("B00001", "B00002"), column(v30, "MI.USUBJID"));
+        MergedTable v311 = send(MergeStandard.SEND, cage(), rr, lb, mi);
+        assertEquals(List.of("B00001", "B00001", "B00002", "B00002"), column(v311, "LB.USUBJID"));
+        assertEquals(List.of("B00001", "B00002", "B00001", "B00002"), column(v311, "MI.USUBJID"));
+    }
+
+
     @Test
     void aMissingRelatedDomain_isReportedForTheCallerToDecide_p11()
     {

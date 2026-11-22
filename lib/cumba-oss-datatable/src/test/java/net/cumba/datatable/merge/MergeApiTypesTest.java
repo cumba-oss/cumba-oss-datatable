@@ -375,8 +375,8 @@ class MergeApiTypesTest
 
     /**
      * EG-CG-W5R-1, the browser's half: the library's {@code StandardVersion} selects SENDIG 3.0 — a
-     * SENDIG 3.0 define groups a RELREC relationship within its subject or pool, every later SENDIG
-     * version (and a library naming no version) study-wide.
+     * SENDIG 3.0 define relates two subject rows of a RELREC relationship only within one
+     * {@code USUBJID}, every later SENDIG version (and a library naming no version) every row.
      */
     @Test
     void mergeStandard_ofLibrary_readsTheLibrarysStandardVersion()
