@@ -711,11 +711,13 @@ public final class StoreStandardsView implements StandardsView
     /**
      * ⭐⭐ <b>The single entry point to cross-product structure resolution.</b> Pools every declared
      * product's structures for {@code aStructureToken}, runs {@link #governingChain} over the
-     * pooled set, announces provenance, and returns the resulting tiers most-specific-first. Empty
-     * when no declared product publishes the token at all, and equally empty when the token exists
-     * only under subclasses this dataset does not have (plan §3d — that emptiness is a statement
-     * about <em>every</em> declared product, and is deliberately not distinguishable from "no
-     * product has it": both mean "treat the structure as absent").
+     * pooled set, appends the supertype tiers of a non-empty specialised chain
+     * ({@link #withSupertypeTiers}: MDOCCDS → OCCDS, MDBDS → BDS), announces provenance, and
+     * returns the resulting tiers most-specific-first. Empty when no declared product publishes the
+     * token at all, and equally empty when the token exists only under subclasses this dataset does
+     * not have (plan §3d — that emptiness is a statement about <em>every</em> declared product, and
+     * is deliberately not distinguishable from "no product has it": both mean "treat the structure
+     * as absent").
      *
      * <p>
      * ⛔⛔ <b>Phase 11 finding F1 — this method exists so there is exactly ONE of it.</b> Phase 8

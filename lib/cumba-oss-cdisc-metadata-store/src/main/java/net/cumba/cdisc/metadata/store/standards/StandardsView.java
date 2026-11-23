@@ -140,7 +140,9 @@ public interface StandardsView
 
     /**
      * The governing chain for {@code aToken} pooled across every declared product, most specific
-     * tier first; empty when no declared product publishes an applicable structure.
+     * tier first; empty when no declared product publishes an applicable structure. A non-empty
+     * chain of a specialised structure (MDOCCDS, MDBDS) is followed by its supertypes' chains
+     * (OCCDS, BDS; {@code StoreStandardsView.withSupertypeTiers}, EGA-D8).
      */
     List<GoverningTier> governingTiers(String aToken, List<String> aSubclassTokens);
 
