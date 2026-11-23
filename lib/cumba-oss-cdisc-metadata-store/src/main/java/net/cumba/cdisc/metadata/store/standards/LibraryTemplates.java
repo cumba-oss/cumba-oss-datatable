@@ -8,7 +8,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BiPredicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import net.cumba.cdisc.metadata.store.StoredDataStructure;
@@ -41,6 +43,19 @@ import org.jspecify.annotations.Nullable;
  * the name does not tell. Rows of one name merge only when their labels agree (compared with
  * whitespace collapsed, so a cosmetic double space is no disagreement); otherwise the tier answers
  * nothing. The same holds for a literal name published twice;</li>
+ * <li><b>domain template</b> in the own structure, judged in the template tier beside the index
+ * templates ({@code PLAN-engine-gap-occds-domain-templates}, OT-D2 / OT-D3): ADaMIG-OCCDS 1.0 / 1.1
+ * and the TIG's OCCDS leg publish the occurrence variables of an SDTM domain with the {@code "--"}
+ * prefix ({@code --SEV}, {@code --TERM}, {@code --OCCUR}; ADaMIG-OCCDS 1.1 §3: "the standard
+ * convention is to use "--"" for the 2-letter prefix, which "is the SDTM domain name"). A
+ * {@code --<rest>} name matches a column {@code
+ *
+<DD><rest>} (letter case ignored) iff {@code DD} is one of the dataset's source domains the
+ * <b>caller</b> passes ({@link DomainClass}: the engine derives them from the dataset's occurrence
+ * columns, never its name) and the caller's class predicate admits the template for that domain's
+ * observation class. A column matching an index template and a domain template of one tier is an
+ * ambiguity, as two index templates are. Without domains (the two-argument read) the tier is
+ * empty;</li>
  * <li><b>ADSL literal</b>, then <b>ADSL index template</b> (D9): an ADSL variable copied into a BDS
  * or OCCDS dataset resolves to its ADSL row when the dataset's own structure lacks it;</li>
  * <li><b>stem</b>: the longest published {@code *}-stem that is a proper suffix of the column
@@ -61,7 +76,10 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * <b>Cost.</b> A {@link Candidates} compiles each template's pattern once and memoises the
  * resolution of each column it is asked about, so a run that asks the same (structure set, column)
- * for every rule pays for the tier walk once.
+ * for every rule pays for the tier walk once. The memo key holds the caller's sorted
+ * {@link DomainClass} pairs and its class predicate too (OT-D8): one {@link Candidates} serves
+ * every dataset of a structure set, and two datasets of one structure set can carry different
+ * domains, or one domain under different observation classes.
  * </p>
  *
  * <p>
@@ -87,6 +105,16 @@ import org.jspecify.annotations.Nullable;
  * (D8 expressed through D11: {@code ...} is any text). A label that still carries a {@code {…}}
  * phrase after substitution is served as {@value #LABEL_TEMPLATE_KEY} only, never as {@code label}
  * — the accessor never hands back a template as a value;</li>
+ * <li>a <b>domain-template</b> hit (OT-D13): {@code name} is the template ({@code --SEV}, D2), plus
+ * its {@code simpleDatatype}, {@code core} and bound codelist family — <b>no {@code label}, no
+ * {@value #LABEL_TEMPLATE_KEY}</b> and no description. The IG's {@code --} labels are generic by
+ * design ({@code Reported Term}, {@code XX Occurrence}), and the IG says to replace them: "Take
+ * care when creating actual metadata to replace "--", "XX", and generic variable labels with the
+ * actual 2-letter domain code and label from the SDTM" (ADaMIG-OCCDS 1.1 §3). A label rule
+ * therefore skips such a column by its {@code not empty} guard, and the label is judged where the
+ * IG puts it, against the SDTM (the engine's carry-over lane stays open for a {@code --} hit). No
+ * other tier answers a {@code --} name: a {@code --} entry is no literal and no index
+ * template;</li>
  * <li>a <b>stem</b> hit: {@code name} is the longest stem ({@code *SDT}) and
  * {@value #LABEL_TEMPLATE_KEY} that stem's published label verbatim ({@code {Start Date}}; ADaMIG
  * 1.0: {@code Start Date of ...}); and — round-2 ruling R2-3 — <b>one key per published stem the
@@ -131,8 +159,61 @@ public final class LibraryTemplates
 
     private static final String STEM_PREFIX = "*";
 
+    /** The published prefix of a domain template ({@code --SEV}): the SDTM domain's two letters. */
+    public static final String DOMAIN_TEMPLATE_PREFIX = "--";
+
+    /** The attributes a domain-template hit serves besides the codelist family (OT-D13). */
+    private static final List<String> DOMAIN_TEMPLATE_ATTRIBUTES = List.of("simpleDatatype",
+            "core");
+
     private LibraryTemplates()
     {
+    }
+
+    /**
+     * One source domain of the dataset a read is for, and the SDTM observation class its evidence
+     * names ({@code EVENTS}, {@code INTERVENTIONS}, or {@code null} when the evidence names none) —
+     * the caller's derivation, which the store does not judge.
+     *
+     * @param domain
+     *            the two-letter domain code, upper-cased here
+     * @param observationClass
+     *            the class token the caller's predicate understands, or {@code null}
+     */
+    public record DomainClass(String domain,
+            @Nullable String observationClass) implements Comparable<DomainClass>
+    {
+
+        /** Upper-cases the domain code. */
+        public DomainClass
+        {
+            domain = Objects.requireNonNull(domain, "domain").toUpperCase(Locale.ROOT);
+        }
+
+
+        @Override
+        public int compareTo(DomainClass aOther)
+        {
+            int byDomain = domain.compareTo(aOther.domain);
+            if (byDomain != 0)
+            {
+                return byDomain;
+            }
+            String mine = observationClass;
+            String theirs = aOther.observationClass;
+            if (mine == null || theirs == null)
+            {
+                return mine == null ? (theirs == null ? 0 : -1) : 1;
+            }
+            return mine.compareTo(theirs);
+        }
+    }
+
+    /** Whether a published name is a domain template ({@code --SEV}). */
+    static boolean isDomainTemplate(String aPublishedName)
+    {
+        return aPublishedName.length() > DOMAIN_TEMPLATE_PREFIX.length()
+                && aPublishedName.startsWith(DOMAIN_TEMPLATE_PREFIX);
     }
 
     /**
@@ -182,7 +263,7 @@ public final class LibraryTemplates
 
         private final List<Entry> stems;
 
-        private final Map<String, Map<String, String>> resolved = new ConcurrentHashMap<>();
+        private final Map<MemoKey, Map<String, String>> resolved = new ConcurrentHashMap<>();
 
         /**
          * One tier each — the shape of a provider with no subclass axis (the {@code .cdt} harness).
@@ -253,12 +334,34 @@ public final class LibraryTemplates
 
         private final List<Template> templates;
 
+        private final List<DomainTemplate> domainTemplates;
+
         Tier(List<Entry> aEntries)
         {
             entries = List.copyOf(aEntries);
             Map<String, Template> byName = new LinkedHashMap<>();
+            Map<String, DomainTemplate> byDomainName = new LinkedHashMap<>();
             for (Entry entry : entries)
             {
+                if (isDomainTemplate(entry.name()))
+                {
+                    // kept apart: a -- name is no literal and no index template (OT-D2)
+                    DomainTemplate seenDomain = byDomainName.get(entry.name());
+                    if (seenDomain == null)
+                    {
+                        byDomainName.put(entry.name(),
+                                new DomainTemplate(entry,
+                                        entry.name().substring(DOMAIN_TEMPLATE_PREFIX.length())
+                                                .toUpperCase(Locale.ROOT),
+                                        false));
+                    }
+                    else if (!seenDomain.conflicting() && !sameLabel(seenDomain.entry(), entry))
+                    {
+                        byDomainName.put(entry.name(),
+                                new DomainTemplate(seenDomain.entry(), seenDomain.rest(), true));
+                    }
+                    continue;
+                }
                 Template seen = byName.get(entry.name());
                 if (seen == null)
                 {
@@ -274,6 +377,7 @@ public final class LibraryTemplates
                 }
             }
             templates = List.copyOf(byName.values());
+            domainTemplates = List.copyOf(byDomainName.values());
         }
     }
 
@@ -283,9 +387,39 @@ public final class LibraryTemplates
     {
     }
 
+
+    /**
+     * One published domain template of a tier ({@code --SEV}): the upper-cased rest after the
+     * prefix ({@code SEV}), and whether the name was published twice with labels that disagree.
+     */
+    private record DomainTemplate(Entry entry, String rest, boolean conflicting)
+    {
+    }
+
+
+    /**
+     * The memo key of one read: the column, the caller's (domain, class) pairs sorted, and its
+     * class predicate (compared by identity, as a lambda is; a caller passing a fresh predicate per
+     * read only misses the memo).
+     */
+    private record MemoKey(String column, List<DomainClass> domains,
+            BiPredicate<String, @Nullable String> applies)
+    {
+    }
+
+
+    /** The resolution context of one read: the caller's domains and class predicate. */
+    private record Domains(List<DomainClass> pairs, BiPredicate<String, @Nullable String> applies)
+    {
+
+        /** No domain: the predicate is never consulted. */
+        static final Domains NONE = new Domains(List.of(), (_, _) -> false);
+    }
+
     /**
      * Resolves {@code aColumn} against {@code aCandidates} through the tiers of the class javadoc,
-     * memoised per {@link Candidates} and column.
+     * memoised per {@link Candidates} and column. No domain is passed, so no domain template
+     * matches.
      *
      * @param aColumn
      *            the dataset's column name, in the dataset's own spelling
@@ -296,20 +430,58 @@ public final class LibraryTemplates
      */
     public static Map<String, String> resolve(@Nullable String aColumn, Candidates aCandidates)
     {
+        return resolve(aColumn, aCandidates, Domains.NONE);
+    }
+
+
+    /**
+     * Resolves {@code aColumn} as {@link #resolve(String, Candidates)} does, with the
+     * domain-template tier of the class javadoc open for the dataset's source domains
+     * ({@code PLAN-engine-gap-occds-domain-templates}). Which domains a dataset has, and which
+     * observation class admits which topic template, is the caller's reading of the dataset (the
+     * engine's {@code AdamSourceDomain}); how a {@code --} name is spelled out is the store's.
+     *
+     * @param aColumn
+     *            the dataset's column name, in the dataset's own spelling
+     * @param aCandidates
+     *            the candidates
+     * @param aDomains
+     *            the dataset's source domains with their observation classes; empty = no domain
+     *            template matches (no evidence, OT-D5)
+     * @param aTemplateApplies
+     *            whether a published {@code --} name (first argument) applies to a domain of the
+     *            given observation class (second, may be {@code null}); a pure function, one per
+     *            caller
+     * @return the resolved attributes, or an empty map; never {@code null}
+     */
+    public static Map<String, String> resolve(@Nullable String aColumn, Candidates aCandidates,
+            Set<DomainClass> aDomains, BiPredicate<String, @Nullable String> aTemplateApplies)
+    {
+        return resolve(aColumn, aCandidates, aDomains.isEmpty() ? Domains.NONE
+                : new Domains(aDomains.stream().sorted().toList(), aTemplateApplies));
+    }
+
+
+    private static Map<String, String> resolve(@Nullable String aColumn, Candidates aCandidates,
+            Domains aDomains)
+    {
         if (aColumn == null || aColumn.isEmpty())
         {
             return Map.of();
         }
-        return aCandidates.resolved.computeIfAbsent(aColumn, c -> resolveUncached(c, aCandidates));
+        return aCandidates.resolved.computeIfAbsent(
+                new MemoKey(aColumn, aDomains.pairs(), aDomains.applies()),
+                k -> resolveUncached(k.column(), aCandidates, aDomains));
     }
 
 
-    private static Map<String, String> resolveUncached(String aColumn, Candidates aCandidates)
+    private static Map<String, String> resolveUncached(String aColumn, Candidates aCandidates,
+            Domains aDomains)
     {
         Hit hit = firstLiteral(aColumn, aCandidates.own);
         if (hit == Hit.NONE)
         {
-            hit = firstTemplate(aColumn, aCandidates.own);
+            hit = firstTemplate(aColumn, aCandidates.own, aDomains);
         }
         if (hit == Hit.NONE)
         {
@@ -317,7 +489,7 @@ public final class LibraryTemplates
         }
         if (hit == Hit.NONE)
         {
-            hit = firstTemplate(aColumn, aCandidates.adsl);
+            hit = firstTemplate(aColumn, aCandidates.adsl, aDomains);
         }
         if (hit == Hit.NONE)
         {
@@ -343,12 +515,15 @@ public final class LibraryTemplates
     }
 
 
-    /** The index-template tier over a chain: the first tier with a matching template answers. */
-    private static Hit firstTemplate(String aColumn, List<Tier> aChain)
+    /**
+     * The template tier over a chain — index templates and domain templates together: the first
+     * tier with a matching template answers.
+     */
+    private static Hit firstTemplate(String aColumn, List<Tier> aChain, Domains aDomains)
     {
         for (Tier tier : aChain)
         {
-            Hit hit = template(aColumn, tier);
+            Hit hit = template(aColumn, tier, aDomains);
             if (hit != Hit.NONE)
             {
                 return hit;
@@ -403,7 +578,7 @@ public final class LibraryTemplates
         Entry first = null;
         for (Entry entry : aTier.entries)
         {
-            if (entry.name().equalsIgnoreCase(aColumn))
+            if (!isDomainTemplate(entry.name()) && entry.name().equalsIgnoreCase(aColumn))
             {
                 if (first == null)
                 {
@@ -429,7 +604,7 @@ public final class LibraryTemplates
     }
 
 
-    private static Hit template(String aColumn, Tier aTier)
+    private static Hit template(String aColumn, Tier aTier, Domains aDomains)
     {
         Template match = null;
         Map<String, String> captured = null;
@@ -446,6 +621,23 @@ public final class LibraryTemplates
             }
             match = candidate;
             captured = markers;
+        }
+        DomainTemplate domainMatch = null;
+        for (DomainTemplate candidate : aTier.domainTemplates)
+        {
+            if (!matchesDomainTemplate(aColumn, candidate, aDomains))
+            {
+                continue;
+            }
+            if (match != null || domainMatch != null)
+            {
+                return Hit.AMBIGUOUS; // OT-D3: two templates of one tier match the column
+            }
+            domainMatch = candidate;
+        }
+        if (domainMatch != null)
+        {
+            return domainMatch.conflicting() ? Hit.AMBIGUOUS : domainHit(domainMatch.entry());
         }
         if (match == null || captured == null)
         {
@@ -476,6 +668,67 @@ public final class LibraryTemplates
             out.put(LABEL_TEMPLATE_KEY, template);
         }
         return new Hit(Collections.unmodifiableMap(out));
+    }
+
+
+    /**
+     * Whether {@code aColumn} is {@code
+     *
+    <DD><rest>} for the template's rest and one of the dataset's domains {@code DD} whose
+     * observation class the caller's predicate admits the template for (OT-D1, OT-D4, OT-D6).
+     */
+    private static boolean matchesDomainTemplate(String aColumn, DomainTemplate aTemplate,
+            Domains aDomains)
+    {
+        String rest = aTemplate.rest();
+        if (aColumn.length() != DOMAIN_TEMPLATE_PREFIX.length() + rest.length())
+        {
+            return false;
+        }
+        String upper = aColumn.toUpperCase(Locale.ROOT);
+        if (!upper.endsWith(rest))
+        {
+            return false;
+        }
+        String prefix = upper.substring(0, DOMAIN_TEMPLATE_PREFIX.length());
+        for (DomainClass domain : aDomains.pairs())
+        {
+            if (domain.domain().equals(prefix)
+                    && aDomains.applies().test(aTemplate.entry().name(), domain.observationClass()))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+
+    /**
+     * A domain-template hit (OT-D13): the template's name, type, core and codelist family — never
+     * its generic label, a label template or its description (ADaMIG-OCCDS 1.1 §3).
+     */
+    private static Hit domainHit(Entry aEntry)
+    {
+        Map<String, String> out = new LinkedHashMap<>();
+        out.put(NAME, aEntry.name());
+        for (String key : DOMAIN_TEMPLATE_ATTRIBUTES)
+        {
+            putPresent(out, key, aEntry.attributes().get(key));
+        }
+        for (String key : LibraryVariableAttributes.CODELIST_ATTRIBUTES)
+        {
+            putPresent(out, key, aEntry.attributes().get(key));
+        }
+        return new Hit(Collections.unmodifiableMap(out));
+    }
+
+
+    private static void putPresent(Map<String, String> aOut, String aKey, @Nullable String aValue)
+    {
+        if (aValue != null)
+        {
+            aOut.put(aKey, aValue);
+        }
     }
 
 
