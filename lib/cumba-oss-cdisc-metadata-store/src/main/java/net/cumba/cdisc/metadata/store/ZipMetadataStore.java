@@ -66,13 +66,17 @@ final class ZipMetadataStore implements MetadataStore
 
     private final StoredCodetables codetables;
 
+    private final StoredReferenceLists referenceLists;
+
     private ZipMetadataStore(StoreManifest aManifest, Map<String, byte[]> aProductBytes,
-            Map<String, StoredCtPackage> aCtPackages, StoredCodetables aCodetables)
+            Map<String, StoredCtPackage> aCtPackages, StoredCodetables aCodetables,
+            StoredReferenceLists aReferenceLists)
     {
         manifest = aManifest;
         productBytes = aProductBytes;
         ctPackages = aCtPackages;
         codetables = aCodetables;
+        referenceLists = aReferenceLists;
     }
 
 
@@ -126,7 +130,7 @@ final class ZipMetadataStore implements MetadataStore
                     StoreManifest.class);
             verifyParts(manifest, entries);
             return new ZipMetadataStore(manifest, productEntries(entries), readCtPackages(entries),
-                    readCodetables(entries));
+                    readCodetables(entries), readReferenceLists(entries));
         }
     }
 
@@ -239,6 +243,13 @@ final class ZipMetadataStore implements MetadataStore
     public StoredCodetables codetables()
     {
         return codetables;
+    }
+
+
+    @Override
+    public StoredReferenceLists referenceLists()
+    {
+        return referenceLists;
     }
 
 
@@ -378,6 +389,19 @@ final class ZipMetadataStore implements MetadataStore
     {
         byte[] part = aEntries.get(StoreFormat.ENTRY_CT_CODETABLES);
         return part == null ? StoredCodetables.notSeeded() : CodetablesPart.decode(part);
+    }
+
+
+    /**
+     * The optional reference-lists part: absent ⇒ {@link StoredReferenceLists#notSeeded()}. As for
+     * the codetables, only a declared, hash-checked part reaches here, and a part that is not the
+     * allowlisted shape refuses the store.
+     */
+    private static StoredReferenceLists readReferenceLists(Map<String, byte[]> aEntries)
+        throws IOException
+    {
+        byte[] part = aEntries.get(StoreFormat.ENTRY_REF_LISTS);
+        return part == null ? StoredReferenceLists.notSeeded() : ReferenceListsPart.decode(part);
     }
 
 

@@ -102,6 +102,8 @@ public final class MetadataStoreWriter
 
     private StoredCodetables codetables = StoredCodetables.notSeeded();
 
+    private StoredReferenceLists referenceLists = StoredReferenceLists.notSeeded();
+
     /**
      * Adds one projected product.
      *
@@ -177,6 +179,19 @@ public final class MetadataStoreWriter
     }
 
 
+    /**
+     * Sets the reference lists: a {@link ReferenceListState#SEEDED} value is written as the
+     * optional {@code ref/reference-lists.json} part (declared and hashed like every part); any
+     * other value — the default {@link StoredReferenceLists#notSeeded()}, or a newer build's part
+     * this build did not bind — writes no part.
+     */
+    public MetadataStoreWriter referenceLists(StoredReferenceLists aReferenceLists)
+    {
+        referenceLists = java.util.Objects.requireNonNull(aReferenceLists, "referenceLists");
+        return this;
+    }
+
+
     /** Appends one provenance line to the manifest. */
     public MetadataStoreWriter addProvenance(StoreProvenance aProvenance)
     {
@@ -204,6 +219,10 @@ public final class MetadataStoreWriter
         if (codetables instanceof StoredCodetables.Seeded seeded)
         {
             parts.put(StoreFormat.ENTRY_CT_CODETABLES, CodetablesPart.encode(seeded));
+        }
+        if (referenceLists.state() == ReferenceListState.SEEDED)
+        {
+            parts.put(StoreFormat.ENTRY_REF_LISTS, ReferenceListsPart.encode(referenceLists));
         }
         for (Map.Entry<String, StoredProduct> product : products.entrySet())
         {

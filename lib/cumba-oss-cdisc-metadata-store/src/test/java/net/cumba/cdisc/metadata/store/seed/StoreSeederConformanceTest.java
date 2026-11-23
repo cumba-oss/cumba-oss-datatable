@@ -207,9 +207,11 @@ class StoreSeederConformanceTest
             assertEquals(
                     List.of(PickleStoreSeeder.PROVENANCE_SOURCE,
                             WebApiStoreSeeder.PROVENANCE_SOURCE, StoreSupplements.PROVENANCE_SOURCE,
-                            StoreErrata.PROVENANCE_SOURCE),
-                    sources, "both sources appear in provenance, once each, then the supplements"
-                            + " line (F7) and the register digest last (D10)");
+                            StoreReferenceLists.PROVENANCE_SOURCE, StoreErrata.PROVENANCE_SOURCE),
+                    sources,
+                    "both sources appear in provenance, once each, then the supplements"
+                            + " line (F7), the reference-lists line (P56 ISO-D4) and the register"
+                            + " digest last (D10)");
             assertTrue(store.product(SeedFixtures.IG_KEY).isPresent());
         }
     }

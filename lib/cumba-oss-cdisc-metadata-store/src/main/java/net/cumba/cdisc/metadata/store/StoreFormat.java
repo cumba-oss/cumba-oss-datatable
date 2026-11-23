@@ -30,6 +30,9 @@ import org.jspecify.annotations.Nullable;
  * ct/packages.json      package id → ordered codelist-version refs
  * ct/codetables.json    OPTIONAL: the CDISC codetable pairings read from the user's folder at
  *                       seed time (identifiers only), declared in the manifest when present
+ * ref/reference-lists.json  OPTIONAL: the reference lists of external standards the store ships
+ *                       (codes only; ISO 3166-1 alpha-3 from Unicode CLDR, E17), written by every
+ *                       seed of a build that knows it, declared in the manifest when present
  * </pre>
  *
  * <p>
@@ -41,6 +44,13 @@ import org.jspecify.annotations.Nullable;
  * part, never in the manifest, whose record binding refuses an unknown member).
  * {@code MetadataStoreCodetablesCompatibilityTest} keeps that additive path open.
  * </p>
+ *
+ * <p>
+ * {@value #ENTRY_REF_LISTS} is the second additive optional part
+ * (PLAN-feature-store-iso3166-countries ISO-D3), on the same terms: format {@value #FORMAT_VERSION}
+ * unchanged, absent ⇒ {@link ReferenceListState#NOT_SEEDED}, ignored by a reader that predates it,
+ * its {@code revision} inside the part ({@code MetadataStoreReferenceListsCompatibilityTest}).
+ * </p>
  */
 final class StoreFormat
 {
@@ -49,6 +59,8 @@ final class StoreFormat
      * The current on-disk format version.
      *
      * <p>
+     * The additive optional parts ({@value #ENTRY_CT_CODETABLES}, {@value #ENTRY_REF_LISTS}) do not
+     * change it: each carries its own revision inside the part (see the class note).<br>
      * <b>5</b> (2026-10-03) — the errata register and the text normalisation
      * (PLAN-store-library-content-errata, D5): the seeder corrects the projected products where the
      * Library deviates from the printed standard (CDISC-METADATA-ISSUES #282–#284: the SDTM 1.5–1.8
@@ -101,6 +113,12 @@ final class StoreFormat
      * codetables, read only when the manifest declares it. Not one of the fixed CT parts.
      */
     static final String ENTRY_CT_CODETABLES = "ct/codetables.json";
+
+    /**
+     * The optional reference-lists part (see the class note): written only for a seeded value, read
+     * only when the manifest declares it. Not one of the fixed CT parts.
+     */
+    static final String ENTRY_REF_LISTS = "ref/reference-lists.json";
 
     static final String PRODUCT_PREFIX = "products/";
 

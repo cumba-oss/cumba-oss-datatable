@@ -86,6 +86,12 @@ import org.jspecify.annotations.Nullable;
  *            drop / not-seeded line when no folder was given (empty only in a report built with the
  *            pre-G-350 constructor). NOT warnings: a misfit sheet is an expected shape the reader
  *            does not read. Every surface prints them beside {@link #summary()}
+ * @param referenceListLines
+ *            what the seed did with the reference lists beyond writing this build's
+ *            (PLAN-feature-store-iso3166-countries ISO-D4), one line each, every line starting
+ *            {@code "reference lists: "}: a newer build's part REPLACED (the named downgrade), the
+ *            lists of the existing store this build does not know carried forward. Empty on a plain
+ *            seed. NOT warnings; {@link #details()} spells them out
  */
 public record StoreSeedReport(int productsSeeded, int productsCarried, int ctPackagesFetched,
         int ctPackagesCarried, List<String> ctPackagesMissed, List<String> warnings,
@@ -93,7 +99,7 @@ public record StoreSeedReport(int productsSeeded, int productsCarried, int ctPac
         List<String> errataApplied, List<String> errataStale, List<String> errataUnreached,
         List<String> errataNotApplicable, List<String> footnoteLabels, List<String> supplemented,
         List<String> supplementSkipped, List<String> supplementReplaced,
-        List<String> codetableLines)
+        List<String> codetableLines, List<String> referenceListLines)
 {
 
     /**
@@ -144,6 +150,27 @@ public record StoreSeedReport(int productsSeeded, int productsCarried, int ctPac
         supplementReplaced = List
                 .copyOf(Objects.requireNonNull(supplementReplaced, "supplementReplaced"));
         codetableLines = List.copyOf(Objects.requireNonNull(codetableLines, "codetableLines"));
+        referenceListLines = List
+                .copyOf(Objects.requireNonNull(referenceListLines, "referenceListLines"));
+    }
+
+
+    /**
+     * A report without reference-list lines (the form before PLAN-feature-store-iso3166-countries;
+     * kept so callers that build a report component by component compile unchanged).
+     */
+    public StoreSeedReport(int productsSeeded, int productsCarried, int ctPackagesFetched,
+            int ctPackagesCarried, List<String> ctPackagesMissed, List<String> warnings,
+            @Nullable String sourceRef, Path target, long storeBytes, Normalisations normalisations,
+            List<String> errataApplied, List<String> errataStale, List<String> errataUnreached,
+            List<String> errataNotApplicable, List<String> footnoteLabels,
+            List<String> supplemented, List<String> supplementSkipped,
+            List<String> supplementReplaced, List<String> codetableLines)
+    {
+        this(productsSeeded, productsCarried, ctPackagesFetched, ctPackagesCarried,
+                ctPackagesMissed, warnings, sourceRef, target, storeBytes, normalisations,
+                errataApplied, errataStale, errataUnreached, errataNotApplicable, footnoteLabels,
+                supplemented, supplementSkipped, supplementReplaced, codetableLines, List.of());
     }
 
 
@@ -162,7 +189,7 @@ public record StoreSeedReport(int productsSeeded, int productsCarried, int ctPac
         this(productsSeeded, productsCarried, ctPackagesFetched, ctPackagesCarried,
                 ctPackagesMissed, warnings, sourceRef, target, storeBytes, normalisations,
                 errataApplied, errataStale, errataUnreached, errataNotApplicable, footnoteLabels,
-                supplemented, supplementSkipped, supplementReplaced, List.of());
+                supplemented, supplementSkipped, supplementReplaced, List.of(), List.of());
     }
 
 
@@ -195,8 +222,9 @@ public record StoreSeedReport(int productsSeeded, int productsCarried, int ctPac
     /**
      * The report's per-entry detail, one line each: every stale erratum with its reason (reported,
      * NOT applied — retire it from the register), every seed supplement IGNORED (retire it), every
-     * seed supplement that REPLACED a source-served copy this run did not carry, and every label
-     * still ending in a footnote marker. Empty on a conforming seed.
+     * seed supplement that REPLACED a source-served copy this run did not carry, every label still
+     * ending in a footnote marker, and every {@link #referenceListLines() reference-list line} (a
+     * newer build's part replaced, an unknown list carried). Empty on a conforming seed.
      *
      * @return the detail lines
      */
@@ -208,6 +236,7 @@ public record StoreSeedReport(int productsSeeded, int productsCarried, int ctPac
         supplementReplaced.forEach(
                 s -> lines.add("seed supplement REPLACED the existing store's copy: " + s));
         footnoteLabels.forEach(f -> lines.add("label ends in a footnote marker: " + f));
+        lines.addAll(referenceListLines);
         return List.copyOf(lines);
     }
 }

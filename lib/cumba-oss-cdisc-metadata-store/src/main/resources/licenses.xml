@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+    Third-party attribution for the About dialog.
+
+    net.cumba.dataviewer.licenses.LicenseReader aggregates EVERY licenses.xml on the
+    classpath, so attribution is additive per module: this file contributes its rows to
+    the dialog without any change to the application.
+
+    This module ships DATA compiled from Unicode CLDR release 49 (not code): the
+    ISO 3166-1 alpha-3 code elements in metadata/store/reference-lists.json, codes only
+    (PLAN-feature-store-iso3166-countries ISO-D16, exception E17). The Unicode License v3
+    notice travels with every copy: LICENSE-Unicode-3.0-cldr.txt at the module root and
+    metadata/store/LICENSE-Unicode-3.0-cldr.txt inside the jar.
+
+    Two rules this file must keep (PLAN-third-party-attribution):
+
+      * The coordinates are the UPSTREAM project's, never net.cumba. AboutPanel skips
+        every entry whose groupId is exactly "net.cumba", so an attribution row filed
+        under our own coordinates is invisible while looking correct.
+
+      * Keep the tuple BYTE-IDENTICAL to check_release_licenses.py's B2 row and to any
+        other module declaring the same upstream; <version> is the CLDR release the
+        data was compiled from.
+
+    AttributionTest in this module asserts both rules.
+-->
+<licenseSummary>
+  <dependencies>
+    <dependency>
+      <groupId>unicode-org</groupId>
+      <artifactId>cldr</artifactId>
+      <version>49</version>
+      <licenses>
+        <license>
+          <name>Unicode License v3</name>
+          <url>https://www.unicode.org/license.txt</url>
+        </license>
+      </licenses>
+    </dependency>
+  </dependencies>
+</licenseSummary>

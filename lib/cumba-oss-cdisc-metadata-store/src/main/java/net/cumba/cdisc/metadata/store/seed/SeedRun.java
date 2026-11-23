@@ -20,11 +20,13 @@ import net.cumba.cdisc.metadata.store.CodetableState;
 import net.cumba.cdisc.metadata.store.MetadataStore;
 import net.cumba.cdisc.metadata.store.MetadataStoreWriter;
 import net.cumba.cdisc.metadata.store.Presence;
+import net.cumba.cdisc.metadata.store.ReferenceListState;
 import net.cumba.cdisc.metadata.store.StoreProvenance;
 import net.cumba.cdisc.metadata.store.StoredCodelist;
 import net.cumba.cdisc.metadata.store.StoredCodetables;
 import net.cumba.cdisc.metadata.store.StoredCtPackage;
 import net.cumba.cdisc.metadata.store.StoredProduct;
+import net.cumba.cdisc.metadata.store.StoredReferenceLists;
 import net.cumba.cdisc.metadata.store.seed.codetable.CodetableFolderReader;
 import net.cumba.cdisc.metadata.store.seed.codetable.CodetablesFromNewerReaderException;
 import net.cumba.cdisc.metadata.store.standards.StoreCatalogue;
@@ -85,6 +87,17 @@ import org.jspecify.annotations.Nullable;
  * reader:<n>}) is written before the errata line when the store holds the part, and the baseline's
  * line is always dropped first (review M4: an older build's re-seed carries the line but drops the
  * part, and the part's presence alone decides NOT_SEEDED).</li>
+ * <li><b>Reference lists (PLAN-feature-store-iso3166-countries ISO-D4, E17):</b> every run writes
+ * the {@link StoreReferenceLists shipped lists} (today ISO 3166-1 alpha-3 from Unicode CLDR) as the
+ * {@code ref/reference-lists.json} part, whatever the source: a baseline part of this build's
+ * revision is replaced for every list id the build ships, and its lists of ids this build does not
+ * know (a later build's extra list) are carried, after the shipped ones; a baseline part of a NEWER
+ * revision cannot be decoded, so it is replaced — the downgrade is reported
+ * ({@link StoreSeedReport#referenceListLines()}), never refused (CL-P56 MED-A: the codetables
+ * with-folder precedent, the source being always in hand). A
+ * {@value StoreReferenceLists#PROVENANCE_SOURCE} provenance line ({@code sha256:<resource>
+ * lists:<id@edition,…>}) is written before the codetables and errata lines, and the baseline's line
+ * is always dropped first; an override cannot drop it.</li>
  * <li><b>Rebuild:</b> the writer rebuilds the whole file from the merged model and the target is
  * replaced via temp file + atomic move, so an interrupted seed never leaves a partial store and a
  * concurrent reader keeps its old file.</li>
@@ -117,6 +130,8 @@ final class SeedRun
     static final String CODETABLES_PROVENANCE_SOURCE = "store-codetables";
 
     private static final String CODETABLES_PREFIX = "codetables: ";
+
+    private static final String REFERENCE_LISTS_PREFIX = "reference lists: ";
 
     private final StoreSeedOptions options;
 
@@ -167,6 +182,12 @@ final class SeedRun
 
     private final List<String> codetableLines;
 
+    private final StoreReferenceLists shippedReferenceLists = StoreReferenceLists.load();
+
+    private final StoredReferenceLists referenceLists;
+
+    private final List<String> referenceListLines = new ArrayList<>();
+
     /**
      * Opens a run.
      *
@@ -210,6 +231,7 @@ final class SeedRun
                 : CodetableFolderReader.read(codetablesDir);
         existing = openBaseline(aOptions);
         baselineProductsCurrent = existing != null && errataDigestCurrent(existing);
+        referenceLists = mergeReferenceLists(aOptions);
         if (folder != null && codetablesDir != null)
         {
             codetables = folder.codetables();
@@ -234,6 +256,58 @@ final class SeedRun
             codetables = existing == null ? StoredCodetables.notSeeded() : existing.codetables();
             codetableLines = List.of(carriedCodetablesLine(aOptions, existing, codetables, newer));
         }
+    }
+
+
+    /**
+     * The reference lists this run writes (ISO-D4): the shipped lists, then the baseline's lists of
+     * ids this build does not ship (same revision or older); a newer build's part is replaced, and
+     * each case leaves a {@link StoreSeedReport#referenceListLines() report line}.
+     */
+    private StoredReferenceLists mergeReferenceLists(StoreSeedOptions aOptions)
+    {
+        StoredReferenceLists shipped = shippedReferenceLists.lists();
+        StoredReferenceLists baseline = existing == null ? StoredReferenceLists.notSeeded()
+                : existing.referenceLists();
+        OptionalInt newer = baseline.state() == ReferenceListState.FROM_NEWER_READER
+                ? OptionalInt.of(baseline.revision())
+                : aOptions.refresh() ? StoreReferenceLists.newerRevisionAt(aOptions.target())
+                        : OptionalInt.empty();
+        if (newer.isPresent())
+        {
+            referenceListLines.add(REFERENCE_LISTS_PREFIX + "the existing store's part, written by"
+                    + " a newer build (revision " + newer.getAsInt() + "), was replaced by this"
+                    + " build's");
+        }
+        if (baseline.state() != ReferenceListState.SEEDED)
+        {
+            return shipped;
+        }
+        Set<String> shippedIds = new TreeSet<>();
+        shipped.lists().forEach(e -> shippedIds.add(e.id()));
+        List<StoredReferenceLists.Entry> carried = baseline.lists().stream()
+                .filter(e -> !shippedIds.contains(e.id())).toList();
+        if (carried.isEmpty())
+        {
+            return shipped;
+        }
+        referenceListLines.add(REFERENCE_LISTS_PREFIX + "carried forward from the existing store,"
+                + " unknown to this build: " + String.join(", ",
+                        carried.stream().map(e -> e.id() + "@" + e.edition()).toList()));
+        List<StoredReferenceLists.Entry> merged = new ArrayList<>(shipped.lists());
+        merged.addAll(carried);
+        return StoredReferenceLists.seeded(merged);
+    }
+
+
+    /**
+     * The reference lists this run writes (ISO-D4).
+     *
+     * @return the shipped lists, plus any carried unknown list
+     */
+    StoredReferenceLists referenceLists()
+    {
+        return referenceLists;
     }
 
 
@@ -708,10 +782,12 @@ final class SeedRun
      * lines with the line for this seeder's source replaced (or appended), so provenance stays one
      * line per source rather than growing per run. Either way the supplements line
      * ({@link StoreSupplements#PROVENANCE_SOURCE}, ref {@code sha256:<hex>} plus the applied keys,
-     * F7) and then the register digest line ({@link StoreErrata#PROVENANCE_SOURCE}, ref
-     * {@code sha256:<hex>}) are replaced by this build's and come last (D10: the errata line stays
-     * the very last) — they describe how the products were supplemented and corrected, not where
-     * they came from, so an override cannot drop them.
+     * F7), the reference-lists line ({@link StoreReferenceLists#PROVENANCE_SOURCE}, ISO-D4), the
+     * codetables line when the store holds the part, and then the register digest line
+     * ({@link StoreErrata#PROVENANCE_SOURCE}, ref {@code sha256:<hex>}) are replaced by this
+     * build's and come last (D10: the errata line stays the very last) — they describe how the
+     * products were supplemented and corrected and what the store ships beside them, not where they
+     * came from, so an override cannot drop them.
      *
      * @param aOwn
      *            this run's provenance line
@@ -731,9 +807,12 @@ final class SeedRun
         }
         merged.removeIf(line -> StoreErrata.PROVENANCE_SOURCE.equals(line.source())
                 || StoreSupplements.PROVENANCE_SOURCE.equals(line.source())
-                || CODETABLES_PROVENANCE_SOURCE.equals(line.source()));
+                || CODETABLES_PROVENANCE_SOURCE.equals(line.source())
+                || StoreReferenceLists.PROVENANCE_SOURCE.equals(line.source()));
         merged.add(new StoreProvenance(StoreSupplements.PROVENANCE_SOURCE,
                 supplements.provenanceRef(supplemented), ""));
+        merged.add(new StoreProvenance(StoreReferenceLists.PROVENANCE_SOURCE,
+                shippedReferenceLists.provenanceRef(referenceLists), ""));
         if (codetables instanceof StoredCodetables.Seeded seeded)
         {
             merged.add(new StoreProvenance(CODETABLES_PROVENANCE_SOURCE,
@@ -796,6 +875,7 @@ final class SeedRun
     {
         close();
         aWriter.codetables(codetables);
+        aWriter.referenceLists(referenceLists);
         Path target = options.target().toAbsolutePath();
         Path parent = target.getParent();
         if (parent == null)
@@ -852,7 +932,7 @@ final class SeedRun
                 inRegisterOrder(outcome == null ? none : outcome.stale(), ct.stale()),
                 inRegisterOrder(outcome == null ? none : outcome.unreached(), ct.unreached()),
                 outcome == null ? List.of() : outcome.notApplicable(), footnoteLabels, supplemented,
-                supplementSkipped, supplementReplaced, codetableLines);
+                supplementSkipped, supplementReplaced, codetableLines, referenceListLines);
     }
 
 

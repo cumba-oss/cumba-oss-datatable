@@ -100,6 +100,19 @@ public interface MetadataStore extends AutoCloseable
     }
 
 
+    /**
+     * The store's reference lists: the optional {@code ref/reference-lists.json} part, or
+     * {@link StoredReferenceLists#notSeeded()} when the store holds none
+     * (PLAN-feature-store-iso3166-countries ISO-D3). Never {@code null}.
+     *
+     * @return the reference lists
+     */
+    default StoredReferenceLists referenceLists()
+    {
+        return StoredReferenceLists.notSeeded();
+    }
+
+
     /** Releases nothing today (the store is fully in memory); never throws. */
     @Override
     void close();

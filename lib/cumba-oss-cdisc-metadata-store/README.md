@@ -15,6 +15,9 @@ Depends on `cumba-oss-cdisc-library` and `cumba-oss-web-api` (repository `cumba-
 Jackson, Lombok, JSpecify, Pyrolite (`net.razorvine:pickle`, MIT License) and Apache Commons
 Compress (Apache License 2.0). The two seed-input libraries are ordinary Maven dependencies.
 Apache POI (`poi-ooxml`, Apache License 2.0) reads the user's CDISC codetable mapping files.
+The shipped ISO 3166-1 alpha-3 list is data compiled from **Unicode CLDR** release 49 under the
+**Unicode License v3** (`Unicode-3.0`): `LICENSE-Unicode-3.0-cldr.txt`, also inside the jar
+(`metadata/store/`), and `src/main/resources/licenses.xml` (the About dialog row).
 
 ## Packages
 
@@ -58,6 +61,27 @@ its declared hash and ignores it. Without a folder a re-seed carries the existin
 `refresh` drops it. The `store-codetables` provenance line records the part's sha256, its editions
 and the reader revision. Tests run on synthetic workbooks generated in the test; a test over the
 real CDISC files runs in internal builds only (it is not part of this repository).
+
+## Reference lists (the optional `ref/reference-lists.json` part)
+
+Code lists of external standards the store ships beside the CDISC content
+(PLAN-feature-store-iso3166-countries; exception E17 of `cdisc-library-access.md`). Today one list,
+`ISO3166-1-ALPHA3`: the 249 ISO 3166-1 alpha-3 code elements, **codes only** (no names, no alpha-2,
+no numeric), compiled from Unicode CLDR release 49 (`supplementalData.xml` `territoryCodes` ×
+`validity/region.xml` `regular`, minus the eight ids ISO does not officially assign), pinned by both
+files' sha256 in the resource `metadata/store/reference-lists.json`. No seed source is read for it
+and nothing is downloaded at seed or validation time. `ShippedReferenceListsTest` re-runs the
+derivation over verbatim copies of both files (`src/test/resources/cldr-49/`) and compares the JDK's
+list; the corpus compares CDISC CT C66786 of the real store.
+
+Every seed writes the part (`SeedRun`, both seeders) and a `store-reference-lists` provenance line
+(`sha256:<resource> lists:<id@edition,…>`). The part is additive (format 5 unchanged) and carries a
+`revision` (1): a store without it reads `NOT_SEEDED`; a newer revision is hash-verified but not
+bound (`FROM_NEWER_READER`). The reader is an allowlist decoder; the code grammar is checked per
+known list id, and a list id this build does not know is kept (and carried by a re-seed) but never
+served. A re-seed over a newer build's part replaces it and says so
+(`StoreSeedReport.referenceListLines()`). `StoreReferenceLists.isCurrent(store)` /
+`writtenByNewerBuild(store)` tell a surface that opens an existing store whether to re-seed it.
 
 ## Tests that read the real pickle corpus
 

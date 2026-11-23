@@ -220,11 +220,16 @@ class SeedRunErrataTest
                                     "sha256:" + StoreSupplements.load().digest() + " applied:"
                                             + SeedFixtures.DART_12_KEY,
                                     ""),
+                            new StoreProvenance(StoreReferenceLists.PROVENANCE_SOURCE,
+                                    "sha256:" + StoreReferenceLists.load().digest()
+                                            + " lists:ISO3166-1-ALPHA3@cldr-49",
+                                    ""),
                             new StoreProvenance(StoreErrata.PROVENANCE_SOURCE,
                                     "sha256:" + StoreErrata.load().digest(), "")),
                     store.manifest().provenance(),
-                    "an override keeps its lines, but the supplements line (F7) and the digest"
-                            + " line are always this build's, the digest line last (D10)");
+                    "an override keeps its lines, but the supplements line (F7), the reference-lists"
+                            + " line (P56 ISO-D4) and the digest line are always this build's, the"
+                            + " digest line last (D10)");
         }
     }
 
