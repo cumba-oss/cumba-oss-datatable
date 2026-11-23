@@ -3,11 +3,13 @@ package net.cumba.cdisc.metadata.store.standards;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiPredicate;
 import net.cumba.cdisc.metadata.store.standards.LibraryTemplates.Candidates;
 import net.cumba.cdisc.metadata.store.standards.LibraryTemplates.DomainClass;
 import net.cumba.cdisc.metadata.store.standards.LibraryTemplates.Entry;
@@ -17,9 +19,8 @@ import org.junit.jupiter.api.Test;
 /**
  * {@code PLAN-engine-gap-occds-domain-templates} (EG-CG-AR8-4) — the domain-template tier of the
  * one template leg: a published {@code --<rest>} name (ADaMIG-OCCDS 1.0 / 1.1, the TIG's OCCDS leg)
- * matches a dataset column {@code
- *
-<DD><rest>} iff {@code DD} is one of the dataset's source domains the caller derived from its
+ * matches the dataset column that spells the {@code --} out to a two-letter domain code {@code DD}
+ * ({@code AESEV}) iff {@code DD} is one of the dataset's source domains the caller derived from its
  * occurrence columns (OT-D1, ADaMIG-OCCDS 1.1 §3) and the caller's class predicate admits the
  * template for that domain (OT-D6). A hit serves the template's name, type, core and codelist
  * family — never its generic label (OT-D13).
@@ -57,6 +58,11 @@ class LibraryTemplatesDomainTemplateTest
         return !"--TRT".equalsIgnoreCase(aTemplate) || !EVENTS.equals(aClass);
     }
 
+    /**
+     * One predicate instance for every read: the memo compares it by identity, as the engine's one
+     * stable {@code TOPIC_TEMPLATE_APPLIES} is.
+     */
+    private static final BiPredicate<String, @Nullable String> TOPIC = LibraryTemplatesDomainTemplateTest::topic;
 
     private static Entry sev(String aCore, String aLabel)
     {
@@ -89,8 +95,7 @@ class LibraryTemplatesDomainTemplateTest
     private static Map<String, String> read(String aColumn, Candidates aCandidates,
             Set<DomainClass> aDomains)
     {
-        return LibraryTemplates.resolve(aColumn, aCandidates, aDomains,
-                LibraryTemplatesDomainTemplateTest::topic);
+        return LibraryTemplates.resolve(aColumn, aCandidates, aDomains, TOPIC);
     }
 
 
@@ -238,6 +243,29 @@ class LibraryTemplatesDomainTemplateTest
         assertEquals("--TERM", read("CMTERM", c, Set.of(new DomainClass("CM", null))).get("name"));
         assertEquals(Map.of(), read("CMTERM", c, Set.of(new DomainClass("CM", INTERVENTIONS))),
                 "and back: each pair set answers its own");
+    }
+
+
+    /**
+     * RV-P59T2a LOW-2 — the list form (the engine's per-table memo, sorted once): it answers as the
+     * set form and shares its memo entry, so a read on the hot path neither sorts nor copies; a
+     * list in another order answers the same (memoised apart), and an empty list is the no-evidence
+     * read (OT-D5).
+     */
+    @Test
+    void theSortedListFormAnswersAsTheSetFormFromOneMemoEntry()
+    {
+        Candidates c = own(List.of(sev("Perm", "x")));
+        DomainClass ae = new DomainClass("AE", EVENTS);
+        DomainClass mh = new DomainClass("MH", null);
+        Map<String, String> bySet = read("MHSEV", c, Set.of(mh, ae));
+        assertEquals("--SEV", bySet.get("name"));
+        Map<String, String> byList = LibraryTemplates.resolve("MHSEV", c, List.of(ae, mh), TOPIC);
+        assertSame(bySet, byList, "the sorted list is the set form's memo key: one entry");
+        assertEquals(bySet, LibraryTemplates.resolve("MHSEV", c, List.of(mh, ae), TOPIC),
+                "another order answers the same");
+        assertEquals(Map.of(), LibraryTemplates.resolve("AESEV", c, List.<DomainClass> of(), TOPIC),
+                "no domain: no expansion");
     }
 
 

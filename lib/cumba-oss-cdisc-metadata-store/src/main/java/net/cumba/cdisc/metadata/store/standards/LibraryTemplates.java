@@ -48,14 +48,13 @@ import org.jspecify.annotations.Nullable;
  * and the TIG's OCCDS leg publish the occurrence variables of an SDTM domain with the {@code "--"}
  * prefix ({@code --SEV}, {@code --TERM}, {@code --OCCUR}; ADaMIG-OCCDS 1.1 §3: "the standard
  * convention is to use "--"" for the 2-letter prefix, which "is the SDTM domain name"). A
- * {@code --<rest>} name matches a column {@code
- *
-<DD><rest>} (letter case ignored) iff {@code DD} is one of the dataset's source domains the
- * <b>caller</b> passes ({@link DomainClass}: the engine derives them from the dataset's occurrence
- * columns, never its name) and the caller's class predicate admits the template for that domain's
- * observation class. A column matching an index template and a domain template of one tier is an
- * ambiguity, as two index templates are. Without domains (the two-argument read) the tier is
- * empty;</li>
+ * {@code --SEV}-style name matches the column that spells the {@code --} out to a two-letter domain
+ * code {@code DD} ({@code AESEV} for {@code DD = AE}; letter case ignored) iff {@code DD} is one of
+ * the dataset's source domains the <b>caller</b> passes ({@link DomainClass}: the engine derives
+ * them from the dataset's occurrence columns, never its name) and the caller's class predicate
+ * admits the template for that domain's observation class. A column matching an index template and
+ * a domain template of one tier is an ambiguity, as two index templates are. Without domains (the
+ * two-argument read) the tier is empty;</li>
  * <li><b>ADSL literal</b>, then <b>ADSL index template</b> (D9): an ADSL variable copied into a BDS
  * or OCCDS dataset resolves to its ADSL row when the dataset's own structure lacks it;</li>
  * <li><b>stem</b>: the longest published {@code *}-stem that is a proper suffix of the column
@@ -462,6 +461,36 @@ public final class LibraryTemplates
     }
 
 
+    /**
+     * Resolves {@code aColumn} as {@link #resolve(String, Candidates, Set, BiPredicate)} does, for
+     * a caller that holds the dataset's domains once per dataset as an unmodifiable list in
+     * {@link DomainClass}'s natural order without duplicates (the engine's per-table memo): the
+     * read then neither sorts nor copies, which the hot path wants (one read per rule and column;
+     * RV-P59T2a LOW-2). Such a list shares the memo with the set form's read of the same domains; a
+     * list in another order answers the same and is only memoised apart.
+     *
+     * @param aColumn
+     *            the dataset's column name, in the dataset's own spelling
+     * @param aCandidates
+     *            the candidates
+     * @param aSortedDomains
+     *            the dataset's source domains with their observation classes, sorted, no
+     *            duplicates; empty = no domain template matches (no evidence, OT-D5)
+     * @param aTemplateApplies
+     *            as in {@link #resolve(String, Candidates, Set, BiPredicate)}
+     * @return the resolved attributes, or an empty map; never {@code null}
+     */
+    public static Map<String, String> resolve(@Nullable String aColumn, Candidates aCandidates,
+            List<DomainClass> aSortedDomains,
+            BiPredicate<String, @Nullable String> aTemplateApplies)
+    {
+        // List.copyOf returns an unmodifiable List.of / List.copyOf list itself (no copy): the
+        // memo key must not be a list its caller can still change
+        return resolve(aColumn, aCandidates, aSortedDomains.isEmpty() ? Domains.NONE
+                : new Domains(List.copyOf(aSortedDomains), aTemplateApplies));
+    }
+
+
     private static Map<String, String> resolve(@Nullable String aColumn, Candidates aCandidates,
             Domains aDomains)
     {
@@ -672,10 +701,9 @@ public final class LibraryTemplates
 
 
     /**
-     * Whether {@code aColumn} is {@code
-     *
-    <DD><rest>} for the template's rest and one of the dataset's domains {@code DD} whose
-     * observation class the caller's predicate admits the template for (OT-D1, OT-D4, OT-D6).
+     * Whether {@code aColumn} is the template's rest behind a two-letter domain code {@code DD}
+     * ({@code AESEV} for {@code --SEV}) that is one of the dataset's domains and whose observation
+     * class the caller's predicate admits the template for (OT-D1, OT-D4, OT-D6).
      */
     private static boolean matchesDomainTemplate(String aColumn, DomainTemplate aTemplate,
             Domains aDomains)
