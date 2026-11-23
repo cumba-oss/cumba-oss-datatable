@@ -11,6 +11,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.OptionalInt;
+import java.util.Set;
 import net.cumba.cdisc.metadata.store.MetadataStore;
 import net.cumba.cdisc.metadata.store.MetadataStoreFixtures;
 import net.cumba.cdisc.metadata.store.ReferenceListFixtures;
@@ -198,6 +199,51 @@ class SeedRunReferenceListsTest
         {
             assertTrue(StoreReferenceLists.isCurrent(store));
         }
+    }
+
+
+    @Test
+    void refreshOverAnUnknownListOfThisRevisionReportsTheDrop() throws IOException
+    {
+        Files.createDirectories(target.getParent());
+        StoredReferenceLists.Entry unknown = new StoredReferenceLists.Entry("XTEST-LIST",
+                "ISO 3166-1", "numeric", "later-1", "a later build", "Unicode-3.0",
+                List.of("004", "008"));
+        MetadataStoreFixtures.populatedWriter()
+                .referenceLists(StoredReferenceLists
+                        .seeded(List.of(ReferenceListFixtures.entry(ISO, "AAA"), unknown)))
+                .write(target);
+        StoreSeedReport report = seed(StoreSeedOptions.of(target).withRefresh(true));
+        try (MetadataStore store = MetadataStore.open(target))
+        {
+            assertEquals(StoreReferenceLists.load().lists(), store.referenceLists(),
+                    "a refresh ignores the baseline, so the unknown list is gone");
+        }
+        String dropped = "reference lists: dropped by the refresh, unknown to this build:"
+                + " XTEST-LIST@later-1";
+        assertEquals(List.of(dropped), report.referenceListLines());
+        assertTrue(report.details().contains(dropped), report.details().toString());
+    }
+
+
+    @Test
+    void theUnknownListProbeFindsOnlyUnknownListsOfThisRevision() throws IOException
+    {
+        Set<String> shippedIds = Set.of(ISO);
+        assertEquals(List.of(), StoreReferenceLists.unknownListsAt(target, shippedIds), "no file");
+        Files.createDirectories(target.getParent());
+        MetadataStoreFixtures.populatedWriter().referenceLists(ReferenceListFixtures.iso("USA"))
+                .write(target);
+        assertEquals(List.of(), StoreReferenceLists.unknownListsAt(target, shippedIds),
+                "only shipped ids");
+        MetadataStoreFixtures.populatedWriter().write(target);
+        assertEquals(List.of(), StoreReferenceLists.unknownListsAt(target, shippedIds), "no part");
+        writeNewerBaseline();
+        assertEquals(List.of(), StoreReferenceLists.unknownListsAt(target, shippedIds),
+                "a newer part is the revision probe's");
+        Files.writeString(target, "not a zip");
+        assertEquals(List.of(), StoreReferenceLists.unknownListsAt(target, shippedIds),
+                "not a zip");
     }
 
 

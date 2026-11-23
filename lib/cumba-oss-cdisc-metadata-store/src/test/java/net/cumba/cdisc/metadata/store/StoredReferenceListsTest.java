@@ -8,6 +8,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -83,6 +86,31 @@ class StoredReferenceListsTest
                 () -> StoredReferenceLists.seeded(List.of(ReferenceListFixtures.entry(ISO, "USA"),
                         ReferenceListFixtures.entry(ISO, "CAN"))));
         assertEquals("duplicate reference list " + ISO, refused.getMessage());
+    }
+
+
+    /**
+     * The revision-1 contract (RV-P56T2 LOW-4): a build binds every part up to its revision and
+     * refuses the whole store on a part that breaks the shape, so changing any of these without
+     * raising {@link StoredReferenceLists#REVISION} locks every older build out of a store a newer
+     * one wrote. Red here means: bump the revision, then re-pin.
+     */
+    @Test
+    void theRevisionOneContractIsPinned()
+    {
+        assertEquals(1, StoredReferenceLists.REVISION);
+        assertEquals("[A-Z0-9]{1,16}", StoredReferenceLists.GENERIC_CODE.pattern(),
+                "the grammar an unknown id's codes are held to");
+        assertEquals(Map.of(ISO, "[A-Z]{3}"),
+                StoredReferenceLists.KNOWN_GRAMMARS.entrySet().stream()
+                        .collect(Collectors.toMap(Map.Entry::getKey, e -> e.getValue().pattern())),
+                "the known ids and their grammars");
+        assertEquals(Set.of("revision", "lists"), ReferenceListsPart.TOP,
+                "the document's allowlisted members");
+        assertEquals(
+                Set.of("id", "standard", "codeElement", "edition", "source", "licence", "codes"),
+                ReferenceListsPart.ENTRY_MEMBERS, "an entry's allowlisted members");
+        assertRefused("malformed code 'US-CA'", "ISO3166-2", "US-CA");
     }
 
 

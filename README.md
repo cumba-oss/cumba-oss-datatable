@@ -21,6 +21,13 @@ the CDISC example Define-XML documents
 (`lib/cumba-oss-cdisc-define/src/test/resources/convert/README.md`) and the CDISC
 example datasets under `testdata/` ([`testdata/README.md`](testdata/README.md)).
 
+`cumba-oss-cdisc-metadata-store` ships data compiled from Unicode CLDR release 49 (the ISO 3166-1
+alpha-3 codes of `src/main/resources/metadata/store/reference-lists.json`, under the Unicode
+License v3: [`LICENSE-Unicode-3.0-cldr.txt`](lib/cumba-oss-cdisc-metadata-store/LICENSE-Unicode-3.0-cldr.txt),
+and verbatim CLDR files as test data with
+[`src/test/resources/cldr-49/LICENSE`](lib/cumba-oss-cdisc-metadata-store/src/test/resources/cldr-49/LICENSE)
+beside them); see that [module's README](lib/cumba-oss-cdisc-metadata-store/README.md).
+
 Third-party code is otherwise consumed only as ordinary **Maven dependencies**
 (`carpet-record`, `univocity-parsers`, `excel-streaming-reader`, Jackson,
 Lombok, JSpecify, Pyrolite, commons-compress); those carry no obligation beyond not misrepresenting

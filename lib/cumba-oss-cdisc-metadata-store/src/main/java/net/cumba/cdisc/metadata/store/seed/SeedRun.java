@@ -261,8 +261,9 @@ final class SeedRun
 
     /**
      * The reference lists this run writes (ISO-D4): the shipped lists, then the baseline's lists of
-     * ids this build does not ship (same revision or older); a newer build's part is replaced, and
-     * each case leaves a {@link StoreSeedReport#referenceListLines() report line}.
+     * ids this build does not ship (same revision or older); a newer build's part is replaced, a
+     * refresh drops the unknown lists of the target's part (it ignores the baseline, RV-P56T2
+     * LOW-3), and each case leaves a {@link StoreSeedReport#referenceListLines() report line}.
      */
     private StoredReferenceLists mergeReferenceLists(StoreSeedOptions aOptions)
     {
@@ -279,12 +280,23 @@ final class SeedRun
                     + " a newer build (revision " + newer.getAsInt() + "), was replaced by this"
                     + " build's");
         }
+        Set<String> shippedIds = new TreeSet<>();
+        shipped.lists().forEach(e -> shippedIds.add(e.id()));
+        if (aOptions.refresh() && newer.isEmpty())
+        {
+            List<StoredReferenceLists.Entry> dropped = StoreReferenceLists
+                    .unknownListsAt(aOptions.target(), shippedIds);
+            if (!dropped.isEmpty())
+            {
+                referenceListLines.add(
+                        REFERENCE_LISTS_PREFIX + "dropped by the refresh, unknown to this build: "
+                                + idsAtEditions(dropped));
+            }
+        }
         if (baseline.state() != ReferenceListState.SEEDED)
         {
             return shipped;
         }
-        Set<String> shippedIds = new TreeSet<>();
-        shipped.lists().forEach(e -> shippedIds.add(e.id()));
         List<StoredReferenceLists.Entry> carried = baseline.lists().stream()
                 .filter(e -> !shippedIds.contains(e.id())).toList();
         if (carried.isEmpty())
@@ -292,11 +304,16 @@ final class SeedRun
             return shipped;
         }
         referenceListLines.add(REFERENCE_LISTS_PREFIX + "carried forward from the existing store,"
-                + " unknown to this build: " + String.join(", ",
-                        carried.stream().map(e -> e.id() + "@" + e.edition()).toList()));
+                + " unknown to this build: " + idsAtEditions(carried));
         List<StoredReferenceLists.Entry> merged = new ArrayList<>(shipped.lists());
         merged.addAll(carried);
         return StoredReferenceLists.seeded(merged);
+    }
+
+
+    private static String idsAtEditions(List<StoredReferenceLists.Entry> aLists)
+    {
+        return String.join(", ", aLists.stream().map(e -> e.id() + "@" + e.edition()).toList());
     }
 
 

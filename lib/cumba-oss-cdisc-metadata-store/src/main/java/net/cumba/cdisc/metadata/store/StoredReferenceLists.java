@@ -26,6 +26,19 @@ import java.util.regex.Pattern;
  * </p>
  *
  * <p>
+ * ⚠ <b>The forward rule: what a later build may add without a revision bump</b> (RV-P56T2 LOW-4). A
+ * build binds every part of revision {@link #REVISION} or lower, and a part of such a revision that
+ * breaks the shape this build knows refuses the WHOLE store, not just the part. So at an unchanged
+ * revision a later build may only add a list under a new id whose codes match the generic grammar
+ * {@code [A-Z0-9]{1,16}} ({@code GENERIC_CODE}), in a document and entries that carry only the
+ * allowlisted members ({@code ReferenceListsPart}). A list whose codes fall outside that grammar
+ * (ISO 3166-2's {@code US-CA}, say), or a new member in the document or in an entry, needs
+ * {@code REVISION + 1}: older builds then read the part as
+ * {@link ReferenceListState#FROM_NEWER_READER} and keep opening the store.
+ * {@code StoredReferenceListsTest} pins this revision-1 contract.
+ * </p>
+ *
+ * <p>
  * ⚠ {@link ReferenceListState#NOT_SEEDED} is decided by the part's PRESENCE only, never by a
  * provenance line: an older build that re-seeds a shared store carries the baseline's provenance
  * (the {@code store-reference-lists} line included) while it drops the part — the codetables

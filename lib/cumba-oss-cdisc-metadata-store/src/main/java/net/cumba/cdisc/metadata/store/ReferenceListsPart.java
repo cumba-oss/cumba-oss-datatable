@@ -48,10 +48,17 @@ final class ReferenceListsPart
 
     private static final String CODES = "codes";
 
-    private static final Set<String> TOP = Set.of(REVISION, LISTS);
+    /**
+     * The document's allowlisted members (the revision-1 contract,
+     * {@code StoredReferenceListsTest}).
+     */
+    static final Set<String> TOP = Set.of(REVISION, LISTS);
 
-    private static final Set<String> ENTRY_MEMBERS = Set.of(ID, STANDARD, CODE_ELEMENT, EDITION,
-            SOURCE, LICENCE, CODES);
+    /**
+     * An entry's allowlisted members (the revision-1 contract, {@code StoredReferenceListsTest}).
+     */
+    static final Set<String> ENTRY_MEMBERS = Set.of(ID, STANDARD, CODE_ELEMENT, EDITION, SOURCE,
+            LICENCE, CODES);
 
     private ReferenceListsPart()
     {

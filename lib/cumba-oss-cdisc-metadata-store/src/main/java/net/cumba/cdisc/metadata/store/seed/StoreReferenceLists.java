@@ -10,7 +10,10 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import java.util.List;
+import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import net.cumba.cdisc.metadata.store.MetadataStore;
@@ -262,22 +265,14 @@ public final class StoreReferenceLists
      */
     static OptionalInt newerRevisionAt(Path aStoreFile)
     {
-        if (!Files.isRegularFile(aStoreFile))
+        try
         {
-            return OptionalInt.empty();
-        }
-        try (ZipFile zip = new ZipFile(aStoreFile.toFile()))
-        {
-            ZipEntry entry = zip.getEntry(PART);
-            if (entry == null)
+            Optional<byte[]> part = partAt(aStoreFile);
+            if (part.isEmpty())
             {
                 return OptionalInt.empty();
             }
-            JsonNode revision;
-            try (InputStream in = zip.getInputStream(entry))
-            {
-                revision = MAPPER.readTree(in).path("revision");
-            }
+            JsonNode revision = MAPPER.readTree(part.get()).path("revision");
             return revision.isInt() && revision.intValue() > StoredReferenceLists.REVISION
                     ? OptionalInt.of(revision.intValue())
                     : OptionalInt.empty();
@@ -285,6 +280,60 @@ public final class StoreReferenceLists
         catch (IOException e)
         {
             return OptionalInt.empty();
+        }
+    }
+
+
+    /**
+     * The lists of a reference-lists part at {@code aStoreFile} of a revision this build binds
+     * whose ids are not in {@code aShippedIds}, read from that one entry without opening the store:
+     * a refresh seed ignores the baseline, so it drops them, and reports the drop (RV-P56T2 LOW-3).
+     * A newer build's part (the {@link #newerRevisionAt revision probe}'s case), no part and
+     * anything unreadable answer an empty list.
+     *
+     * @param aStoreFile
+     *            the store file
+     * @param aShippedIds
+     *            the list ids this build ships
+     * @return the part's lists of the other ids, in the part's order
+     */
+    static List<StoredReferenceLists.Entry> unknownListsAt(Path aStoreFile, Set<String> aShippedIds)
+    {
+        try
+        {
+            Optional<byte[]> part = partAt(aStoreFile);
+            if (part.isEmpty())
+            {
+                return List.of();
+            }
+            return StoredReferenceLists.fromJson(part.get()).lists().stream()
+                    .filter(e -> !aShippedIds.contains(e.id())).toList();
+        }
+        catch (IOException | IllegalArgumentException e)
+        {
+            return List.of();
+        }
+    }
+
+
+    /** The part's bytes at {@code aStoreFile}; empty without a file or without the part. */
+    private static Optional<byte[]> partAt(Path aStoreFile) throws IOException
+    {
+        if (!Files.isRegularFile(aStoreFile))
+        {
+            return Optional.empty();
+        }
+        try (ZipFile zip = new ZipFile(aStoreFile.toFile()))
+        {
+            ZipEntry entry = zip.getEntry(PART);
+            if (entry == null)
+            {
+                return Optional.empty();
+            }
+            try (InputStream in = zip.getInputStream(entry))
+            {
+                return Optional.of(in.readAllBytes());
+            }
         }
     }
 
