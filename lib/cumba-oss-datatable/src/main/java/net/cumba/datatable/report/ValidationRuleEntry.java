@@ -3,6 +3,7 @@ package net.cumba.datatable.report;
 // OSS-IDENTITY datatable-merge: byte-identical in cumba-datatable and cumba-oss-datatable.
 // Edit in cumba-datatable, then copy; check_oss_identity.py fails on any divergence.
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.util.Collections;
 import java.util.List;
 import lombok.Builder;
@@ -123,6 +124,15 @@ public class ValidationRuleEntry
     private final @Nullable List<String> cappedDatasets;
 
     /**
+     * The rule ids the engine's rule-id map merged into this rule, each with the datasets of this
+     * run its own scope covered and its map class (PLAN-bugfix-corej-rule-per-domain-copies B2;
+     * coreJ v2 only); {@code null} = none reported. An older remote peer does not send it, and a
+     * rule nothing was merged into states none: both read as empty (RO-D8).
+     */
+    @JsonInclude(JsonInclude.Include.NON_EMPTY)
+    private final @Nullable List<FormerRuleId> formerRuleIds;
+
+    /**
      * Returns the normalised outcome.
      *
      * @return the status, {@link RuleRunStatus#UNKNOWN} when none; never {@code null}.
@@ -141,5 +151,17 @@ public class ValidationRuleEntry
     public List<String> getDatasets()
     {
         return datasets == null ? Collections.emptyList() : Collections.unmodifiableList(datasets);
+    }
+
+
+    /**
+     * Returns a read only view of the ids merged into this rule.
+     *
+     * @return the former ids, empty when none were reported; never {@code null}.
+     */
+    public List<FormerRuleId> getFormerRuleIds()
+    {
+        return formerRuleIds == null ? Collections.emptyList()
+                : Collections.unmodifiableList(formerRuleIds);
     }
 }
