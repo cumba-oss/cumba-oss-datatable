@@ -52,6 +52,17 @@ public interface IDataValue
      * alike, have opposite blast radius, and choosing wrongly fails <em>silently</em>.
      * </p>
      *
+     * <p>
+     * ⭐ <b>An obligation on every implementation:</b> a value whose {@link #getValue()} is a
+     * {@link MissingValue} answers {@code true}; an override keeps that. Readers rely on it — they
+     * ask this first and read {@link #getValue()} only for a cell that answered {@code true}, so a
+     * cell carrying a {@code MissingValue} that answered {@code false} would be read as its present
+     * notation text ({@code ".A"}, {@code "NA"}). Whether an invalid value ({@link Double#NaN})
+     * answers {@code true} stays the implementation's choice
+     * ({@code PLAN-bugfix-datavalues-missing-contract} DM-D3; {@code IDataValueMissingContractTest}
+     * rosters every implementation of this package).
+     * </p>
+     *
      * @return true if the internal value is either a {@link MissingValue} or an invalid value like
      *         {@link Double#NaN}.<br/>
      *         The default implementation only checks for {@link MissingValue}'s, but this might be

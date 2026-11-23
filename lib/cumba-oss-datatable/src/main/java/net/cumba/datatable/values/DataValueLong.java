@@ -1,5 +1,8 @@
 package net.cumba.datatable.values;
 
+// OSS-IDENTITY datatable-numeric-text: byte-identical in cumba-datatable and cumba-oss-datatable.
+// Edit in cumba-datatable, then copy; check_oss_identity.py fails on any divergence.
+
 import com.fasterxml.jackson.annotation.JsonIgnore;
 
 import lombok.AllArgsConstructor;
@@ -64,6 +67,24 @@ public class DataValueLong implements IDataValueNumber
     public double getValueAsDouble()
     {
         return value;
+    }
+
+
+    /**
+     * {@code false}: a long cell always holds a present number — {@link #getValue()} is a boxed
+     * {@link Long}, never a {@link MissingValue}, so the interface's default answers {@code false}
+     * for every instance too. The override changes no answer; it asks without boxing the value
+     * ({@code PLAN-bugfix-datavalues-missing-contract} DM-D8: the default's {@code getValue()}
+     * allocated a {@code Long} outside the {@code -128..127} cache on every call, the engine's
+     * {@code missingIdentityOf} asks this of every present cell).
+     *
+     * @return {@code false}
+     */
+    @Override
+    @JsonIgnore
+    public boolean isMissingOrInvalid()
+    {
+        return false;
     }
 
 
