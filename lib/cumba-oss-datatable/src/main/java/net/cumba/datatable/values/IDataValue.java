@@ -40,6 +40,9 @@ public interface IDataValue
     DataValueType getType();
 
 
+    // OSS-IDENTITY-REGION datatable-missing-obligation BEGIN: isMissingOrInvalid() and its
+    // obligation (PLAN-bugfix-datavalues-missing-contract DM-D3, RV-P61T2b NIT-4), byte-identical
+    // between the twins.
     /**
      * Returns true if the internal value is either a {@link MissingValue} or an invalid value like
      * {@link Double#NaN}.
@@ -73,6 +76,7 @@ public interface IDataValue
     {
         return getValue() instanceof MissingValue;
     }
+    // OSS-IDENTITY-REGION datatable-missing-obligation END
 
 
     /**
