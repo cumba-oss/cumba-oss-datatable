@@ -383,6 +383,34 @@ class FileInfoTest
 
 
     /**
+     * RV-UNCb LOW: two patterns that declare the same named group compile one by one, wrapped, but
+     * not together, so every non-standard type joins the extension group and the combination
+     * compiles; one of them alone keeps its alternative. Red before: "Named capturing group <n> is
+     * already defined" where the combination is compiled (the folder library's constructor, the
+     * file chooser's combined filter).
+     */
+    @Test
+    void alternativesThatCompileOnlyApartJoinTheExtensionGroup()
+    {
+        FileInfo csv = FileInfo.createFor("csv", "Comma Separated Values", "u-csv");
+        FileInfo first = FileInfo.create("p", "(?<n>a).*\\.p", "First", "u-first");
+        FileInfo second = FileInfo.create("q", "(?<n>b).*\\.q", "Second", "u-second");
+
+        FileInfo combined = FileInfo.createCombined(java.util.List.of(csv, first, second));
+
+        assertEquals("(?i).*\\.(csv|p|q)", combined.getFileNamePattern());
+        assertEquals("All Supported types (*.csv;*.p;*.q)", combined.getDescription());
+        Pattern p = Pattern.compile(combined.getFileNamePattern());
+        assertTrue(p.matcher("a1.p").matches());
+        assertTrue(p.matcher("x.Q").matches(), "its extension alone decides");
+        assertFalse(p.matcher("readme.txt").matches());
+
+        assertEquals("(?i).*\\.(csv)|(?-i:(?<n>a).*\\.p)",
+                FileInfo.createCombined(java.util.List.of(csv, first)).getFileNamePattern());
+    }
+
+
+    /**
      * RV-P08 LOW-2: a numbered backreference would refer to the extension group (group 1) once
      * combined, so such a pattern joins the extension group; an escaped backslash before a digit is
      * no backreference and keeps its pattern. Red before: {@code aa.xml} did not match.

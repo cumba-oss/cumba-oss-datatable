@@ -186,9 +186,10 @@ public class DataBrowserLibrary extends AbstractDataTableLibrary
     {
         Map<String, DataBrowserMember> first = new LinkedHashMap<>();
         List<String> notes = new ArrayList<>();
+        DataBrowserLibraryFiles.ListingKeys keys = new DataBrowserLibraryFiles.ListingKeys();
         for (DataBrowserMember member : aMembers)
         {
-            String key = DataBrowserLibraryFiles.identityKey(member.getUri());
+            String key = keys.keyOf(member.getUri());
             DataBrowserMember kept = first.putIfAbsent(key, member);
             if (kept != null)
             {

@@ -87,7 +87,9 @@ public class FileInfo
      * were honoured (the folder library's member filter is built from it). Each distinct
      * non-standard pattern follows as a top-level alternative {@code |(?:<pattern>)} ({@code (?-i:}
      * for one without its own {@code (?i)}), so Define-XML's {@code (?i)define.*\.xml} adds
-     * {@code define*.xml}, not every {@code *.xml}.
+     * {@code define*.xml}, not every {@code *.xml}. When the alternatives compile one by one but
+     * not together (two that declare the same named group), every non-standard type joins the
+     * extension group instead, so the combination always compiles.
      * <p>
      * The label names globs: {@code *.<ext>} for a standard type, the glob spelled by a
      * non-standard pattern ({@code define*.xml}; a pattern outside that grammar contributes
@@ -105,46 +107,15 @@ public class FileInfo
     public static FileInfo createCombined(List<FileInfo> aFileInfos,
             @Nullable String aDescriptionPrefix)
     {
-        Map<String, String> unique = new TreeMap<>();
-        Set<String> otherPatterns = new TreeSet<>();
-        Map<String, String> otherGlobs = new TreeMap<>();
-        for (FileInfo fi : aFileInfos)
+        Combination combination = combine(aFileInfos, true);
+        if (compiled(combination.pattern()) == null)
         {
-            String ext = fi.getFileExtension();
-            if (!offeredForFiles(fi) || CDT.isBlankOrNull(ext))
-            {
-                continue;
-            }
-            String e = ext.strip();
-            if (isStandardPattern(fi) || !joinsAsAlternative(fi.getFileNamePattern()))
-            {
-                // the standard pattern; or none / no regular expression / one that cannot stand
-                // as an alternative: the extension decides (matchesName), and a broken alternative
-                // must not break the combination
-                unique.putIfAbsent(e.toLowerCase(Locale.ROOT), e);
-            }
-            else
-            {
-                otherPatterns.add(fi.getFileNamePattern());
-                String glob = globOf(fi, e);
-                otherGlobs.putIfAbsent(glob.toLowerCase(Locale.ROOT), glob);
-            }
+            // each alternative compiles on its own, the combination does not (RV-UNCb: two that
+            // declare the same named group): every non-standard type joins the extension group
+            combination = combine(aFileInfos, false);
         }
-        String[] exts = unique.values().toArray(String[]::new);
-        StringBuilder pb = new StringBuilder();
-        if (exts.length > 0 || otherPatterns.isEmpty())
-        {
-            pb.append("(?i).*\\.(").append(String.join("|", exts)).append(')');
-        }
-        for (String other : otherPatterns)
-        {
-            if (pb.length() > 0)
-            {
-                pb.append('|');
-            }
-            pb.append(alternative(other));
-        }
-        String pattern = pb.toString();
+        List<String> exts = combination.exts();
+        String pattern = combination.pattern();
 
         Map<String, String> globs = new LinkedHashMap<>();
         for (String e : exts)
@@ -152,7 +123,7 @@ public class FileInfo
             String glob = "*." + e;
             globs.putIfAbsent(glob.toLowerCase(Locale.ROOT), glob);
         }
-        for (String glob : otherGlobs.values())
+        for (String glob : combination.otherGlobs())
         {
             globs.putIfAbsent(glob.toLowerCase(Locale.ROOT), glob);
         }
@@ -184,6 +155,64 @@ public class FileInfo
                 .nameUUIDFromBytes((pattern + "\n" + description).getBytes(StandardCharsets.UTF_8))
                 .toString();
         return create("", pattern, description, uuid);
+    }
+
+    /**
+     * The parts of a combined pattern: the extension group's extensions, the globs of the
+     * non-standard alternatives, the pattern.
+     */
+    private record Combination(List<String> exts, List<String> otherGlobs, String pattern)
+    {
+    }
+
+    /**
+     * The combination of {@link #createCombined(List, String)}: with {@code aAlternatives}, each
+     * non-standard pattern that {@link #joinsAsAlternative joins as an alternative} follows the
+     * extension group; without, every type joins the extension group.
+     */
+    private static Combination combine(List<FileInfo> aFileInfos, boolean aAlternatives)
+    {
+        Map<String, String> unique = new TreeMap<>();
+        Set<String> otherPatterns = new TreeSet<>();
+        Map<String, String> otherGlobs = new TreeMap<>();
+        for (FileInfo fi : aFileInfos)
+        {
+            String ext = fi.getFileExtension();
+            if (!offeredForFiles(fi) || CDT.isBlankOrNull(ext))
+            {
+                continue;
+            }
+            String e = ext.strip();
+            if (!aAlternatives || isStandardPattern(fi)
+                    || !joinsAsAlternative(fi.getFileNamePattern()))
+            {
+                // the standard pattern; or none / no regular expression / one that cannot stand
+                // as an alternative: the extension decides (matchesName), and a broken alternative
+                // must not break the combination
+                unique.putIfAbsent(e.toLowerCase(Locale.ROOT), e);
+            }
+            else
+            {
+                otherPatterns.add(fi.getFileNamePattern());
+                String glob = globOf(fi, e);
+                otherGlobs.putIfAbsent(glob.toLowerCase(Locale.ROOT), glob);
+            }
+        }
+        List<String> exts = List.copyOf(unique.values());
+        StringBuilder pb = new StringBuilder();
+        if (!exts.isEmpty() || otherPatterns.isEmpty())
+        {
+            pb.append("(?i).*\\.(").append(String.join("|", exts)).append(')');
+        }
+        for (String other : otherPatterns)
+        {
+            if (pb.length() > 0)
+            {
+                pb.append('|');
+            }
+            pb.append(alternative(other));
+        }
+        return new Combination(exts, List.copyOf(otherGlobs.values()), pb.toString());
     }
 
 

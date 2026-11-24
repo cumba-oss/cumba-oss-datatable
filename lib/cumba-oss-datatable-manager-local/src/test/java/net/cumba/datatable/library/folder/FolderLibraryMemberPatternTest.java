@@ -75,4 +75,27 @@ class FolderLibraryMemberPatternTest
             assertEquals(List.of("A", "README"), members);
         }
     }
+
+
+    /**
+     * RV-UNCb LOW: two table types whose patterns declare the same named group compile one by one
+     * but not combined; the constructor still builds the member pattern (both join the extension
+     * group). Red before: the constructor threw "Named capturing group <n> is already defined".
+     */
+    @Test
+    void typesThatCompileOnlyApartStillBuildTheMemberPattern(@TempDir Path aFolder) throws Exception
+    {
+        for (String name : List.of("a1.p", "b2.q", "other.txt"))
+        {
+            Files.writeString(aFolder.resolve(name), "ID\n1\n", StandardCharsets.UTF_8);
+        }
+        List<FileInfo> types = List.of(FileInfo.create("p", "(?<n>a).*\\.p", "First", "u-first"),
+                FileInfo.create("q", "(?<n>b).*\\.q", "Second", "u-second"));
+
+        try (FolderLibrary lib = new FolderLibrary(aFolder, "f", types))
+        {
+            List<String> members = lib.getMembers().map(FolderMember::getName).sorted().toList();
+            assertEquals(List.of("A1", "B2"), members);
+        }
+    }
 }

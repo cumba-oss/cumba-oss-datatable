@@ -347,4 +347,53 @@ class DataBrowserLibraryFilesTest
         assertEquals(lexical,
                 DataBrowserLibraryFiles.identityKey(URI.create("file:/studies/s1/x/../ae.xpt#AE")));
     }
+
+
+    /**
+     * RV-UNCb LOW (perf): a listing resolves each folder's real path once, not once per member, and
+     * keys each member as {@link DataBrowserLibraryFiles#identityKey(URI)} does - through a
+     * symbolic link to the folder too. Red before (per member): five resolutions for two folders.
+     */
+    @Test
+    void aListingResolvesEachFolderOnce(@org.junit.jupiter.api.io.TempDir java.nio.file.Path aDir)
+        throws IOException
+    {
+        java.nio.file.Path sdtm = java.nio.file.Files.createDirectories(aDir.resolve("sdtm"));
+        java.nio.file.Path adam = java.nio.file.Files.createDirectories(aDir.resolve("adam"));
+        java.util.List<URI> members = new java.util.ArrayList<>();
+        for (String name : java.util.List.of("ae.xpt", "dm.xpt", "lb.xpt"))
+        {
+            members.add(java.nio.file.Files.writeString(sdtm.resolve(name), "x").toUri());
+        }
+        members.add(java.nio.file.Files.writeString(adam.resolve("adsl.xpt"), "x").toUri());
+        members.add(URI.create(sdtm.resolve("ae.xpt").toUri() + "#AE"));
+        java.util.List<java.nio.file.Path> resolved = new java.util.ArrayList<>();
+        DataBrowserLibraryFiles.ListingKeys keys = new DataBrowserLibraryFiles.ListingKeys(p ->
+        {
+            resolved.add(p);
+            return DataBrowserLibraryFiles.realOrNormalized(p);
+        });
+
+        for (URI member : members)
+        {
+            assertEquals(DataBrowserLibraryFiles.identityKey(member), keys.keyOf(member),
+                    member.toString());
+        }
+        assertEquals(java.util.List.of(sdtm.toAbsolutePath().normalize(),
+                adam.toAbsolutePath().normalize()), resolved, "one resolution per folder");
+
+        java.nio.file.Path link;
+        try
+        {
+            link = java.nio.file.Files.createSymbolicLink(aDir.resolve("linked"), sdtm);
+        }
+        catch (UnsupportedOperationException | IOException ex)
+        {
+            org.junit.jupiter.api.Assumptions.abort("no symbolic links here: " + ex);
+            return;
+        }
+        assertEquals(keys.keyOf(sdtm.resolve("dm.xpt").toUri()),
+                keys.keyOf(link.resolve("dm.xpt").toUri()), "the folder's real path");
+        assertEquals(3, resolved.size(), "the linked folder once more");
+    }
 }

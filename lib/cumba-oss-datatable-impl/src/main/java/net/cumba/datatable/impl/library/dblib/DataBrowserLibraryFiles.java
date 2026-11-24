@@ -18,6 +18,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.UnaryOperator;
 import net.cumba.datatable.impl.library.dblib.beans.DataBrowserGroupBean;
 import net.cumba.datatable.impl.library.dblib.beans.DataBrowserLibraryBean;
 import net.cumba.datatable.impl.library.dblib.beans.DataBrowserSourceBean;
@@ -207,6 +208,12 @@ public final class DataBrowserLibraryFiles
      */
     static String identityKey(URI aUri)
     {
+        return identityKey(aUri, DataBrowserLibraryFiles::realOrNormalized);
+    }
+
+
+    private static String identityKey(URI aUri, UnaryOperator<Path> aReal)
+    {
         if ("file".equalsIgnoreCase(aUri.getScheme()))
         {
             try
@@ -215,7 +222,7 @@ public final class DataBrowserLibraryFiles
                 String raw = aUri.toString();
                 URI file = fragment == null ? aUri
                         : new URI(raw.substring(0, raw.length() - fragment.length() - 1));
-                String path = realOrNormalized(Path.of(file)).toUri().toString();
+                String path = aReal.apply(Path.of(file)).toUri().toString();
                 return fragment == null ? path : path + "#" + fragment;
             }
             catch (URISyntaxException | RuntimeException ex)
@@ -227,9 +234,66 @@ public final class DataBrowserLibraryFiles
         return aUri.normalize().toString();
     }
 
+    /**
+     * The identity keys of one listing (RV-UNCb): {@link #identityKey(URI)}, except that each
+     * folder's real path is resolved once per listing and a member is keyed by it plus its name as
+     * listed - so a listing pays one resolution per folder, not one per member (a file-system round
+     * trip each, a network one on a share). A member that is itself a symbolic link is keyed where
+     * it is listed.
+     */
+    static final class ListingKeys
+    {
+
+        private final UnaryOperator<Path> realFolder;
+
+        private final Map<Path, Path> folders = new HashMap<>();
+
+        ListingKeys()
+        {
+            this(DataBrowserLibraryFiles::realOrNormalized);
+        }
+
+
+        /**
+         * The keys of one listing over a given folder resolution.
+         *
+         * @param aRealFolder
+         *            the real path of a folder, else its absolute, normalized one (a test seam).
+         */
+        ListingKeys(UnaryOperator<Path> aRealFolder)
+        {
+            this.realFolder = aRealFolder;
+        }
+
+
+        /**
+         * The key of a member of this listing.
+         *
+         * @param aUri
+         *            a member URI.
+         * @return its key.
+         */
+        String keyOf(URI aUri)
+        {
+            return identityKey(aUri, this::real);
+        }
+
+
+        private Path real(Path aPath)
+        {
+            Path absolute = aPath.toAbsolutePath().normalize();
+            Path parent = absolute.getParent();
+            Path name = absolute.getFileName();
+            if (parent == null || name == null)
+            {
+                return realFolder.apply(absolute);
+            }
+            return folders.computeIfAbsent(parent, realFolder).resolve(name);
+        }
+    }
 
     /** The real path of an existing file, else the absolute, normalized one. */
-    private static Path realOrNormalized(Path aPath)
+    static Path realOrNormalized(Path aPath)
     {
         Path absolute = aPath.toAbsolutePath().normalize();
         try
