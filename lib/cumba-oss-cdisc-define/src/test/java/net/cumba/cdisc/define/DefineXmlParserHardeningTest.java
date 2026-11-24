@@ -7,8 +7,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.fasterxml.jackson.databind.MapperFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
+import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.sun.net.httpserver.HttpServer;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -63,14 +65,17 @@ import org.junit.jupiter.params.provider.MethodSource;
 class DefineXmlParserHardeningTest
 {
 
-    /** Model digests of the module's define fixtures, measured with the parser before the fix. */
+    /**
+     * Model digests of the module's define fixtures, measured with the parser before the fix (the
+     * parent commit of the XXE fix) over {@link #canonicalJson()}.
+     */
     private static final Map<String, String> FIXTURE_DIGESTS = Map.of(//
             "define-v10-sdtm.xml",
-            "eb92a9dac886be2cf620967aa8d01cd8cb733a3914394f119e561871dc7e5794", //
+            "d38c2859cddef92e99a85c8cae632a83a3ca8238857022feb176dd7e8b6fe997", //
             "define-v20-sdtm.xml",
-            "8da43c9e1f77479e8d4061569d2d90e5380c8c252faf38a4a1cb4be42951714a", //
+            "4792850c5d455c77ddde706611a14cf83a7fa08e69acb0a29d6a088293f77923", //
             "define-v21-sdtm.xml",
-            "ca3475eae5025c420fd66a30aa2a8d8874e1ffa99594eea228a1669429dacaf6");
+            "1ab565c9740f362cf6044599875bf2b8e20e3ad523950340578c2c40460b9fef");
 
     private static final String BODY_HEAD = "<ODM FileOID=\"F1\"><Study OID=\"S1\">"
             + "<GlobalVariables><StudyName>";
@@ -441,9 +446,7 @@ class DefineXmlParserHardeningTest
             files.filter(p -> p.getFileName().toString().endsWith(".xml")).forEach(fixtures::add);
         }
         Map<String, String> measured = new TreeMap<>();
-        ObjectMapper json = new ObjectMapper()
-                .configure(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS, true)
-                .configure(SerializationFeature.FAIL_ON_EMPTY_BEANS, false);
+        ObjectMapper json = canonicalJson();
         for (Path fixture : fixtures)
         {
             byte[] model = json.writeValueAsBytes(new DefineXmlParser().parse(fixture.toFile()));
@@ -452,6 +455,22 @@ class DefineXmlParserHardeningTest
         }
         // The population is pinned by name: a glob that matches nothing, or a new fixture, is red.
         assertEquals(new TreeMap<>(FIXTURE_DIGESTS), measured);
+    }
+
+
+    /**
+     * The serialization the model digests are taken over: every property and map key in name order.
+     * Without the sort, Jackson places a property that has no backing field (here
+     * {@link ItemGroupDef#getEffectiveClassName()} and {@link ItemGroupDef#getSubClassNames()}) in
+     * the order of {@link Class#getDeclaredMethods()}, which the JVM leaves unspecified (HotSpot
+     * orders by the address of the method name's symbol, so by what the JVM loaded before): the
+     * same model then had two digests, and this test failed in the full build and passed alone.
+     */
+    private static ObjectMapper canonicalJson()
+    {
+        return JsonMapper.builder().enable(MapperFeature.SORT_PROPERTIES_ALPHABETICALLY)
+                .enable(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS)
+                .disable(SerializationFeature.FAIL_ON_EMPTY_BEANS).build();
     }
 
     // ==================== red 9: white box (post-fix only; plants (b) and (c)) ===============
