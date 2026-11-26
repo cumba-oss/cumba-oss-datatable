@@ -28,14 +28,17 @@ import org.jspecify.annotations.Nullable;
  * date column the provider's {@code E8601DT.} fallback). Every row is accepted by a rendering test
  * that compares POI's {@code DataFormatter} ({@code Locale.ROOT}) with the stack's SAS renderer
  * over a value grid (negatives, 0, -0, 1e9, decimal ties, fractions, times past 24 h), leading
- * blanks of SAS's right-aligned text aside (XC4). Measured and therefore NOT in the table: the
- * {@code COMMA}, {@code DOLLAR}, {@code PERCENT} / {@code PERCENTN} families with decimals
- * (measured against the renderer before PLAN-bugfix-sas-comma-family-overflow.md, and not
- * re-measured against POI since; the renderer now writes SAS 9.4's text, which keeps forms of its
- * own: {@code DOLLAR} writes a negative as {@code $-1,234.50}, {@code PERCENT} pads the core inside
- * its parentheses, {@code (   25%)}; mapping a family is a change of its own), {@code Zw.} (POI
- * renders the explicit negative section differently and SAS switches to E notation past the width),
- * {@code Ew.} (different digit counts), month-name dates ({@code mmm-yy} shows {@code Mar-23}, SAS
+ * blanks of SAS's right-aligned text aside (XC4). {@code COMMA32.d} ({@code #,##0},
+ * {@code #,##0.00}, ...) and {@code PERCENTN32.d} ({@code 0%}, {@code 0.00%}, ...) are in since the
+ * SAS renderer writes SAS 9.4's text (PLAN-bugfix-sas-comma-family-overflow.md): both show a tie
+ * stored just below as rounded up, and a negative that rounds to zero with its {@code -}
+ * ({@code -0.00}, {@code -0%}). Measured and therefore NOT in the table: {@code DOLLAR} (SAS writes
+ * the minus after the symbol, {@code $-1,234.50}, Excel's {@code $#,##0.00} before it,
+ * {@code -$1,234.50}; Excel's built-in currency codes put a negative in parentheses, which no
+ * {@code DOLLAR} does), {@code PERCENT} (SAS pads the core inside its parentheses,
+ * {@code (   25%)}; {@code 0%;(0%)} shows {@code (25%)}), {@code Zw.} (POI renders the explicit
+ * negative section differently and SAS switches to E notation past the width), {@code Ew.}
+ * (different digit counts), month-name dates ({@code mmm-yy} shows {@code Mar-23}, SAS
  * {@code MONYY5.} {@code MAR23}) and a date with a time separated by a blank (no SAS format prints
  * that blank).
  * <p>
@@ -49,7 +52,8 @@ import org.jspecify.annotations.Nullable;
  * <b>Numeric widths (XC4).</b> A number read from Excel gets SAS's widest width, {@code 32}: Excel
  * never cuts a number to a width, so any narrower SAS width is inexact for a large value. On export
  * a {@code w.d} matches by its decimals alone ({@link Row#widthFree}): Excel has no field width,
- * and within the SAS width the texts agree. A temporal format matches by its family and its
+ * and within the SAS width the texts agree. A {@code COMMA} or {@code PERCENTN} format matches at
+ * width 32 only ({@code COMMA8.2} keeps General). A temporal format matches by its family and its
  * effective width, which selects the text ({@code TOD5.} is {@code hh:mm}, {@code TOD8.}
  * {@code hh:mm:ss}).
  * <p>
@@ -204,6 +208,18 @@ public final class ExcelFormatMapping
             rows.add(new Row(d == 0 ? "0" : "0." + "0".repeat(d),
                     NUMERIC_WIDTH + (d == 0 ? "." : "." + d), ValueKind.IDENTITY, Use.BOTH, true,
                     false));
+        }
+        // grouped numbers and percents: COMMA32.d <-> #,##0, #,##0.0, ... and PERCENTN32.d <->
+        // 0%, 0.0%, ... (identity: Excel stores 25% as 0.25, the value PERCENTN expects); the
+        // DOLLAR and PERCENT families stay out (class comment)
+        for (int d = 0; d <= MAX_FIXED_DECIMALS; d++)
+        {
+            String decimals = d == 0 ? "" : "." + "0".repeat(d);
+            String sasDecimals = d == 0 ? "." : "." + d;
+            rows.add(new Row("#,##0" + decimals, "COMMA" + NUMERIC_WIDTH + sasDecimals,
+                    ValueKind.IDENTITY, Use.BOTH, false, false));
+            rows.add(new Row("0" + decimals + "%", "PERCENTN" + NUMERIC_WIDTH + sasDecimals,
+                    ValueKind.IDENTITY, Use.BOTH, false, false));
         }
         // dates (SAS days)
         date(rows, "yyyy-mm-dd", "E8601DA10.", Use.BOTH);

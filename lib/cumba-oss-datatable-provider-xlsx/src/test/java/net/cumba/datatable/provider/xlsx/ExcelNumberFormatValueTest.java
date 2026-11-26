@@ -165,8 +165,8 @@ class ExcelNumberFormatValueTest
         });
         String[] formats =
         {
-                "32.2", "32.", "E8601DA10.", "TOD8.", "TIME20.", "E8601DT19.", null, null, null,
-                null, "E8601DT.", "E8601DT.", null
+                "32.2", "32.", "E8601DA10.", "TOD8.", "TIME20.", "E8601DT19.", "COMMA32.2", null,
+                null, null, "E8601DT.", "E8601DT.", null
         };
         ExcelTableProvider provider = new ExcelTableProvider();
         IDataTable table = provider.provide(uri, ExcelProviderSupplier.FI_XLSX);
@@ -205,6 +205,22 @@ class ExcelNumberFormatValueTest
                 () -> assertEquals(SAS_SECOND_2023_03_15, (double) table.getValue(1, 11), 1e-3),
                 // a text column keeps its cells' text and gets no format, date cells or not
                 () -> assertEquals("text", table.getValue(0, 12)));
+    }
+
+
+    /**
+     * R-N10 M1: a percent column loads under {@code PERCENTN32.2} with the value Excel stores (X1's
+     * value obligation, identity): 25% is 0.25, the value {@code PERCENTN} expects.
+     */
+    @Test
+    void aPercentColumnKeepsTheExcelValue() throws Exception
+    {
+        URI uri = workbook(wb -> column(wb, "PCT", "0.00%", 0.25, -0.123456));
+        IDataTable table = new ExcelTableProvider().provide(uri, ExcelProviderSupplier.FI_XLSX);
+
+        assertEquals("PERCENTN32.2", table.getMetaData().getColumn(0).getDisplayFormat());
+        assertAll(() -> assertEquals(0.25, (double) table.getValue(0, 0), 0.0),
+                () -> assertEquals(-0.123456, (double) table.getValue(1, 0), 0.0));
     }
 
 

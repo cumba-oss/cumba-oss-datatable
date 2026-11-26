@@ -61,16 +61,19 @@ and Apache POI.
 - **Number formats** (`PLAN-xlsx-format-catalog`): a numeric column whose
   sampled data cells all carry the same Excel number format gets the SAS
   display format `ExcelFormatMapping` maps it to, and its values are converted
-  to the ones that format expects: `0.00` → `32.2` (the number),
-  `yyyy-mm-dd` → `E8601DA10.` and `dd.mm.yyyy` → `DDMMYYP10.` (SAS **days**,
+  to the ones that format expects: `0.00` → `32.2`, `#,##0.00` → `COMMA32.2`
+  and `0%` / `0.00%` → `PERCENTN32.` / `PERCENTN32.2` (the number: 25% is
+  0.25), `yyyy-mm-dd` → `E8601DA10.` and `dd.mm.yyyy` → `DDMMYYP10.` (SAS **days**,
   the time of day kept as the fraction), `hh:mm:ss` → `TOD8.` and
   `[h]:mm:ss` → `TIME20.` (seconds, durations past 24 h kept),
   `yyyy-mm-dd\Thh:mm:ss` → `E8601DT19.` (SAS seconds). Excel's
   locale-rendered dates (built-in 14 / 22, `[$-F800]`, `[$-F400]`) map to the
   ISO family. The table holds exact equivalences only: a date column whose
   format is unmapped, or whose cells disagree, gets `E8601DT.` with SAS
-  seconds; any other column gets no format and keeps its numbers (thousands
-  separators, percent, zero-hiding codes are unmapped). The file's own format
+  seconds; any other column gets no format and keeps its numbers (currency
+  codes such as `$#,##0.00`, a percent in parentheses, zero-hiding codes are
+  unmapped: SAS's `DOLLAR` writes `$-1.00` where Excel writes `-$1.00`, and
+  `PERCENT` pads inside its parentheses). The file's own format
   wins over a define's, and a define-filled date format never converts a
   General column. The sample decides, like the column types: an opened sheet
   samples `getGuessingRowCount()` rows (10 240 by default), the library tree

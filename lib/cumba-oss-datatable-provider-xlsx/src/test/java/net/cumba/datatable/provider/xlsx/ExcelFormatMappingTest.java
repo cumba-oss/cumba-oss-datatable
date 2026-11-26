@@ -166,10 +166,20 @@ class ExcelFormatMappingTest
                 () -> assertEquals("DDMMYYP10.", sasOf(CUSTOM_ID, "[$-407]DD.MM.YYYY")),
                 () -> assertEquals("TOD8.", sasOf(CUSTOM_ID, "hh:mm:ss")),
                 () -> assertEquals("TIME20.", sasOf(CUSTOM_ID, "[h]:mm:ss")),
-                () -> assertEquals("E8601DT19.", sasOf(CUSTOM_ID, "yyyy-mm-dd\"T\"hh:mm:ss")));
-        // unmapped: General, zero-hiding, thousands, percent, month names, a blank-separated
+                () -> assertEquals("E8601DT19.", sasOf(CUSTOM_ID, "yyyy-mm-dd\"T\"hh:mm:ss")),
+                // grouped numbers and percents, as Excel's built-ins 3, 4, 9, 10 and as custom
+                // codes
+                () -> assertEquals("COMMA32.", sasOf(3, null)),
+                () -> assertEquals("COMMA32.2", sasOf(4, null)),
+                () -> assertEquals("COMMA32.1", sasOf(CUSTOM_ID, "#,##0.0")),
+                () -> assertEquals("PERCENTN32.", sasOf(9, null)),
+                () -> assertEquals("PERCENTN32.2", sasOf(10, null)),
+                () -> assertEquals("PERCENTN32.2", sasOf(CUSTOM_ID, "[$-407]0.00%")));
+        // unmapped: General, zero-hiding, currency (the minus goes before the symbol, or the
+        // negative in parentheses), a percent with parentheses, month names, a blank-separated
         // date-time, a bare h:mm:ss (POI's built-in 21 prints no leading zero, TOD8. does)
-        for (String code : List.of("General", "0;-0;\"\"", "#,##0.00", "0%", "0.00%", "mmm-yy",
+        for (String code : List.of("General", "0;-0;\"\"", "#,##0;-#,##0;\"\"", "$#,##0.00",
+                "\"$\"#,##0.00_);(\"$\"#,##0.00)", "#,##0_);(#,##0)", "0%;(0%)", "mmm-yy",
                 "yyyy-mm-dd hh:mm", "yyyy-mm-dd hh:mm:ss", "h:mm:ss", "m/d/yy", "00000;-0000",
                 "0.00E+00", "[$€-407]#,##0.00"))
         {
@@ -213,10 +223,16 @@ class ExcelFormatMappingTest
                 () -> assertEquals("hh:mm", excelOf("TOD5.")),
                 () -> assertEquals("hh:mm:ss", excelOf("TOD.")),
                 () -> assertEquals("yyyy-mm-dd\\Thh:mm:ss", excelOf("E8601DT.")),
-                () -> assertEquals("yyyy-mm-dd\\Thh:mm:ss", excelOf("E8601DT19.")));
-        // no exact Excel code: these keep the exporter's own handling (General or its ISO pattern)
+                () -> assertEquals("yyyy-mm-dd\\Thh:mm:ss", excelOf("E8601DT19.")),
+                () -> assertEquals("#,##0.00", excelOf("COMMA32.2")),
+                () -> assertEquals("#,##0", excelOf("comma32.")),
+                () -> assertEquals("0%", excelOf("PERCENTN32.0")),
+                () -> assertEquals("0.000%", excelOf("PERCENTN32.3")));
+        // no exact Excel code: these keep the exporter's own handling (General or its ISO pattern);
+        // COMMA and PERCENTN match at width 32 only
         for (String sas : List.of("DATE9.", "TIME8.", "E8601DT26.6", "BEST12.", "COMMA8.2",
-                "PERCENTN8.2", "Z5.", "$SEXF.", "SEXF.", "$CHAR20.", "8.10", "YYMMDD8.", ""))
+                "COMMA.", "PERCENTN8.2", "DOLLAR32.2", "PERCENT32.", "Z5.", "$SEXF.", "SEXF.",
+                "$CHAR20.", "8.10", "YYMMDD8.", ""))
         {
             assertEquals(Optional.empty(), ExcelFormatMapping.forSas(sas), sas);
         }
