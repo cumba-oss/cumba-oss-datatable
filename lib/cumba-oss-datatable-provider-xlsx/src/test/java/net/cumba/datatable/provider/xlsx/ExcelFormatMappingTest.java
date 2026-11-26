@@ -53,10 +53,10 @@ class ExcelFormatMappingTest
             claims.add(() -> assertEquals(r.use() == Use.BOTH, r.canonical(), r.toString()));
             // a fallback row is never canonical and only reads (XC5)
             claims.add(() -> assertTrue(!r.fallback() || r.use() == Use.READ, r.toString()));
-            // a w.d, COMMA or PERCENTN is matched by its decimals alone; it is IDENTITY at width
-            // 32 (XC4, R-N10 M1)
+            // a w.d, COMMA, PERCENTN or DOLLAR is matched by its decimals alone; it is IDENTITY at
+            // width 32 (XC4, R-N10 M1)
             claims.add(() -> assertEquals(r.widthFree(),
-                    r.sasFormat().matches("(COMMA|PERCENTN)?32\\.\\d?"), r.toString()));
+                    r.sasFormat().matches("(COMMA|PERCENTN|DOLLAR)?32\\.\\d?"), r.toString()));
             claims.add(() -> assertTrue(!r.widthFree() || r.kind() == ValueKind.IDENTITY,
                     r.toString()));
         }
@@ -175,14 +175,30 @@ class ExcelFormatMappingTest
                 () -> assertEquals("COMMA32.1", sasOf(CUSTOM_ID, "#,##0.0")),
                 () -> assertEquals("PERCENTN32.", sasOf(9, null)),
                 () -> assertEquals("PERCENTN32.2", sasOf(10, null)),
-                () -> assertEquals("PERCENTN32.2", sasOf(CUSTOM_ID, "[$-407]0.00%")));
-        // unmapped: General, zero-hiding, currency (the minus goes before the symbol, or the
-        // negative in parentheses), a percent with parentheses, month names, a blank-separated
-        // date-time, a bare h:mm:ss (POI's built-in 21 prints no leading zero, TOD8. does)
-        for (String code : List.of("General", "0;-0;\"\"", "#,##0;-#,##0;\"\"", "$#,##0.00",
-                "\"$\"#,##0.00_);(\"$\"#,##0.00)", "#,##0_);(#,##0)", "0%;(0%)", "mmm-yy",
-                "yyyy-mm-dd hh:mm", "yyyy-mm-dd hh:mm:ss", "h:mm:ss", "m/d/yy", "00000;-0000",
-                "0.00E+00", "[$€-407]#,##0.00"))
+                () -> assertEquals("PERCENTN32.2", sasOf(CUSTOM_ID, "[$-407]0.00%")),
+                // currency (owner ruling 2026-11-26, R-N10 M1): the one-section code, whose
+                // minus Excel puts before the symbol ("too small to count"), and the two-section
+                // code the export writes, SAS's $-1.00 exactly
+                () -> assertEquals("DOLLAR32.", sasOf(CUSTOM_ID, "$#,##0")),
+                () -> assertEquals("DOLLAR32.2", sasOf(CUSTOM_ID, "$#,##0.00")),
+                () -> assertEquals("DOLLAR32.9", sasOf(CUSTOM_ID, "$#,##0.000000000")),
+                () -> assertEquals("DOLLAR32.", sasOf(CUSTOM_ID, "$#,##0;$-#,##0")),
+                () -> assertEquals("DOLLAR32.2", sasOf(CUSTOM_ID, "$#,##0.00;$-#,##0.00")),
+                () -> assertEquals("DOLLAR32.9",
+                        sasOf(CUSTOM_ID, "$#,##0.000000000;$-#,##0.000000000")));
+        // unmapped: General, zero-hiding, currency with the negative in parentheses (Excel's
+        // built-ins 5 to 8, pending the owner) or the minus before the symbol in its own
+        // section, a percent with parentheses, month names, a blank-separated date-time, a bare
+        // h:mm:ss (POI's built-in 21 prints no leading zero, TOD8. does)
+        for (int builtin = 5; builtin <= 8; builtin++)
+        {
+            assertEquals(Optional.empty(), ExcelFormatMapping.forExcel(builtin, null),
+                    "built-in " + builtin);
+        }
+        for (String code : List.of("General", "0;-0;\"\"", "#,##0;-#,##0;\"\"", "$#,##0.0000000000",
+                "$#,##0.00;-$#,##0.00", "\"$\"#,##0.00_);(\"$\"#,##0.00)", "#,##0_);(#,##0)",
+                "0%;(0%)", "mmm-yy", "yyyy-mm-dd hh:mm", "yyyy-mm-dd hh:mm:ss", "h:mm:ss", "m/d/yy",
+                "00000;-0000", "0.00E+00", "[$€-407]#,##0.00"))
         {
             assertEquals(Optional.empty(), ExcelFormatMapping.forExcel(CUSTOM_ID, code), code);
         }
@@ -234,11 +250,16 @@ class ExcelFormatMappingTest
                 () -> assertEquals("#,##0.00", excelOf("COMMA8.2")),
                 () -> assertEquals("#,##0", excelOf("comma5.")),
                 () -> assertEquals("0.0%", excelOf("PERCENTN8.1")),
-                () -> assertEquals("0.00%", excelOf("PERCENTN8.2")));
+                () -> assertEquals("0.00%", excelOf("PERCENTN8.2")),
+                // DOLLAR too, as the two-section code (owner ruling 2026-11-26)
+                () -> assertEquals("$#,##0.00;$-#,##0.00", excelOf("DOLLAR32.2")),
+                () -> assertEquals("$#,##0.00;$-#,##0.00", excelOf("DOLLAR10.2")),
+                () -> assertEquals("$#,##0;$-#,##0", excelOf("dollar8.")));
         // no exact Excel code: these keep the exporter's own handling (General or its ISO pattern);
-        // a COMMA without a width names none to match by, DOLLAR and PERCENT stay unmapped
+        // a COMMA or DOLLAR without a width names none to match by; DOLLARX and PERCENT stay
+        // unmapped
         for (String sas : List.of("DATE9.", "TIME8.", "E8601DT26.6", "BEST12.", "COMMA.", "COMMA.2",
-                "PERCENTN.", "DOLLAR32.2", "DOLLAR10.2", "PERCENT32.", "PERCENT8.1", "COMMA8.10",
+                "PERCENTN.", "DOLLAR.", "DOLLARX10.2", "PERCENT32.", "PERCENT8.1", "COMMA8.10",
                 "Z5.", "$SEXF.", "SEXF.", "$CHAR20.", "8.10", "YYMMDD8.", ""))
         {
             assertEquals(Optional.empty(), ExcelFormatMapping.forSas(sas), sas);

@@ -33,10 +33,13 @@ import org.jspecify.annotations.Nullable;
  * {@code #,##0.00}, ...) and {@code PERCENTN32.d} ({@code 0%}, {@code 0.00%}, ...) are in since the
  * SAS renderer writes SAS 9.4's text (PLAN-bugfix-sas-comma-family-overflow.md): both show a tie
  * stored just below as rounded up, and a negative that rounds to zero with its {@code -}
- * ({@code -0.00}, {@code -0%}). Measured and therefore NOT in the table: {@code DOLLAR} (SAS writes
- * the minus after the symbol, {@code $-1,234.50}, Excel's {@code $#,##0.00} before it,
- * {@code -$1,234.50}; Excel's built-in currency codes put a negative in parentheses, which no
- * {@code DOLLAR} does), {@code PERCENT} (SAS pads the core inside its parentheses,
+ * ({@code -0.00}, {@code -0%}). {@code DOLLAR32.d} is in by the owner's ruling of 2026-11-26 (R-N10
+ * M1): it is written as the two-section code {@code $#,##0.00;$-#,##0.00}, which shows SAS's
+ * {@code $-1,234.50} exactly, and read from that code and from the one-section {@code $#,##0.00},
+ * whose minus Excel puts before the symbol ({@code -$1,234.50}) - a difference the owner ruled "too
+ * small to count", waived row by row in the rendering test. Measured and therefore NOT in the
+ * table: Excel's built-in currency codes 5 to 8 (a negative in parentheses, which no {@code DOLLAR}
+ * does; pending the owner), {@code PERCENT} (SAS pads the core inside its parentheses,
  * {@code (   25%)}; {@code 0%;(0%)} shows {@code (25%)}), {@code Zw.} (POI renders the explicit
  * negative section differently and SAS switches to E notation past the width), {@code Ew.}
  * (different digit counts), month-name dates ({@code mmm-yy} shows {@code Mar-23}, SAS
@@ -52,11 +55,11 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * <b>Numeric widths (XC4).</b> A number read from Excel gets SAS's widest width, {@code 32}: Excel
  * never cuts a number to a width, so any narrower SAS width is inexact for a large value. On export
- * a {@code w.d}, {@code COMMAw.d} or {@code PERCENTNw.d} matches by its family and decimals alone
- * ({@link Row#widthFree}; {@code COMMA10.2} writes {@code #,##0.00}, {@code PERCENTN8.1}
- * {@code 0.0%}): Excel has no field width, and within the SAS width the texts agree. A temporal
- * format matches by its family and its effective width, which selects the text ({@code TOD5.} is
- * {@code hh:mm}, {@code TOD8.} {@code hh:mm:ss}).
+ * a {@code w.d}, {@code COMMAw.d}, {@code PERCENTNw.d} or {@code DOLLARw.d} matches by its family
+ * and decimals alone ({@link Row#widthFree}; {@code COMMA10.2} writes {@code #,##0.00},
+ * {@code PERCENTN8.1} {@code 0.0%}): Excel has no field width, and within the SAS width the texts
+ * agree. A temporal format matches by its family and its effective width, which selects the text
+ * ({@code TOD5.} is {@code hh:mm}, {@code TOD8.} {@code hh:mm:ss}).
  * <p>
  * <b>Value kinds (X1's value obligation, XF-1b).</b> A row names the value the SAS format expects,
  * and the provider converts the Excel value to it: {@link ValueKind#IDENTITY} keeps the number;
@@ -129,7 +132,7 @@ public final class ExcelFormatMapping
      *            the directions the row maps.
      * @param widthFree
      *            whether the export matches the SAS format by family and decimals only (a
-     *            {@code w.d}, {@code COMMA} or {@code PERCENTN}), not by its width.
+     *            {@code w.d}, {@code COMMA}, {@code PERCENTN} or {@code DOLLAR}), not by its width.
      * @param fallback
      *            whether this is a fallback row, detected on the raw format (XC5).
      */
@@ -175,9 +178,9 @@ public final class ExcelFormatMapping
 
     /**
      * The families an export matches by their decimals alone ({@link Row#widthFree}): {@code w.d}
-     * ({@code F}), {@code COMMA} and {@code PERCENTN} (R-N10 M1).
+     * ({@code F}), {@code COMMA}, {@code PERCENTN} and {@code DOLLAR} (R-N10 M1).
      */
-    private static final Set<String> WIDTH_FREE = Set.of("F", "COMMA", "PERCENTN");
+    private static final Set<String> WIDTH_FREE = Set.of("F", "COMMA", "PERCENTN", "DOLLAR");
 
     /** {@code [$-…]}: a locale prefix without a currency symbol. */
     private static final Pattern LOCALE_PREFIX = Pattern.compile("\\[\\$-[^\\]]*\\]");
@@ -218,7 +221,9 @@ public final class ExcelFormatMapping
         }
         // grouped numbers and percents: COMMA32.d <-> #,##0, #,##0.0, ... and PERCENTN32.d <->
         // 0%, 0.0%, ... (identity: Excel stores 25% as 0.25, the value PERCENTN expects), written
-        // for any width by their decimals; the DOLLAR and PERCENT families stay out (class comment)
+        // for any width by their decimals; DOLLAR32.d <-> $#,##0.00;$-#,##0.00 (SAS's minus after
+        // the symbol), also read from the one-section $#,##0.00 (owner ruling 2026-11-26, class
+        // comment); the PERCENT family stays out
         for (int d = 0; d <= MAX_FIXED_DECIMALS; d++)
         {
             String decimals = d == 0 ? "" : "." + "0".repeat(d);
@@ -227,6 +232,11 @@ public final class ExcelFormatMapping
                     ValueKind.IDENTITY, Use.BOTH, true, false));
             rows.add(new Row("0" + decimals + "%", "PERCENTN" + NUMERIC_WIDTH + sasDecimals,
                     ValueKind.IDENTITY, Use.BOTH, true, false));
+            rows.add(new Row("$#,##0" + decimals + ";$-#,##0" + decimals,
+                    "DOLLAR" + NUMERIC_WIDTH + sasDecimals, ValueKind.IDENTITY, Use.BOTH, true,
+                    false));
+            rows.add(new Row("$#,##0" + decimals, "DOLLAR" + NUMERIC_WIDTH + sasDecimals,
+                    ValueKind.IDENTITY, Use.READ, true, false));
         }
         // dates (SAS days)
         date(rows, "yyyy-mm-dd", "E8601DA10.", Use.BOTH);
@@ -423,8 +433,8 @@ public final class ExcelFormatMapping
 
 
     /**
-     * The row a SAS display format writes as: a {@code w.d}, {@code COMMAw.d} or
-     * {@code PERCENTNw.d} by its family and decimals, any other family by its name and effective
+     * The row a SAS display format writes as: a {@code w.d}, {@code COMMAw.d}, {@code PERCENTNw.d}
+     * or {@code DOLLARw.d} by its family and decimals, any other family by its name and effective
      * width (a missing width is the family's default). Case and surrounding blanks are ignored; a
      * {@code $} format, a code-list name and anything the table does not hold have none.
      *
