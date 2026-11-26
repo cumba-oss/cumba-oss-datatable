@@ -53,9 +53,10 @@ class ExcelFormatMappingTest
             claims.add(() -> assertEquals(r.use() == Use.BOTH, r.canonical(), r.toString()));
             // a fallback row is never canonical and only reads (XC5)
             claims.add(() -> assertTrue(!r.fallback() || r.use() == Use.READ, r.toString()));
-            // only a w.d is matched by its decimals alone; it is IDENTITY at width 32 (XC4)
-            claims.add(() -> assertEquals(r.widthFree(), r.sasFormat().matches("32\\.\\d?"),
-                    r.toString()));
+            // a w.d, COMMA or PERCENTN is matched by its decimals alone; it is IDENTITY at width
+            // 32 (XC4, R-N10 M1)
+            claims.add(() -> assertEquals(r.widthFree(),
+                    r.sasFormat().matches("(COMMA|PERCENTN)?32\\.\\d?"), r.toString()));
             claims.add(() -> assertTrue(!r.widthFree() || r.kind() == ValueKind.IDENTITY,
                     r.toString()));
         }
@@ -227,12 +228,18 @@ class ExcelFormatMappingTest
                 () -> assertEquals("#,##0.00", excelOf("COMMA32.2")),
                 () -> assertEquals("#,##0", excelOf("comma32.")),
                 () -> assertEquals("0%", excelOf("PERCENTN32.0")),
-                () -> assertEquals("0.000%", excelOf("PERCENTN32.3")));
+                () -> assertEquals("0.000%", excelOf("PERCENTN32.3")),
+                // COMMA and PERCENTN match by their decimals, width-free, as a w.d does (R-N10 M1)
+                () -> assertEquals("#,##0.00", excelOf("COMMA10.2")),
+                () -> assertEquals("#,##0.00", excelOf("COMMA8.2")),
+                () -> assertEquals("#,##0", excelOf("comma5.")),
+                () -> assertEquals("0.0%", excelOf("PERCENTN8.1")),
+                () -> assertEquals("0.00%", excelOf("PERCENTN8.2")));
         // no exact Excel code: these keep the exporter's own handling (General or its ISO pattern);
-        // COMMA and PERCENTN match at width 32 only
-        for (String sas : List.of("DATE9.", "TIME8.", "E8601DT26.6", "BEST12.", "COMMA8.2",
-                "COMMA.", "PERCENTN8.2", "DOLLAR32.2", "PERCENT32.", "Z5.", "$SEXF.", "SEXF.",
-                "$CHAR20.", "8.10", "YYMMDD8.", ""))
+        // a COMMA without a width names none to match by, DOLLAR and PERCENT stay unmapped
+        for (String sas : List.of("DATE9.", "TIME8.", "E8601DT26.6", "BEST12.", "COMMA.", "COMMA.2",
+                "PERCENTN.", "DOLLAR32.2", "DOLLAR10.2", "PERCENT32.", "PERCENT8.1", "COMMA8.10",
+                "Z5.", "$SEXF.", "SEXF.", "$CHAR20.", "8.10", "YYMMDD8.", ""))
         {
             assertEquals(Optional.empty(), ExcelFormatMapping.forSas(sas), sas);
         }

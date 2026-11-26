@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.apache.poi.ss.usermodel.BuiltinFormats;
@@ -51,11 +52,11 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * <b>Numeric widths (XC4).</b> A number read from Excel gets SAS's widest width, {@code 32}: Excel
  * never cuts a number to a width, so any narrower SAS width is inexact for a large value. On export
- * a {@code w.d} matches by its decimals alone ({@link Row#widthFree}): Excel has no field width,
- * and within the SAS width the texts agree. A {@code COMMA} or {@code PERCENTN} format matches at
- * width 32 only ({@code COMMA8.2} keeps General). A temporal format matches by its family and its
- * effective width, which selects the text ({@code TOD5.} is {@code hh:mm}, {@code TOD8.}
- * {@code hh:mm:ss}).
+ * a {@code w.d}, {@code COMMAw.d} or {@code PERCENTNw.d} matches by its family and decimals alone
+ * ({@link Row#widthFree}; {@code COMMA10.2} writes {@code #,##0.00}, {@code PERCENTN8.1}
+ * {@code 0.0%}): Excel has no field width, and within the SAS width the texts agree. A temporal
+ * format matches by its family and its effective width, which selects the text ({@code TOD5.} is
+ * {@code hh:mm}, {@code TOD8.} {@code hh:mm:ss}).
  * <p>
  * <b>Value kinds (X1's value obligation, XF-1b).</b> A row names the value the SAS format expects,
  * and the provider converts the Excel value to it: {@link ValueKind#IDENTITY} keeps the number;
@@ -128,7 +129,7 @@ public final class ExcelFormatMapping
      *            the directions the row maps.
      * @param widthFree
      *            whether the export matches the SAS format by family and decimals only (a
-     *            {@code w.d}), not by its width.
+     *            {@code w.d}, {@code COMMA} or {@code PERCENTN}), not by its width.
      * @param fallback
      *            whether this is a fallback row, detected on the raw format (XC5).
      */
@@ -172,6 +173,12 @@ public final class ExcelFormatMapping
     /** The comparison key prefix of a fallback row: no normalised code can start with it. */
     private static final String FALLBACK_KEY_PREFIX = "\u0000fallback:";
 
+    /**
+     * The families an export matches by their decimals alone ({@link Row#widthFree}): {@code w.d}
+     * ({@code F}), {@code COMMA} and {@code PERCENTN} (R-N10 M1).
+     */
+    private static final Set<String> WIDTH_FREE = Set.of("F", "COMMA", "PERCENTN");
+
     /** {@code [$-…]}: a locale prefix without a currency symbol. */
     private static final Pattern LOCALE_PREFIX = Pattern.compile("\\[\\$-[^\\]]*\\]");
 
@@ -210,16 +217,16 @@ public final class ExcelFormatMapping
                     false));
         }
         // grouped numbers and percents: COMMA32.d <-> #,##0, #,##0.0, ... and PERCENTN32.d <->
-        // 0%, 0.0%, ... (identity: Excel stores 25% as 0.25, the value PERCENTN expects); the
-        // DOLLAR and PERCENT families stay out (class comment)
+        // 0%, 0.0%, ... (identity: Excel stores 25% as 0.25, the value PERCENTN expects), written
+        // for any width by their decimals; the DOLLAR and PERCENT families stay out (class comment)
         for (int d = 0; d <= MAX_FIXED_DECIMALS; d++)
         {
             String decimals = d == 0 ? "" : "." + "0".repeat(d);
             String sasDecimals = d == 0 ? "." : "." + d;
             rows.add(new Row("#,##0" + decimals, "COMMA" + NUMERIC_WIDTH + sasDecimals,
-                    ValueKind.IDENTITY, Use.BOTH, false, false));
+                    ValueKind.IDENTITY, Use.BOTH, true, false));
             rows.add(new Row("0" + decimals + "%", "PERCENTN" + NUMERIC_WIDTH + sasDecimals,
-                    ValueKind.IDENTITY, Use.BOTH, false, false));
+                    ValueKind.IDENTITY, Use.BOTH, true, false));
         }
         // dates (SAS days)
         date(rows, "yyyy-mm-dd", "E8601DA10.", Use.BOTH);
@@ -416,10 +423,10 @@ public final class ExcelFormatMapping
 
 
     /**
-     * The row a SAS display format writes as: a {@code w.d} by its decimals, any other family by
-     * its name and effective width (a missing width is the family's default). Case and surrounding
-     * blanks are ignored; a {@code $} format, a code-list name and anything the table does not hold
-     * have none.
+     * The row a SAS display format writes as: a {@code w.d}, {@code COMMAw.d} or
+     * {@code PERCENTNw.d} by its family and decimals, any other family by its name and effective
+     * width (a missing width is the family's default). Case and surrounding blanks are ignored; a
+     * {@code $} format, a code-list name and anything the table does not hold have none.
      *
      * @param aSasFormat
      *            the display format, may be {@code null}.
@@ -456,9 +463,11 @@ public final class ExcelFormatMapping
 
 
     /**
-     * The write key of a SAS format: {@code F.<d>} for a width-free {@code w.d}, else
-     * {@code <FAMILY><width>.<d>} with the family's default width when none is given; {@code null}
-     * for a spec that is no plain SAS numeric format name or names no width the table can supply.
+     * The write key of a SAS format: {@code <FAMILY>.<d>} for a width-free family
+     * ({@link #WIDTH_FREE}) with a width ({@code F.2} for {@code 8.2}, {@code COMMA.2} for
+     * {@code COMMA10.2}), else {@code <FAMILY><width>.<d>} with the family's default width when
+     * none is given; {@code null} for a spec that is no plain SAS numeric format name or names no
+     * width the table can supply.
      */
     private static @Nullable String sasKey(String aSasFormat, boolean aWidthFree)
     {
@@ -471,7 +480,9 @@ public final class ExcelFormatMapping
         String d = m.group(4) == null || m.group(4).isEmpty() ? "0" : m.group(4);
         if (aWidthFree)
         {
-            return "F".equals(family) && !m.group(2).isEmpty() ? "F." + Integer.parseInt(d) : null;
+            return WIDTH_FREE.contains(family) && !m.group(2).isEmpty()
+                    ? family + "." + Integer.parseInt(d)
+                    : null;
         }
         Integer width = m.group(2) == null || m.group(2).isEmpty() ? DEFAULT_WIDTHS.get(family)
                 : Integer.valueOf(m.group(2));
