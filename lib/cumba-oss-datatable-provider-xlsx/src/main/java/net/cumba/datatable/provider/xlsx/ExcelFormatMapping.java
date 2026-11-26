@@ -29,13 +29,15 @@ import org.jspecify.annotations.Nullable;
  * that compares POI's {@code DataFormatter} ({@code Locale.ROOT}) with the stack's SAS renderer
  * over a value grid (negatives, 0, -0, 1e9, decimal ties, fractions, times past 24 h), leading
  * blanks of SAS's right-aligned text aside (XC4). Measured and therefore NOT in the table: the
- * {@code COMMA}, {@code DOLLAR}, {@code PERCENT} / {@code PERCENTN} families with decimals (the
- * stack's renderer rounds a decimal tie on the double's exact binary value, {@code 0.995} shows
- * {@code 0.99}, where POI and the SAS-measured {@code w.d} show {@code 1.00}; {@code COMMA} also
- * prints {@code -0}), {@code Zw.} (POI renders the explicit negative section differently and SAS
- * switches to E notation past the width), {@code Ew.} (different digit counts), month-name dates
- * ({@code mmm-yy} shows {@code Mar-23}, SAS {@code MONYY5.} {@code MAR23}) and a date with a time
- * separated by a blank (no SAS format prints that blank).
+ * {@code COMMA}, {@code DOLLAR}, {@code PERCENT} / {@code PERCENTN} families with decimals
+ * (measured against the renderer before PLAN-bugfix-sas-comma-family-overflow.md, and not
+ * re-measured against POI since; the renderer now writes SAS 9.4's text, which keeps forms of its
+ * own: {@code DOLLAR} writes a negative as {@code $-1,234.50}, {@code PERCENT} pads the core inside
+ * its parentheses, {@code (   25%)}; mapping a family is a change of its own), {@code Zw.} (POI
+ * renders the explicit negative section differently and SAS switches to E notation past the width),
+ * {@code Ew.} (different digit counts), month-name dates ({@code mmm-yy} shows {@code Mar-23}, SAS
+ * {@code MONYY5.} {@code MAR23}) and a date with a time separated by a blank (no SAS format prints
+ * that blank).
  * <p>
  * <b>Sub-second fractions.</b> A time or date-time whose seconds carry a fraction of half a second
  * or more is the one measured difference left in the time rows: SAS rounds the second half up
