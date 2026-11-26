@@ -37,14 +37,15 @@ import org.jspecify.annotations.Nullable;
  * M1): it is written as the two-section code {@code $#,##0.00;$-#,##0.00}, which shows SAS's
  * {@code $-1,234.50} exactly, and read from that code and from the one-section {@code $#,##0.00},
  * whose minus Excel puts before the symbol ({@code -$1,234.50}) - a difference the owner ruled "too
- * small to count", waived row by row in the rendering test. {@code PERCENT10.d} is in by the
- * owner's ruling of 2026-11-26 (N10): it is written as the two-section code {@code 0%;(0%)},
+ * small to count", waived row by row in the rendering test. {@code PERCENT(8+d).d} is in by the
+ * owner's rulings of 2026-11-26 (N10, CF-Q8: <em>"Let the width grow with the decimals" but without
+ * leading spaces</em>): it is written as the two-section code {@code 0%;(0%)},
  * {@code 0.00%;(0.00%)}, ..., and read from that code (its escaped spelling {@code 0.00%;\(0.00%\)}
- * normalises to it); SAS pads the core inside its parentheses ({@code (     25%)} at
- * {@code PERCENT10.}, Excel {@code (25%)}), a difference waived row by row in the rendering test,
- * and at width 10 a percentage too wide for the core shows SAS's fallback (fewer decimals, a
- * fraction's leading 0 dropped, E notation) where Excel shows every digit, counted there as well -
- * the owner chose the width over {@code 32}, where the padding fills the text. Measured and
+ * normalises to it) as {@code PERCENT8.}, {@code PERCENT9.1}, ... {@code PERCENT17.9}. No display
+ * format pads (CF-Q8), so a negative shows {@code (25%)} as in Excel; a percentage too wide for the
+ * core ({@code w - 3} characters: four integer digits, the point and the d decimals; five digits
+ * without decimals) shows SAS's fallback (fewer decimals, a fraction's leading 0 dropped, E
+ * notation) where Excel shows every digit, counted row by row in the rendering test. Measured and
  * therefore NOT in the table: Excel's built-in currency codes 5 to 8 (a negative in parentheses,
  * which no {@code DOLLAR} does; owner ruling 2026-11-26: not mapped, a user switches the column to
  * a mapped code), {@code Zw.} (POI renders the explicit negative section differently and SAS
@@ -65,9 +66,9 @@ import org.jspecify.annotations.Nullable;
  * matches by its family and decimals alone ({@link Row#widthFree}; {@code COMMA10.2} writes
  * {@code #,##0.00}, {@code PERCENTN8.1} {@code 0.0%}, {@code PERCENT8.1} {@code 0.0%;(0.0%)}):
  * Excel has no field width, and within the SAS width the texts agree. A {@code PERCENT} code reads
- * as {@code PERCENT10.d}, the owner's width (N10). A temporal format matches by its family and its
- * effective width, which selects the text ({@code TOD5.} is {@code hh:mm}, {@code TOD8.}
- * {@code hh:mm:ss}).
+ * as {@code PERCENT(8+d).d}, the owner's width (N10, CF-Q8). A temporal format matches by its
+ * family and its effective width, which selects the text ({@code TOD5.} is {@code hh:mm},
+ * {@code TOD8.} {@code hh:mm:ss}).
  * <p>
  * <b>Value kinds (X1's value obligation, XF-1b).</b> A row names the value the SAS format expects,
  * and the provider converts the Excel value to it: {@link ValueKind#IDENTITY} keeps the number;
@@ -177,10 +178,11 @@ public final class ExcelFormatMapping
     static final int NUMERIC_WIDTH = 32;
 
     /**
-     * The width a {@code PERCENT} code reads into (owner ruling 2026-11-26, N10): not
-     * {@link #NUMERIC_WIDTH}, where SAS pads the core inside its parentheses to 29 characters.
+     * The width a {@code PERCENT} code without decimals reads into; each decimal adds one
+     * ({@code PERCENT8.}, {@code PERCENT10.2}, {@code PERCENT17.9}; owner rulings 2026-11-26, N10
+     * and CF-Q8: "Let the width grow with the decimals" but without leading spaces).
      */
-    static final int PERCENT_WIDTH = 10;
+    static final int PERCENT_BASE_WIDTH = 8;
 
     /** Excel's built-in short date, rendered in the reader's locale. */
     static final int BUILTIN_SHORT_DATE = 14;
@@ -240,8 +242,9 @@ public final class ExcelFormatMapping
         // 0%, 0.0%, ... (identity: Excel stores 25% as 0.25, the value PERCENTN expects), written
         // for any width by their decimals; DOLLAR32.d <-> $#,##0.00;$-#,##0.00 (SAS's minus after
         // the symbol), also read from the one-section $#,##0.00 (owner ruling 2026-11-26, class
-        // comment); PERCENT10.d <-> 0%;(0%), 0.00%;(0.00%), ... (identity; owner ruling 2026-11-26,
-        // N10: the width 10, the negative in parentheses as SAS writes it)
+        // comment); PERCENT(8+d).d <-> 0%;(0%), 0.00%;(0.00%), ... (identity; owner rulings
+        // 2026-11-26, N10 and CF-Q8: the width grows with the decimals, the negative in
+        // parentheses as SAS writes it, never padded)
         for (int d = 0; d <= MAX_FIXED_DECIMALS; d++)
         {
             String decimals = d == 0 ? "" : "." + "0".repeat(d);
@@ -256,8 +259,8 @@ public final class ExcelFormatMapping
             rows.add(new Row("$#,##0" + decimals, "DOLLAR" + NUMERIC_WIDTH + sasDecimals,
                     ValueKind.IDENTITY, Use.READ, true, false));
             rows.add(new Row("0" + decimals + "%;(0" + decimals + "%)",
-                    "PERCENT" + PERCENT_WIDTH + sasDecimals, ValueKind.IDENTITY, Use.BOTH, true,
-                    false));
+                    "PERCENT" + (PERCENT_BASE_WIDTH + d) + sasDecimals, ValueKind.IDENTITY,
+                    Use.BOTH, true, false));
         }
         // dates (SAS days)
         date(rows, "yyyy-mm-dd", "E8601DA10.", Use.BOTH);

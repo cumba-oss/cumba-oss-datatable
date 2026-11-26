@@ -63,7 +63,8 @@ and Apache POI.
   display format `ExcelFormatMapping` maps it to, and its values are converted
   to the ones that format expects: `0.00` → `32.2`, `#,##0.00` → `COMMA32.2`
   and `0%` / `0.00%` → `PERCENTN32.` / `PERCENTN32.2` (the number: 25% is
-  0.25), `0%;(0%)` / `0.00%;(0.00%)` → `PERCENT10.` / `PERCENT10.2`,
+  0.25), `0%;(0%)` / `0.00%;(0.00%)` → `PERCENT8.` / `PERCENT10.2` (the
+  width grows with the decimals, `PERCENT(8+d).d`),
   `$#,##0.00` and `$#,##0.00;$-#,##0.00` → `DOLLAR32.2`, `yyyy-mm-dd` → `E8601DA10.` and `dd.mm.yyyy` → `DDMMYYP10.` (SAS **days**,
   the time of day kept as the fraction), `hh:mm:ss` → `TOD8.` and
   `[h]:mm:ss` → `TIME20.` (seconds, durations past 24 h kept),
@@ -72,11 +73,11 @@ and Apache POI.
   ISO family. The table holds exact equivalences only: a date column whose
   format is unmapped, or whose cells disagree, gets `E8601DT.` with SAS
   seconds; any other column gets no format and keeps its numbers (Excel's
-  built-in currency codes 5 to 8 and zero-hiding codes are unmapped). Two
-  differences are waived by the owner's rulings of 2026-11-26: under the
+  built-in currency codes 5 to 8 and zero-hiding codes are unmapped). One
+  difference is waived by the owner's ruling of 2026-11-26: under the
   one-section `$#,##0.00` Excel writes `-$1.00` where SAS's `DOLLAR` writes
-  `$-1.00`, and SAS's `PERCENT` pads inside its parentheses (`(     25%)` in `PERCENT10.`,
-  Excel `(25%)`). The file's own format
+  `$-1.00`. No display format pads (CF-Q8), so a negative `PERCENT` shows
+  `(25%)` as in Excel. The file's own format
   wins over a define's, and a define-filled date format never converts a
   General column. The sample decides, like the column types: an opened sheet
   samples `getGuessingRowCount()` rows (10 240 by default), the library tree

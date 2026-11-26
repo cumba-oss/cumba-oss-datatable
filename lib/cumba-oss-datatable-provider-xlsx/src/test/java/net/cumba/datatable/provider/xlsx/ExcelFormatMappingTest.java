@@ -16,6 +16,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import net.cumba.datatable.provider.xlsx.ExcelFormatMapping.Row;
 import net.cumba.datatable.provider.xlsx.ExcelFormatMapping.Use;
@@ -39,6 +40,9 @@ class ExcelFormatMappingTest
     /** The first custom number format id of a workbook. */
     private static final int CUSTOM_ID = 164;
 
+    /** A {@code PERCENTw.d} spec: its width and its decimals. */
+    private static final Pattern PERCENT_SPEC = Pattern.compile("PERCENT(\\d+)\\.(\\d?)");
+
     @Test
     void everyRowNamesAWidthAKindAndItsDirections()
     {
@@ -54,9 +58,11 @@ class ExcelFormatMappingTest
             // a fallback row is never canonical and only reads (XC5)
             claims.add(() -> assertTrue(!r.fallback() || r.use() == Use.READ, r.toString()));
             // a w.d, COMMA, PERCENTN or DOLLAR is matched by its decimals alone; it is IDENTITY at
-            // width 32 (XC4, R-N10 M1); PERCENT too, at width 10 (owner ruling 2026-11-26, N10)
+            // width 32 (XC4, R-N10 M1); PERCENT too, at the width 8 + d (owner rulings 2026-11-26,
+            // N10 and CF-Q8: the width grows with the decimals)
             claims.add(() -> assertEquals(r.widthFree(),
-                    r.sasFormat().matches("(COMMA|PERCENTN|DOLLAR)?32\\.\\d?|PERCENT10\\.\\d?"),
+                    r.sasFormat().matches("(COMMA|PERCENTN|DOLLAR)?32\\.\\d?")
+                            || isPercentAtEightPlusD(r.sasFormat()),
                     r.toString()));
             claims.add(() -> assertTrue(!r.widthFree() || r.kind() == ValueKind.IDENTITY,
                     r.toString()));
@@ -187,12 +193,14 @@ class ExcelFormatMappingTest
                 () -> assertEquals("DOLLAR32.2", sasOf(CUSTOM_ID, "$#,##0.00;$-#,##0.00")),
                 () -> assertEquals("DOLLAR32.9",
                         sasOf(CUSTOM_ID, "$#,##0.000000000;$-#,##0.000000000")),
-                // a percent with the negative in parentheses (owner ruling 2026-11-26, N10):
-                // PERCENT10.d, also from the escaped parentheses
-                () -> assertEquals("PERCENT10.", sasOf(CUSTOM_ID, "0%;(0%)")),
+                // a percent with the negative in parentheses (owner rulings 2026-11-26, N10 and
+                // CF-Q8): PERCENT(8+d).d, the width growing with the decimals, also from the
+                // escaped parentheses
+                () -> assertEquals("PERCENT8.", sasOf(CUSTOM_ID, "0%;(0%)")),
+                () -> assertEquals("PERCENT9.1", sasOf(CUSTOM_ID, "0.0%;(0.0%)")),
                 () -> assertEquals("PERCENT10.2", sasOf(CUSTOM_ID, "0.00%;(0.00%)")),
                 () -> assertEquals("PERCENT10.2", sasOf(CUSTOM_ID, "0.00%;\\(0.00%\\)")),
-                () -> assertEquals("PERCENT10.9", sasOf(CUSTOM_ID, "0.000000000%;(0.000000000%)")));
+                () -> assertEquals("PERCENT17.9", sasOf(CUSTOM_ID, "0.000000000%;(0.000000000%)")));
         // unmapped: General, zero-hiding, currency with the negative in parentheses (Excel's
         // built-ins 5 to 8, owner ruling 2026-11-26: not mapped) or the minus before the symbol
         // in its own section, a percent with a minus in its own section or a third section,
@@ -267,6 +275,8 @@ class ExcelFormatMappingTest
                 // PERCENT as the two-section code with parentheses, by its decimals (owner ruling
                 // 2026-11-26, N10)
                 () -> assertEquals("0%;(0%)", excelOf("PERCENT10.")),
+                () -> assertEquals("0%;(0%)", excelOf("PERCENT8.")),
+                () -> assertEquals("0.000000000%;(0.000000000%)", excelOf("PERCENT17.9")),
                 () -> assertEquals("0.00%;(0.00%)", excelOf("PERCENT10.2")),
                 () -> assertEquals("0.0%;(0.0%)", excelOf("PERCENT8.1")),
                 () -> assertEquals("0%;(0%)", excelOf("percent32.")));
@@ -311,5 +321,14 @@ class ExcelFormatMappingTest
         assertTrue(r.fallback() && !r.canonical(), r.toString());
         assertEquals(aSas, r.sasFormat());
         assertEquals(aKind, r.kind());
+    }
+
+
+    /** {@code PERCENTw.d} with {@code w = 8 + d} ({@code PERCENT8.}, {@code PERCENT10.2}). */
+    private static boolean isPercentAtEightPlusD(String aSas)
+    {
+        Matcher m = PERCENT_SPEC.matcher(aSas);
+        return m.matches() && Integer.parseInt(m.group(1)) == 8
+                + (m.group(2).isEmpty() ? 0 : Integer.parseInt(m.group(2)));
     }
 }
