@@ -146,8 +146,15 @@ class FolderMemberTest
         java.nio.file.Files.writeString(csv.toPath(), "A,B\n1,2\n",
                 java.nio.charset.StandardCharsets.UTF_8);
         org.junit.jupiter.api.Assumptions.assumeTrue(
-                csv.setReadable(false, false) && !csv.canRead(),
-                "cannot make the member file unreadable on this filesystem");
+                csv.toPath().getFileSystem().supportedFileAttributeViews().contains("posix"),
+                "no POSIX permission bits on this file system (Windows keeps no read bit)");
+        org.junit.jupiter.api.Assumptions.assumeFalse(runsAsRoot(tempDir.toPath()),
+                "runs as root, which reads a file without read bits; CI runs as uid 1000");
+        assumeReadBitsStored(tempDir.toPath());
+        csv.setReadable(false, false);
+        assertTrue(readBitsGone(csv.toPath()), "the lock took effect");
+        org.junit.jupiter.api.Assertions.assertFalse(csv.canRead(),
+                "a non-root user must be refused a file without read bits");
         FolderMember member = new FolderMember(createLibrary(tempDir), csv.toPath());
 
         java.util.logging.Logger jul = java.util.logging.Logger
@@ -194,5 +201,55 @@ class FolderMemberTest
                 .anyMatch(r -> r.getLevel().intValue() >= java.util.logging.Level.WARNING.intValue()
                         && String.valueOf(r.getMessage()).contains("BROKEN")),
                 "an unreadable member must log a WARNING naming it");
+    }
+
+
+    /**
+     * The build user is root when a file it creates is owned by uid 0 (also under
+     * {@code unshare -r}).
+     */
+    private static boolean runsAsRoot(Path aDir) throws IOException
+    {
+        Path probe = java.nio.file.Files.createTempFile(aDir, "uid", ".probe");
+        try
+        {
+            return ((Number) java.nio.file.Files.getAttribute(probe, "unix:uid")).intValue() == 0;
+        }
+        finally
+        {
+            java.nio.file.Files.delete(probe);
+        }
+    }
+
+
+    /**
+     * Skips the test unless the file system keeps mode bits: a probe file of its own in the folder
+     * loses its read bits and must read that back. The skip depends on the file system only, never
+     * on the test's own lock.
+     */
+    private static void assumeReadBitsStored(Path aDir) throws IOException
+    {
+        Path probe = java.nio.file.Files.createTempFile(aDir, "mode", ".probe");
+        try
+        {
+            probe.toFile().setReadable(false, false);
+            org.junit.jupiter.api.Assumptions.assumeTrue(readBitsGone(probe),
+                    "the file system keeps no mode bits");
+        }
+        finally
+        {
+            probe.toFile().setReadable(true, true);
+            java.nio.file.Files.delete(probe);
+        }
+    }
+
+
+    /** Whether the owner, group and others read bits of a file all read back as cleared. */
+    private static boolean readBitsGone(Path aFile) throws IOException
+    {
+        return java.util.Collections.disjoint(java.nio.file.Files.getPosixFilePermissions(aFile),
+                java.util.Set.of(java.nio.file.attribute.PosixFilePermission.OWNER_READ,
+                        java.nio.file.attribute.PosixFilePermission.GROUP_READ,
+                        java.nio.file.attribute.PosixFilePermission.OTHERS_READ));
     }
 }

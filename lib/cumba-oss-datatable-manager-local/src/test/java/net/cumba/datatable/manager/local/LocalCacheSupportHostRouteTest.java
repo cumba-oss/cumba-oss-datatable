@@ -4,11 +4,13 @@ package net.cumba.datatable.manager.local;
 // Edit in cumba-datatable-manager-local, then copy; check_oss_identity.py fails on any divergence.
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.File;
+import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -77,23 +79,72 @@ class LocalCacheSupportHostRouteTest
      * {@code FileSystemException}) is unknown, logged at DEBUG — never a stack trace at ERROR on
      * every poll. Driven by a file inside a directory without permissions (an
      * {@code AccessDeniedException}, a {@code FileSystemException} that is no
-     * {@code NoSuchFileException}); skipped where the platform grants it anyway (root, Windows).
+     * {@code NoSuchFileException}); skipped where nothing can deny it (no POSIX bits, root).
      */
     @Test
     void hostRoute_anUnreachablePath_isUnknown_withoutAnErrorLog() throws Exception
     {
         Path locked = Files.createDirectory(tempDir.resolve("locked"));
         Path inside = Files.writeString(locked.resolve("dm.xpt"), "x");
-        assumeTrue(locked.getFileSystem().supportedFileAttributeViews().contains("posix"), "POSIX");
+        assumeTrue(locked.getFileSystem().supportedFileAttributeViews().contains("posix"),
+                "no POSIX permission bits on this file system (Windows)");
+        assumeFalse(runsAsRoot(tempDir),
+                "runs as root, which reads inside a mode-000 folder; CI runs as uid 1000");
+        assumeModeStored(tempDir, "---------");
         Files.setPosixFilePermissions(locked, Set.of());
         try
         {
-            assumeFalse(Files.isReadable(inside), "the platform grants access anyway (root)");
+            assertEquals(PosixFilePermissions.fromString("---------"),
+                    Files.getPosixFilePermissions(locked), "the lock took effect");
+            assertFalse(Files.isReadable(inside),
+                    "a non-root user must be refused a file inside a mode-000 folder");
             assertUnreachableIsQuiet(new LocalCacheSupport(uri -> inside));
         }
         finally
         {
             Files.setPosixFilePermissions(locked, PosixFilePermissions.fromString("rwx------"));
+        }
+    }
+
+
+    /**
+     * The build user is root when a file it creates is owned by uid 0 (also under
+     * {@code unshare -r}).
+     */
+    private static boolean runsAsRoot(Path aDir) throws IOException
+    {
+        Path probe = Files.createTempFile(aDir, "uid", ".probe");
+        try
+        {
+            return ((Number) Files.getAttribute(probe, "unix:uid")).intValue() == 0;
+        }
+        finally
+        {
+            Files.delete(probe);
+        }
+    }
+
+
+    /**
+     * Skips the test unless the file system keeps mode bits: a probe file of its own in the folder
+     * gets the mode and must read it back. The skip depends on the file system only, never on the
+     * test's own lock.
+     */
+    private static void assumeModeStored(Path aDir, String aMode) throws IOException
+    {
+        Path probe = Files.createTempFile(aDir, "mode", ".probe");
+        try
+        {
+            Files.setPosixFilePermissions(probe, PosixFilePermissions.fromString(aMode));
+            assumeTrue(
+                    Files.getPosixFilePermissions(probe)
+                            .equals(PosixFilePermissions.fromString(aMode)),
+                    "the file system keeps no mode bits");
+        }
+        finally
+        {
+            Files.setPosixFilePermissions(probe, PosixFilePermissions.fromString("rw-------"));
+            Files.delete(probe);
         }
     }
 
