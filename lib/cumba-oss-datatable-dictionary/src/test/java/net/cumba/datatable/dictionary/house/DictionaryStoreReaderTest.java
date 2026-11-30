@@ -318,13 +318,18 @@ class DictionaryStoreReaderTest
         org.junit.jupiter.api.Assumptions.assumeTrue(
                 Files.getFileAttributeView(typeDir,
                         java.nio.file.attribute.PosixFileAttributeView.class) != null,
-                "POSIX permissions only");
+                "no POSIX permission bits on this file system (Windows)");
+        org.junit.jupiter.api.Assumptions.assumeFalse(runsAsRoot(typeDir),
+                "runs as root, which lists a -wx folder; CI runs as uid 1000");
+        assumeModeBitsStored(typeDir, "-wx------");
         Files.setPosixFilePermissions(typeDir,
                 java.nio.file.attribute.PosixFilePermissions.fromString("-wx------"));
         try
         {
-            org.junit.jupiter.api.Assumptions.assumeFalse(Files.isReadable(typeDir),
-                    "a superuser reads it anyway");
+            assertEquals("-wx------", java.nio.file.attribute.PosixFilePermissions
+                    .toString(Files.getPosixFilePermissions(typeDir)), "the lock took effect");
+            assertFalse(Files.isReadable(typeDir),
+                    "a non-root user must be refused listing a -wx folder");
             List<String> logged = new java.util.ArrayList<>();
             List<String> order = withDebugLog(logged,
                     () -> new DictionaryStoreReader(store).installedVersions("meddra"));
@@ -336,6 +341,60 @@ class DictionaryStoreReaderTest
         {
             Files.setPosixFilePermissions(typeDir,
                     java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+        }
+    }
+
+
+    /**
+     * Whether the build user is root, which bypasses the permission check entirely. The cause is
+     * read from the owner of a file the user creates ({@code unix:uid} 0, also under {@code unshare
+     * -r}), never from whether a refusal happened.
+     *
+     * @param aDir
+     *            a directory to create the throw-away probe in.
+     * @return {@code true} when the build runs as root, so the test cannot deny it anything.
+     */
+    private static boolean runsAsRoot(Path aDir) throws IOException
+    {
+        Path probe = Files.createTempFile(aDir, "uid", ".probe");
+        try
+        {
+            return ((Number) Files.getAttribute(probe, "unix:uid")).intValue() == 0;
+        }
+        finally
+        {
+            Files.delete(probe);
+        }
+    }
+
+
+    /**
+     * Skips unless this file system stores mode bits: a throw-away probe file in {@code aDir} is
+     * given {@code aMode} and must read it back. The skip depends only on the file system, never on
+     * the test's own lock, so a lost lock fails the test instead of skipping it.
+     *
+     * @param aDir
+     *            a directory of the file system under test, to create the probe in.
+     * @param aMode
+     *            the mode the test locks its target with, e.g. {@code r-x------}.
+     */
+    private static void assumeModeBitsStored(Path aDir, String aMode) throws IOException
+    {
+        Path probe = Files.createTempFile(aDir, "mode", ".probe");
+        try
+        {
+            Files.setPosixFilePermissions(probe,
+                    java.nio.file.attribute.PosixFilePermissions.fromString(aMode));
+            org.junit.jupiter.api.Assumptions.assumeTrue(
+                    java.nio.file.attribute.PosixFilePermissions
+                            .toString(Files.getPosixFilePermissions(probe)).equals(aMode),
+                    "the file system keeps no mode bits (a probe file does not read them back)");
+        }
+        finally
+        {
+            Files.setPosixFilePermissions(probe,
+                    java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
+            Files.delete(probe);
         }
     }
 

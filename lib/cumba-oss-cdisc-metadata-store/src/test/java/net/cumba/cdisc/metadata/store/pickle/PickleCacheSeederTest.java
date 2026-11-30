@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -580,30 +581,24 @@ class PickleCacheSeederTest
         throws IOException
     {
         Path pkl = pickleDir(root);
+        // Windows ignores the read-only attribute on a folder, and root ignores the mode bits: the
+        // premise cannot be staged there, so the test skips on that cause - never on whether the
+        // write went through (an outcome skip greens under root while asserting nothing)
+        assumeTrue(root.getFileSystem().supportedFileAttributeViews().contains("posix"),
+                "no POSIX permission bits on this file system (Windows keeps a folder writable)");
+        assumeFalse(runsAsRoot(root),
+                "runs as root, which writes into a read-only folder; CI runs as uid 1000");
+        assumeReadOnlyMarkStored(root);
         Path cache = Files.createDirectories(root.resolve("readonly"));
-        assumeTrue(cache.toFile().setWritable(false), "cannot make the directory read-only here");
-        // setWritable(false) returning true only means the permission bits changed — root (and
-        // ACL/CAP_DAC_OVERRIDE environments, e.g. containerised CI runners) ignores the bits, so
-        // the directory can still be perfectly writable. Probe the EFFECTIVE state and skip where
-        // the premise cannot be staged; asserting it there inverts the test into a false red.
-        boolean unwritable;
+        assertTrue(cache.toFile().setWritable(false), "the owner may change its folder's mode");
         try
         {
-            Files.delete(Files.createTempFile(cache, "probe", ".tmp"));
-            unwritable = false;
-        }
-        catch (IOException _)
-        {
-            unwritable = true;
-        }
-        if (!unwritable)
-        {
-            cache.toFile().setWritable(true);
-        }
-        assumeTrue(unwritable,
-                "environment ignores permission bits (running as root?) — cannot stage an unwritable directory");
-        try
-        {
+            assertFalse(
+                    Files.getPosixFilePermissions(cache)
+                            .contains(java.nio.file.attribute.PosixFilePermission.OWNER_WRITE),
+                    "the lock took effect");
+            assertFalse(Files.isWritable(cache),
+                    "a non-root user must be refused writing a read-only folder");
             SeedReport report = seed(pkl, cache);
 
             assertEquals(0, report.written().size(), "nothing landed, so nothing may be reported");
@@ -794,6 +789,58 @@ class PickleCacheSeederTest
             assertEquals(
                     List.of("/api/mdr/ct/packages/" + ids.get(i) + EXPAND, "/api/mdr/ct/packages"),
                     report.written());
+        }
+    }
+
+
+    /**
+     * Whether the build user is root, which bypasses the permission check entirely. The cause is
+     * read from the owner of a file the user creates ({@code unix:uid} 0, also under {@code unshare
+     * -r}), never from whether a refusal happened.
+     *
+     * @param aDir
+     *            a directory to create the throw-away probe in.
+     * @return {@code true} when the build runs as root, so the test cannot deny it anything.
+     */
+    private static boolean runsAsRoot(Path aDir) throws IOException
+    {
+        Path probe = Files.createTempFile(aDir, "uid", ".probe");
+        try
+        {
+            return ((Number) Files.getAttribute(probe, "unix:uid")).intValue() == 0;
+        }
+        finally
+        {
+            Files.delete(probe);
+        }
+    }
+
+
+    /**
+     * Skips unless this file system stores the read-only mark {@code File.setWritable(false)} sets:
+     * a throw-away probe file in {@code aDir} gets it and must read it back (the owner's write bit
+     * cleared). The skip depends only on the file system, never on the test's own lock, so a lost
+     * lock fails the test instead of skipping it.
+     *
+     * @param aDir
+     *            a directory of the file system under test, to create the probe in.
+     */
+    private static void assumeReadOnlyMarkStored(Path aDir) throws IOException
+    {
+        Path probe = Files.createTempFile(aDir, "mode", ".probe");
+        try
+        {
+            assertTrue(probe.toFile().setWritable(false),
+                    "the owner may mark its probe file read-only");
+            assumeFalse(
+                    Files.getPosixFilePermissions(probe)
+                            .contains(java.nio.file.attribute.PosixFilePermission.OWNER_WRITE),
+                    "the file system keeps no mode bits (a probe file does not read them back)");
+        }
+        finally
+        {
+            assertTrue(probe.toFile().setWritable(true));
+            Files.delete(probe);
         }
     }
 }
