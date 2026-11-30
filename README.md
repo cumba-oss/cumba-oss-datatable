@@ -215,7 +215,7 @@ mvn -T1C verify -Dspotless.check=true             # CI: verify formatting withou
 mvn -T1C verify -Dmaven.compiler.failOnWarning=true -Dspotless.check=true \
     -Dpmd.failOnViolation=true -Dspotbugs.failOnError=true
 mvn -T1C -P Pitest verify                         # opt in to pitest, report-only
-mvn -T1C -P Pitest verify -Dpitest.failOnError=true  # CI: pitest + enforce mutation/coverage targets
+mvn -T1C -P Pitest verify -Dpitest.failOnError=true  # pitest + enforce mutation/coverage targets (manual; no CI runs it)
 mvn -T1C verify -DskipPmd -DskipSpotbugs          # quick build, no static analysis (pitest already off)
 mvn -T1C initialize sonar:sonar                   # SonarQube (initialize is required
                                                   # so sonar-exclusions.properties loads)
