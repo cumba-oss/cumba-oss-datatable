@@ -108,6 +108,24 @@ public interface IDataTableColumnMeta
     String META_KEY_LOAD_WARNINGS = "load_warnings";
 
     /**
+     * Metadata key marking a STRING column as an <b>ISO 8601 partial date-time</b> column
+     * (PLAN-feature-iso-date-to-r-temporal PD-C1, owner ruling PD-Q1 (b): a column kind on STRING
+     * storage, as a DATE column is a kind on DOUBLE storage). With the value
+     * {@link #ISO_DATETIME_PARTIAL} every present cell is a canonical ISO 8601 text (SDTMIG v3.4
+     * &sect;4.4.1&ndash;&sect;4.4.2, no zone suffix) whose components year, month, day, hour,
+     * minute and second may each be missing &mdash; R's {@code POSIXlt} model; the parser and
+     * renderer is {@code net.cumba.datatable.values.IsoPartialDateTime}. Set only by a reader whose
+     * format declares it (the RDS reader and the live R read, for a {@code POSIXlt}), never from a
+     * column's content (owner PX-R1). It describes the data, not the load, so it is not a
+     * {@link #isLoadTimeAnnotation load-time annotation}: a written {@code .cdt} or Parquet file
+     * carries it back.
+     */
+    String META_KEY_ISO_DATETIME = "isoDateTime";
+
+    /** The value of {@link #META_KEY_ISO_DATETIME} that marks a partial date-time column. */
+    String ISO_DATETIME_PARTIAL = "partial";
+
+    /**
      * Whether a metadata key annotates the column as <b>loaded or displayed</b> rather than
      * describing the data: the two load-time format flags
      * ({@link #META_KEY_HAS_UNMAPPED_FORMAT_VALUES}, {@link #META_KEY_DISPLAY_FORMAT_UNAVAILABLE}),
@@ -290,6 +308,20 @@ public interface IDataTableColumnMeta
     default boolean isCatalogFormatSupplied()
     {
         return isTrueFlag(getMetaData(META_KEY_CATALOG_FORMAT_SUPPLIED));
+    }
+
+
+    /**
+     * Whether the column is an ISO 8601 partial date-time column: {@link #META_KEY_ISO_DATETIME} is
+     * {@link #ISO_DATETIME_PARTIAL} <b>and</b> the column is {@link DataValueType#STRING} (a
+     * hand-written file that marks a column of another type does not make it one).
+     *
+     * @return {@code true} for a partial date-time column.
+     */
+    default boolean isIsoPartialDateTime()
+    {
+        return getType() == DataValueType.STRING
+                && ISO_DATETIME_PARTIAL.equals(getMetaData(META_KEY_ISO_DATETIME));
     }
 
 
