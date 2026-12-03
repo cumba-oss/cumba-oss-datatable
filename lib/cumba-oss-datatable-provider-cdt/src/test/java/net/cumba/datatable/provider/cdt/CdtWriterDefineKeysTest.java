@@ -103,4 +103,35 @@ class CdtWriterDefineKeysTest
         assertNull(col.getMetaData("load_warnings"));
         assertEquals("CRF", col.getMetaData("Origin"), "an undotted user key survives");
     }
+
+
+    /**
+     * PLAN-feature-iso-date-to-r-temporal PD-C3 / RV-Q38-Q41 M6: the partial date-time column kind
+     * describes the data, so a {@code .cdt} carries it and reads it back &mdash; with no change in
+     * the writer or the reader; its cells round-trip as the same text and missing kinds.
+     */
+    @Test
+    void aPartialDateTimeColumnRoundTripsWithItsKind()
+    {
+        DataTableColumnMeta.DataTableColumnMetaBuilder b = DataTableColumnMeta.builder().index(0)
+                .name("LBDTC").type(DataValueType.STRING);
+        b.addMetaData("isoDateTime", "partial");
+        DataTableMeta meta = DataTableMeta.builder().name("LB").setColumns(b.build()).rowCount(3)
+                .totalRowCount(3).build();
+        CachedDataTableColumn c0 = new CachedDataTableColumn(0, DataValueType.STRING);
+        c0.addElement("2003---15");
+        c0.addElement(MissingValue.MIS);
+        c0.addElement("-----T07:15");
+        c0.complete(3);
+        String text = CdtWriter.toString(new ColumnCachedDataTable(meta, c0));
+        assertTrue(text.contains("isoDateTime=partial"), text);
+        IDataTable back = CdtTableBuilder.build(CdtParser.parseFirst(text, "t"),
+                URI.create("test:lb"));
+        IDataTableColumnMeta col = back.getMetaData().getColumn(0);
+        assertEquals("partial", col.getMetaData("isoDateTime"));
+        assertTrue(col.isIsoPartialDateTime());
+        assertEquals("2003---15", back.getValue(0, 0));
+        assertEquals(MissingValue.MIS, back.getValue(1, 0));
+        assertEquals("-----T07:15", back.getValue(2, 0));
+    }
 }
