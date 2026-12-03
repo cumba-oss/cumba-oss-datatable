@@ -56,6 +56,13 @@ import org.junit.jupiter.api.io.TempDir;
 class XlsxXxeLibraryPinTest
 {
 
+    /**
+     * The language-neutral part of the parser's refusal: Xerces names the feature URI in its
+     * message in every locale ("DOCTYPE is disallowed when the feature ..." in English, "DOCTYPE
+     * ist nicht zulässig, wenn das Feature ..." in German - the macOS runner, 2026-12-02).
+     */
+    private static final String DOCTYPE_REFUSED = "http://apache.org/xml/features/disallow-doctype-decl";
+
     private static final String SHARED_STRINGS = "xl/sharedStrings.xml";
 
     private static final String SHEET = "xl/worksheets/sheet1.xml";
@@ -101,9 +108,9 @@ class XlsxXxeLibraryPinTest
     /** The DOCTYPE both fixtures carry, inserted after the part's XML declaration. */
     private String doctype(String aRoot)
     {
-        return "<!DOCTYPE " + aRoot + " [<!ENTITY f SYSTEM \"" + secret.toUri()
-                + "\"><!ENTITY h SYSTEM \"http://" + attacker.getAddress().getHostString() + ":"
-                + attacker.getAddress().getPort() + "/h.txt\">]>";
+        return "<!DOCTYPE " + aRoot + " [<!ENTITY xxeFile SYSTEM \"" + secret.toUri()
+                + "\"><!ENTITY xxeHttp SYSTEM \"http://" + attacker.getAddress().getHostString()
+                + ":" + attacker.getAddress().getPort() + "/h.txt\">]>";
     }
 
 
@@ -155,13 +162,13 @@ class XlsxXxeLibraryPinTest
         String referenced;
         if (SHARED_STRINGS.equals(aPart))
         {
-            referenced = body.replace("<t>S-1</t>", "<t>&f;&h;</t>");
+            referenced = body.replace("<t>S-1</t>", "<t>&xxeFile;&xxeHttp;</t>");
         }
         else
         {
             // the S-1 cell becomes an inline string carrying the references
             referenced = body.replaceFirst("<c r=\"A2\"([^>]*) t=\"s\"([^>]*)><v>1</v></c>",
-                    "<c r=\"A2\"$1 t=\"inlineStr\"$2><is><t>&f;&h;</t></is></c>");
+                    "<c r=\"A2\"$1 t=\"inlineStr\"$2><is><t>&xxeFile;&xxeHttp;</t></is></c>");
         }
         assertFalse(referenced.equals(body), "no reference planted in " + aPart + ": " + body);
         return aXml.substring(0, prolog) + doctype(root) + referenced;
@@ -256,7 +263,7 @@ class XlsxXxeLibraryPinTest
     {
         Path fixture = fixture(SHARED_STRINGS);
         assertTheFixtureIsLive(fixture, SHARED_STRINGS);
-        assertRefusedByTheLibrary(fixture, "DOCTYPE is disallowed");
+        assertRefusedByTheLibrary(fixture, DOCTYPE_REFUSED);
     }
 
 
@@ -265,7 +272,10 @@ class XlsxXxeLibraryPinTest
     {
         Path fixture = fixture(SHEET);
         assertTheFixtureIsLive(fixture, SHEET);
-        assertRefusedByTheLibrary(fixture, "Undeclared general entity", // Woodstox
-                "was referenced, but not declared"); // the JDK's StAX
+        // the undeclared entity's quoted name: Woodstox ("Undeclared general entity
+        // \"xxeFile\"") and the JDK's StAX in every locale ("The entity \"xxeFile\" was
+        // referenced, but not declared", German "Entity \"xxeFile\" wurde referenziert, aber nicht
+        // deklariert" - the macOS runner) name it; their wording differs
+        assertRefusedByTheLibrary(fixture, "\"xxeFile\"");
     }
 }

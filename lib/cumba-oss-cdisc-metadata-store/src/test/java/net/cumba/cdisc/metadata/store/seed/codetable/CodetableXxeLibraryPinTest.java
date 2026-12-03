@@ -53,6 +53,13 @@ import org.junit.jupiter.api.io.TempDir;
 class CodetableXxeLibraryPinTest
 {
 
+    /**
+     * The language-neutral part of the parser's refusal: Xerces names the feature URI in its
+     * message in every locale ("DOCTYPE is disallowed when the feature ..." in English, "DOCTYPE
+     * ist nicht zulässig, wenn das Feature ..." in German - the macOS runner, 2026-12-02).
+     */
+    private static final String DOCTYPE_REFUSED = "http://apache.org/xml/features/disallow-doctype-decl";
+
     private static final String SHARED_STRINGS = "xl/sharedStrings.xml";
 
     private static final String SHEET = "xl/worksheets/sheet1.xml";
@@ -239,7 +246,7 @@ class CodetableXxeLibraryPinTest
     {
         Path fixture = fixture(SHARED_STRINGS);
         assertTheFixtureIsLive(fixture, SHARED_STRINGS);
-        assertRefusedByTheLibrary(fixture, "DOCTYPE is disallowed");
+        assertRefusedByTheLibrary(fixture, DOCTYPE_REFUSED);
     }
 
 
@@ -248,6 +255,6 @@ class CodetableXxeLibraryPinTest
     {
         Path fixture = fixture(SHEET);
         assertTheFixtureIsLive(fixture, SHEET);
-        assertRefusedByTheLibrary(fixture, "DOCTYPE is disallowed");
+        assertRefusedByTheLibrary(fixture, DOCTYPE_REFUSED);
     }
 }
