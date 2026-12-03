@@ -185,9 +185,16 @@ public final class LibraryVariableAttributes
      * stem-template hit ({@link LibraryTemplates#resolve}) — so a key missing here reads {@code []}
      * on those legs while the terms and the flag are carried.
      * </p>
+     *
+     * <p>
+     * {@code codelist_members} ({@code PLAN-bugfix-ct-finding-multi-codelist-names}, MCN-Q1 (a)):
+     * on a field bound to two or more codelists, the references of the members that resolved, in
+     * member order (a JSON list) -- what a CT finding names as the field's codelist. Absent on a
+     * single-codelist field. It belongs to the family, so both legs carry it.
+     * </p>
      */
     public static final List<String> CODELIST_ATTRIBUTES = List.of("codelist", "ccode",
             "codelist_coded_values", "codelist_coded_codes", "codelist_extensible",
-            "codelist_term_synonyms", "codelist_term_pref_terms");
+            "codelist_term_synonyms", "codelist_term_pref_terms", "codelist_members");
 
 }

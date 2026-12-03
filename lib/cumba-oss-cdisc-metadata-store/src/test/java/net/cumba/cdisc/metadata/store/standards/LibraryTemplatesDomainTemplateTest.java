@@ -129,8 +129,26 @@ class LibraryTemplatesDomainTemplateTest
         assertFalse(r.containsKey(LT), "OT-D13: no label template");
         assertEquals(Map.of(), LibraryTemplates.resolve("AESEV", own(List.of(sev("Perm", "x")))),
                 "the two-argument read keeps no domain, so it never expands a -- name");
+        assertFalse(r.containsKey("codelist_members"), "a single-codelist template has none");
         // the column's own letter case does not matter (register CIT §1)
         assertEquals("--SEV", read("aesev", own(List.of(sev("Perm", "x"))), ae()).get("name"));
+    }
+
+
+    /**
+     * PLAN-bugfix-ct-finding-multi-codelist-names (P59's {@code --SEV} over
+     * {@code [AESEV, SEVRS]}): a domain-template hit carries {@code codelist_members}, the
+     * codelists a finding names, with the rest of the codelist family.
+     */
+    @Test
+    void aDomainTemplateHitCarriesTheCodelistMembers()
+    {
+        Entry multi = sev("Perm", "Severity/Intensity");
+        Map<String, String> a = new LinkedHashMap<>(multi.attributes());
+        a.put("codelist_members", "[\"AESEV\",\"SEVRS\"]");
+        Map<String, String> r = read("AESEV", own(List.of(new Entry("--SEV", a))), ae());
+        assertEquals("[\"AESEV\",\"SEVRS\"]", r.get("codelist_members"));
+        assertEquals("AESEV", r.get("codelist"), "the scalar key stays the first member (MC-D7)");
     }
 
 

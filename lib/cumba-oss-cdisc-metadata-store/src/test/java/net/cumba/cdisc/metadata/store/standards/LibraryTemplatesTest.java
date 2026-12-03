@@ -260,8 +260,8 @@ class LibraryTemplatesTest
         Map<String, String> dtfAttrs = Map.of("label", "{Start Date Imputation Flag}", "codelist",
                 "DATEFL", "ccode", "C81223", "codelist_coded_values", "[\"D\",\"M\",\"Y\"]",
                 "codelist_extensible", "false", "codelist_term_synonyms", "[\"Day\"]",
-                "codelist_term_pref_terms", "[\"Day\",\"Month\",\"Year\"]", "simpleDatatype",
-                "Char", "core", "Perm");
+                "codelist_term_pref_terms", "[\"Day\",\"Month\",\"Year\"]", "codelist_members",
+                "[\"DATEFL\",\"DATEFL2\"]", "simpleDatatype", "Char", "core", "Perm");
         Candidates c = new Candidates(BDS, ADSL,
                 List.of(e("*DT", "{Date}"), new Entry("*SDTF", dtfAttrs), new Entry("*DTF",
                         Map.of("label", "{Date Imputation Flag}", "codelist", "DATEFL"))));
@@ -275,6 +275,8 @@ class LibraryTemplatesTest
         // preferred terms ride the stem hit with the rest of the codelist family
         assertEquals("[\"Day\"]", r.get("codelist_term_synonyms"));
         assertEquals("[\"Day\",\"Month\",\"Year\"]", r.get("codelist_term_pref_terms"));
+        // PLAN-bugfix-ct-finding-multi-codelist-names: the member names ride along too
+        assertEquals("[\"DATEFL\",\"DATEFL2\"]", r.get("codelist_members"));
         assertFalse(r.containsKey("simpleDatatype"), "a stem serves no type");
         assertFalse(r.containsKey("core"), "a stem serves no core");
         assertFalse(LibraryTemplates.resolve("RANDDT", c).containsKey("codelist"),
