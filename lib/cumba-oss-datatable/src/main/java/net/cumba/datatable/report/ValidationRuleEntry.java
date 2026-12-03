@@ -133,6 +133,16 @@ public class ValidationRuleEntry
     private final @Nullable List<FormerRuleId> formerRuleIds;
 
     /**
+     * The content hash of the rule as the run executed it - the hash of its entry in the package
+     * the run loaded (coreJ v2 {@code rule_hash}, PLAN-feature-rule-view-source-docs RSD-C17);
+     * {@code null} when the report records none (an older engine, another format). A reader tells
+     * the rule as run from a later edit of the same rule id by comparing it with the installed
+     * corpus's hashes. An older remote peer does not send it and reads past it.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private final @Nullable String ruleHash;
+
+    /**
      * Returns the normalised outcome.
      *
      * @return the status, {@link RuleRunStatus#UNKNOWN} when none; never {@code null}.

@@ -75,6 +75,27 @@ class ValidationRunSummaryJsonTest
     }
 
 
+    /**
+     * PLAN-feature-rule-view-source-docs RSD-C17: a rule's content hash as the run executed it
+     * rides the wire; an entry without one writes no key and reads back without one.
+     */
+    @Test
+    void theRuleHash_ridesTheWire_andIsAbsentWhenNotRecorded() throws Exception
+    {
+        ObjectMapper m = mapper();
+        String hash = "a".repeat(64);
+        ValidationRuleEntry hashed = ValidationRuleEntry.builder().ruleId("R").ruleHash(hash)
+                .build();
+        String json = m.writeValueAsString(hashed);
+        assertTrue(json.contains("\"ruleHash\":\"" + hash + "\""), json);
+        assertEquals(hash, m.readValue(json, ValidationRuleEntry.class).getRuleHash());
+
+        String plain = m.writeValueAsString(ValidationRuleEntry.builder().ruleId("P").build());
+        assertFalse(plain.contains("ruleHash"), plain);
+        assertNull(m.readValue(plain, ValidationRuleEntry.class).getRuleHash());
+    }
+
+
     @Test
     void getSummary_neverNull_andEmptyIsRecognised() throws Exception
     {
