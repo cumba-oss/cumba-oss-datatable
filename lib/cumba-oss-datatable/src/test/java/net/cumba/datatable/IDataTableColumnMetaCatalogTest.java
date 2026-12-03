@@ -18,6 +18,7 @@ class IDataTableColumnMetaCatalogTest
     private static final List<String> CATALOG_KEYS = List.of(
             IDataTableColumnMeta.META_KEY_CATALOG_SOURCE,
             IDataTableColumnMeta.META_KEY_CATALOG_LABEL,
+            IDataTableColumnMeta.META_KEY_CATALOG_LABEL_SOURCE,
             IDataTableColumnMeta.META_KEY_CATALOG_CODELISTS,
             IDataTableColumnMeta.META_KEY_CATALOG_CT,
             IDataTableColumnMeta.META_KEY_CATALOG_LABEL_SUPPLIED,
@@ -27,7 +28,7 @@ class IDataTableColumnMetaCatalogTest
     void everyCatalogKeyIsADotKeyUnderThePrefix()
     {
         assertEquals(".catalog.", IDataTableColumnMeta.META_KEY_CATALOG_PREFIX);
-        assertEquals(6, CATALOG_KEYS.stream().distinct().count());
+        assertEquals(7, CATALOG_KEYS.stream().distinct().count());
         for (String key : CATALOG_KEYS)
         {
             assertTrue(key.startsWith("."), "the tooltip skips .-keys: " + key);

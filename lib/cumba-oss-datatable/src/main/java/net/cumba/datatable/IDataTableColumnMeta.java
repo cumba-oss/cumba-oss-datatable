@@ -61,6 +61,16 @@ public interface IDataTableColumnMeta
     String META_KEY_CATALOG_LABEL = META_KEY_CATALOG_PREFIX + "label";
 
     /**
+     * Catalog key: where the catalog's label ({@link #META_KEY_CATALOG_LABEL}) came from when that
+     * is not the standard {@link #META_KEY_CATALOG_SOURCE} names: an ADaM occurrence column
+     * expanded from a {@code --} template takes the SDTM's label instead of the template's generic
+     * one, e.g. {@code "SDTMIG 3.4 AE"}, {@code "derived from AESEV, SDTMIG 3.4 AE"} or
+     * {@code "SDTM v2.0 Events"} (PLAN-feature-occds-sdtm-labels OSL-D7). Absent when the label is
+     * the source standard's own.
+     */
+    String META_KEY_CATALOG_LABEL_SOURCE = META_KEY_CATALOG_PREFIX + "labelSource";
+
+    /**
      * Catalog key: the variable's code list(s), {@code "; "}-joined, each as
      * {@code "NAME (C-code)"}, e.g. {@code "SEX (C66731)"}.
      */
