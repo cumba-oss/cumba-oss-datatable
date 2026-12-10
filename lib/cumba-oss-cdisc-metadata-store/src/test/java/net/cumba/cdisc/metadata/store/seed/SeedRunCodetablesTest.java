@@ -254,7 +254,7 @@ class SeedRunCodetablesTest
     {
         Files.createDirectories(target.getParent());
         MetadataStoreFixtures.populatedWriter()
-                .addProvenance(new StoreProvenance(SeedRun.CODETABLES_PROVENANCE_SOURCE,
+                .addProvenance(new StoreProvenance(CodetablesProvenance.SOURCE,
                         "sha256:" + "0".repeat(64) + " editions:DD@2023-06-30 reader:1", ""))
                 .write(target);
         try (MetadataStore store = MetadataStore.open(target))
@@ -311,8 +311,8 @@ class SeedRunCodetablesTest
 
     private static List<StoreProvenance> codetableLines(List<StoreProvenance> aProvenance)
     {
-        return aProvenance.stream()
-                .filter(l -> SeedRun.CODETABLES_PROVENANCE_SOURCE.equals(l.source())).toList();
+        return aProvenance.stream().filter(l -> CodetablesProvenance.SOURCE.equals(l.source()))
+                .toList();
     }
 
 
