@@ -6,6 +6,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.IntStream;
+import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.EqualsAndHashCode;
@@ -29,15 +30,20 @@ import org.jspecify.annotations.Nullable;
  */
 @Value
 @Builder(toBuilder = true)
-@AllArgsConstructor
+// CJS-C6: no public construction path around the builder, which stores the source canonical
+@AllArgsConstructor(access = AccessLevel.PRIVATE)
 @Jacksonized
+// the hand-declared builder (source(...)) trips NullAway's field-init check on Lombok's builder
+// fields (NullAway#917)
+@SuppressWarnings("NullAway.Init")
 public class ValidationFinding
 {
 
     /**
      * The source that produced this finding. Stable identifier for the producing system, e.g.
-     * {@code "cumba.core"} (engine), {@code "cdisc.core"} (external CORE JSON report),
-     * {@code "pinnacle21"} (Pinnacle 21 Excel).
+     * {@code "CoreJ"} (engine), {@code "cdisc.core"} (external CORE JSON report),
+     * {@code "pinnacle21"} (Pinnacle 21 Excel); a stored {@code "cumba.core"} reads as
+     * {@code "CoreJ"} ({@link FindingSources#canonical(String)}).
      */
     private final String source;
 
@@ -384,4 +390,25 @@ public class ValidationFinding
         return s.rowValues(0, getVariableNames());
     }
 
+    /** The builder; Lombok generates every method but {@link #source(String)}. */
+    public static class ValidationFindingBuilder
+    {
+
+        /** Declared here so it is {@code @Nullable} until set: Lombok generates the rest. */
+        private @Nullable String source;
+
+        /**
+         * Stores the source in its one spelling ({@link FindingSources#canonical(String)}): a
+         * report saved or sent under the legacy coreJ key reads as {@link FindingSources#COREJ}.
+         *
+         * @param aSource
+         *            the source.
+         * @return this builder.
+         */
+        public ValidationFindingBuilder source(String aSource)
+        {
+            this.source = FindingSources.canonical(aSource);
+            return this;
+        }
+    }
 }

@@ -33,7 +33,7 @@ class ValidationRunSummaryJsonTest
 
     private static ValidationRunSummary filled()
     {
-        ValidationRunInfo info = ValidationRunInfo.builder().source("cumba.core")
+        ValidationRunInfo info = ValidationRunInfo.builder().source(FindingSources.COREJ)
                 .format("coreJ JSON v2").engineName("coreJ").engineVersion("0.1.0")
                 .generatedAt("2026-10-12T10:00:00").runtimeText("1.5 seconds").runtimeSeconds(1.5)
                 .standard("SDTMIG").version("V3.4").ctPackages(List.of("sdtmct-2024-03-29"))

@@ -20,12 +20,16 @@ import org.jspecify.annotations.Nullable;
 @Value
 @Builder(toBuilder = true)
 @Jacksonized
+// the hand-declared builder (source(...)) trips NullAway's field-init check on Lombok's builder
+// fields (NullAway#917)
+@SuppressWarnings("NullAway.Init")
 public class ValidationRunInfo
 {
 
     /**
      * The finding source identifier the report's readers stamp on findings ({@code cdisc.core},
-     * {@code cumba.core}, {@code pinnacle21}, …).
+     * {@code CoreJ}, {@code pinnacle21}, …); a stored {@code cumba.core} reads as {@code CoreJ}
+     * ({@link FindingSources#canonical(String)}).
      */
     private final @Nullable String source;
 
@@ -115,5 +119,27 @@ public class ValidationRunInfo
     public List<String> getNotes()
     {
         return notes == null ? Collections.emptyList() : Collections.unmodifiableList(notes);
+    }
+
+    /** The builder; Lombok generates every method but {@link #source(String)}. */
+    public static class ValidationRunInfoBuilder
+    {
+
+        /** Declared here so it is {@code @Nullable} until set: Lombok generates the rest. */
+        private @Nullable String source;
+
+        /**
+         * Stores the source in its one spelling ({@link FindingSources#canonical(String)}): a
+         * report saved or sent under the legacy coreJ key reads as {@link FindingSources#COREJ}.
+         *
+         * @param aSource
+         *            the source, may be {@code null}.
+         * @return this builder.
+         */
+        public ValidationRunInfoBuilder source(@Nullable String aSource)
+        {
+            this.source = FindingSources.canonical(aSource);
+            return this;
+        }
     }
 }

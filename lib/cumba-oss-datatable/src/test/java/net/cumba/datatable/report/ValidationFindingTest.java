@@ -217,7 +217,7 @@ class ValidationFindingTest
     void testNamedColumnsSurviveJsonRoundTrip() throws Exception
     {
         com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
-        ValidationFinding f = ValidationFinding.builder().source("cumba.core").ruleId("R")
+        ValidationFinding f = ValidationFinding.builder().source(FindingSources.COREJ).ruleId("R")
                 .kind(FindingKind.RULE_VIOLATION).scope(FindingScope.DATASET)
                 .variableNames(List.of("$count")).namedColumns(List.of("RANDFL"))
                 .rows(slab(0, "$count", "3")).build();
