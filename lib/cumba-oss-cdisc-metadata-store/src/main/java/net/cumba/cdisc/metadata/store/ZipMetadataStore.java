@@ -104,6 +104,41 @@ final class ZipMetadataStore implements MetadataStore
     /** {@link #open}'s reading, which may throw unchecked on a part that does not bind. */
     private static ZipMetadataStore read(Path aStore) throws IOException
     {
+        Verified verified = readVerified(aStore);
+        Map<String, byte[]> entries = verified.entries();
+        return new ZipMetadataStore(verified.manifest(), productEntries(entries),
+                readCtPackages(entries), readCodetables(entries), readReferenceLists(entries));
+    }
+
+    /**
+     * A store's manifest and its hash-verified part bytes, the manifest entry excluded.
+     *
+     * @param manifest
+     *            the bound manifest
+     * @param entries
+     *            every other entry's uncompressed bytes, in zip order, each verified against
+     *            {@code manifest}
+     */
+    record Verified(StoreManifest manifest, Map<String, byte[]> entries)
+    {
+    }
+
+    /**
+     * Reads the store at {@code aStore} as {@link #open} does up to the binding of the parts: the
+     * format version first and alone (D-16), then every entry, the manifest bound and every part
+     * hash-verified against it. Shared by {@link #open} and by
+     * {@link MetadataStoreWriter#replaceCodetables}, which copies the verified bytes verbatim.
+     *
+     * @param aStore
+     *            the store file
+     * @return the manifest and the verified part bytes
+     * @throws StoreFormatException
+     *             when the store is of another format version
+     * @throws IOException
+     *             when the file is not a store, or a part is missing, undeclared or corrupt
+     */
+    static Verified readVerified(Path aStore) throws IOException
+    {
         try (ZipFile zip = new ZipFile(aStore.toFile()))
         {
             ZipEntry manifestEntry = zip.getEntry(StoreFormat.ENTRY_MANIFEST);
@@ -129,8 +164,7 @@ final class ZipMetadataStore implements MetadataStore
             StoreManifest manifest = StoreFormat.mapper().readValue(manifestBytes,
                     StoreManifest.class);
             verifyParts(manifest, entries);
-            return new ZipMetadataStore(manifest, productEntries(entries), readCtPackages(entries),
-                    readCodetables(entries), readReferenceLists(entries));
+            return new Verified(manifest, entries);
         }
     }
 

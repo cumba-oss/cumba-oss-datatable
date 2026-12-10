@@ -83,7 +83,7 @@ import org.jspecify.annotations.Nullable;
  * folder governs; it is read FIRST, so a folder the reader refuses fails the seed before the source
  * is touched); without one the baseline's part is carried forward as it is (an outdated part stays
  * outdated), unless {@code refresh} ignores the baseline, which drops it. A
- * {@value #CODETABLES_PROVENANCE_SOURCE} provenance line ({@code sha256:<part> editions:<id@date,…>
+ * {@value CodetablesProvenance#SOURCE} provenance line ({@code sha256:<part> editions:<id@date,…>
  * reader:<n>}) is written before the errata line when the store holds the part, and the baseline's
  * line is always dropped first (review M4: an older build's re-seed carries the line but drops the
  * part, and the part's presence alone decides NOT_SEEDED).</li>
@@ -125,9 +125,6 @@ final class SeedRun
     }
 
     private static final String MODELS_PREFIX = "models/";
-
-    /** The provenance source of the codetables line. */
-    static final String CODETABLES_PROVENANCE_SOURCE = "store-codetables";
 
     private static final String CODETABLES_PREFIX = "codetables: ";
 
@@ -824,7 +821,7 @@ final class SeedRun
         }
         merged.removeIf(line -> StoreErrata.PROVENANCE_SOURCE.equals(line.source())
                 || StoreSupplements.PROVENANCE_SOURCE.equals(line.source())
-                || CODETABLES_PROVENANCE_SOURCE.equals(line.source())
+                || CodetablesProvenance.SOURCE.equals(line.source())
                 || StoreReferenceLists.PROVENANCE_SOURCE.equals(line.source()));
         merged.add(new StoreProvenance(StoreSupplements.PROVENANCE_SOURCE,
                 supplements.provenanceRef(supplemented), ""));
@@ -832,22 +829,11 @@ final class SeedRun
                 shippedReferenceLists.provenanceRef(referenceLists), ""));
         if (codetables instanceof StoredCodetables.Seeded seeded)
         {
-            merged.add(new StoreProvenance(CODETABLES_PROVENANCE_SOURCE,
-                    codetablesProvenanceRef(seeded), ""));
+            merged.add(CodetablesProvenance.line(seeded));
         }
         merged.add(new StoreProvenance(StoreErrata.PROVENANCE_SOURCE,
                 StoreErrata.DIGEST_PREFIX + errata.digest(), ""));
         return merged;
-    }
-
-
-    /** {@code sha256:<part> editions:<id@date,…> reader:<n>}. */
-    static String codetablesProvenanceRef(StoredCodetables.Seeded aCodetables)
-    {
-        return "sha256:" + aCodetables.partSha256() + " editions:"
-                + String.join(",", aCodetables.editions().stream()
-                        .map(e -> e.id() + "@" + e.edition()).toList())
-                + " reader:" + aCodetables.readerRevision();
     }
 
 
@@ -893,7 +879,43 @@ final class SeedRun
         close();
         aWriter.codetables(codetables);
         aWriter.referenceLists(referenceLists);
-        Path target = options.target().toAbsolutePath();
+        return replaceAtomically(options.target(), aWriter::write);
+    }
+
+    /** Writes a store file to the path it is given. */
+    @FunctionalInterface
+    interface StoreFileWriter
+    {
+
+        /**
+         * Writes the whole store.
+         *
+         * @param aFile
+         *            the file to write (it exists, empty)
+         * @throws IOException
+         *             when writing fails
+         */
+        void write(Path aFile) throws IOException;
+    }
+
+    /**
+     * Writes a store to a temp file in {@code aTarget}'s directory and replaces {@code aTarget} by
+     * an atomic move (a plain move where the file system has none), so an interrupted write never
+     * leaves a partial store and a concurrent reader keeps its old file. Shared by the seed and the
+     * codetables-only update ({@link StoreCodetablesUpdate}).
+     *
+     * @param aTarget
+     *            the store file to replace or create (its directory is created)
+     * @param aWrite
+     *            writes the store to the temp file
+     * @return the written store's size in bytes
+     * @throws IOException
+     *             when writing or replacing fails; the previous file at {@code aTarget}, if any, is
+     *             untouched
+     */
+    static long replaceAtomically(Path aTarget, StoreFileWriter aWrite) throws IOException
+    {
+        Path target = aTarget.toAbsolutePath();
         Path parent = target.getParent();
         if (parent == null)
         {
@@ -903,7 +925,7 @@ final class SeedRun
         Path temp = Files.createTempFile(parent, target.getFileName().toString(), ".seeding");
         try
         {
-            aWriter.write(temp);
+            aWrite.write(temp);
             long size = Files.size(temp);
             try
             {

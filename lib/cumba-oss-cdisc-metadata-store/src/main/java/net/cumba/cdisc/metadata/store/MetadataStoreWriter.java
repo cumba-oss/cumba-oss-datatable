@@ -208,7 +208,8 @@ public final class MetadataStoreWriter
      */
     public void write(Path aTarget) throws IOException
     {
-        if (publishedCtPackages == null)
+        List<String> published = publishedCtPackages;
+        if (published == null)
         {
             throw new IllegalStateException(
                     "publishedCtPackages was never set; the published enumeration is first-class"
@@ -229,10 +230,72 @@ public final class MetadataStoreWriter
             parts.put(StoreFormat.productEntry(product.getKey()),
                     StoreFormat.mapper().writeValueAsBytes(product.getValue()));
         }
+        writeStore(aTarget, provenance, parts, published, productCatalogue);
+    }
+
+
+    /**
+     * Writes a copy of the store at {@code aSource} to {@code aTarget} (created or truncated) in
+     * which only the codetables part and the provenance differ (PLAN-feature-settings-rework
+     * SRW-C10): every other part is copied <b>byte for byte</b> as the source holds it, the
+     * {@code ct/codetables.json} part is {@code aCodetables} (a part of zero editions included),
+     * and the manifest keeps the source's format version, CT package enumeration and product
+     * catalogue, with every part hash recomputed and {@code aProvenance} as its provenance,
+     * verbatim. Written in the layout {@link #write(Path)} writes.
+     *
+     * <p>
+     * The source is read as {@link MetadataStore#open(Path)} reads it — format version first, then
+     * every part hash-verified — and its manifest must equal {@code aExpected}, the manifest of the
+     * store the caller opened to decide the update: a store replaced in between is refused, never
+     * rewritten from what the caller did not see.
+     * </p>
+     *
+     * @param aSource
+     *            the store to copy
+     * @param aExpected
+     *            the manifest the caller read from {@code aSource}
+     * @param aTarget
+     *            the file to write; never {@code aSource} itself (the caller replaces atomically)
+     * @param aCodetables
+     *            the codetables part to write
+     * @param aProvenance
+     *            the provenance lines of the new manifest, in order
+     * @throws StoreFormatException
+     *             when the source is of another format version
+     * @throws IOException
+     *             when the source is not a usable store, its manifest is not {@code aExpected}, or
+     *             writing fails
+     */
+    public static void replaceCodetables(Path aSource, StoreManifest aExpected, Path aTarget,
+            StoredCodetables.Seeded aCodetables, List<StoreProvenance> aProvenance)
+        throws IOException
+    {
+        ZipMetadataStore.Verified source = ZipMetadataStore.readVerified(aSource);
+        if (!source.manifest().equals(aExpected))
+        {
+            throw new IOException("the metadata store " + aSource
+                    + " changed while its codetables were being updated; nothing was written");
+        }
+        Map<String, byte[]> parts = new TreeMap<>(source.entries());
+        parts.put(StoreFormat.ENTRY_CT_CODETABLES, CodetablesPart.encode(aCodetables));
+        writeStore(aTarget, aProvenance, parts, aExpected.publishedCtPackages(),
+                aExpected.productCatalogue());
+    }
+
+
+    /**
+     * Writes the manifest, then every part in entry-name order, each part hashed into the manifest.
+     */
+    private static void writeStore(Path aTarget, List<StoreProvenance> aProvenance,
+            Map<String, byte[]> aParts, List<String> aPublishedCtPackages,
+            List<String> aProductCatalogue)
+        throws IOException
+    {
+        Map<String, byte[]> parts = new TreeMap<>(aParts);
         Map<String, String> partHashes = new TreeMap<>();
         parts.forEach((entry, bytes) -> partHashes.put(entry, StoreFormat.sha256(bytes)));
-        StoreManifest manifest = new StoreManifest(StoreFormat.FORMAT_VERSION, provenance,
-                partHashes, publishedCtPackages, productCatalogue);
+        StoreManifest manifest = new StoreManifest(StoreFormat.FORMAT_VERSION, aProvenance,
+                partHashes, aPublishedCtPackages, aProductCatalogue);
         byte[] manifestBytes = StoreFormat.prettyWriter().writeValueAsBytes(manifest);
         try (OutputStream out = Files.newOutputStream(aTarget);
                 ZipOutputStream zip = new ZipOutputStream(out))
