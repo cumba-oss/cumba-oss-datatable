@@ -145,6 +145,21 @@ class XptRealFileValueTest
 
 
     /**
+     * {@code lead_blank_labels.xpt} (written by SAS, PLAN-bugfix-label-trimming-backlog LBT-2): one
+     * row, {@code X} = 1 and {@code Y} = {@code "a"}, as ReadStat reads it; its labels are
+     * {@link XptLabelBlanksTest}'s.
+     */
+    @Test
+    void theLeadBlankLabelFixtureReadsItsCells() throws IOException
+    {
+        IDataTable t = read("lead_blank_labels.xpt");
+        assertEquals(1L, t.getRowCount());
+        assertEquals(1.0, num(t, 0, 0));
+        assertEquals("a", t.getValue(0, 1));
+    }
+
+
+    /**
      * The sub-1 magnitudes, where the IBM exponent is below the bias and
      * {@code Math.pow(16, exponent - 64)} is a negative power. An exponent or mantissa mix-up that
      * happens to cancel at 418.66 does not cancel here.

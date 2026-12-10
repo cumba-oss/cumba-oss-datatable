@@ -67,6 +67,12 @@ Missing and malformed cells (owner rulings 2026-09-25 and CX-D48, 2026-11-10):
   (`<ERR>`) and the rest of the file loads (owner ruling CX-D48 O6, 2026-11-10).
 - Unexpected value shapes (a nested object or array) yield `MissingValue.MIS_UNKNOWN`.
 
+### Labels
+
+The dataset label and every column label are right-trimmed on load like the string values
+(`CDT.trimRight`: trailing chars up to U+0020 and U+00A0); leading blanks are content and stay. A label
+with nothing left sets no label, so a library label can still fill it.
+
 ## Notes
 
 Only the Dataset-JSON v1.1 (DSJ2) reader ships; the older DSJ v1.0

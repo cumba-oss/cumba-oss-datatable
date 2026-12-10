@@ -163,35 +163,8 @@ public class DsjTableProvider extends AbstractDataTableProvider
 
     private DataTableMeta buildMeta(DsjTable aTable, URI aURI)
     {
-        DataTableMetaSupport metaSup = new DataTableMetaSupport(getMetadata());
-        metaSup.setTable(aURI, aTable.getName());
-        metaSup.setFileFormat("DATASET-JSON", null);
-        // Dataset-JSON mandates UTF-8 (E4), and a Dataset-JSON table always reports it, whatever
-        // the physical file's charset (a UTF-16 / UTF-32 file the parser still reads): its byte
-        // counts are meant in the format's interchange charset (owner ruling B2-Q3 ⓒ, 2026-10-16).
-        metaSup.setEncoding(StandardCharsets.UTF_8.name(),
-                DataTableMetaSupport.ENCODING_SOURCE_FORMAT);
-        metaSup.setDatasetSize(aURI);
-        aTable.getColumnsStream().forEachOrdered(tc -> addColumn(metaSup, tc));
-
+        DataTableMetaBuilder b = tableMeta(aTable, aURI);
         long rowCount = aTable.getRecords();
-
-        DataTableMetaBuilder b = metaSup.getTableMeta();
-
-        if (!CDT.isBlankOrNull(aTable.getLabel()))
-        {
-            b.label(aTable.getLabel());
-        }
-
-        b.addMetaData(META_KEY_CREATED, aTable.getDatasetJSONCreationDateTime())
-                .addMetaData(META_KEY_MODIFIED, aTable.getDbLastModifiedDateTime())
-                .addMetaData("datasetJSONVersion", aTable.getDatasetJSONVersion())
-                .addMetaData("fileOID", aTable.getFileOID())
-                .addMetaData("originator", aTable.getOriginator())
-                .addMetaData("studyOID", aTable.getStudyOID())
-                .addMetaData("metaDataVersionOID", aTable.getMetaDataVersionOID())
-                .addMetaData("itemGroupOID", aTable.getItemGroupOID())
-                .addMetaData("metaDataRef", aTable.getMetaDataRef());
 
         if (rowCount > 0)
         {
@@ -552,6 +525,25 @@ public class DsjTableProvider extends AbstractDataTableProvider
     private void handleMetadata(DsjTable aTable, URI aURI, DataTableMeta[] aMetaHolder,
             IDataTypeMapper[][] aMappersHolder)
     {
+        DataTableMetaBuilder b = tableMeta(aTable, aURI);
+
+        DataTableMeta meta = b.build();
+        aMetaHolder[0] = meta;
+
+        IDataTypeMapper[] typeMappers = Arrays.stream(meta.getColumns())
+                .map(this::createDataTypeMapper).toArray(IDataTypeMapper[]::new);
+        aMappersHolder[0] = typeMappers;
+    }
+
+
+    /**
+     * The table metadata both metadata paths build ({@link #provideMetaData} and {@link #provide}):
+     * the columns, the label and the Dataset-JSON metadata entries. Each caller adds its own
+     * row-count handling. One copy, so the label rule lives once (LBT-C6; two copies of this prefix
+     * used to be kept in step by hand).
+     */
+    private DataTableMetaBuilder tableMeta(DsjTable aTable, URI aURI)
+    {
         DataTableMetaSupport metaSup = new DataTableMetaSupport(getMetadata());
         metaSup.setTable(aURI, aTable.getName());
         metaSup.setFileFormat("DATASET-JSON", null);
@@ -565,9 +557,10 @@ public class DsjTableProvider extends AbstractDataTableProvider
 
         DataTableMetaBuilder b = metaSup.getTableMeta();
 
-        if (!CDT.isBlankOrNull(aTable.getLabel()))
+        String label = loadedLabel(aTable.getLabel());
+        if (label != null)
         {
-            b.label(aTable.getLabel());
+            b.label(label);
         }
 
         b.addMetaData(META_KEY_CREATED, aTable.getDatasetJSONCreationDateTime())
@@ -579,13 +572,24 @@ public class DsjTableProvider extends AbstractDataTableProvider
                 .addMetaData("metaDataVersionOID", aTable.getMetaDataVersionOID())
                 .addMetaData("itemGroupOID", aTable.getItemGroupOID())
                 .addMetaData("metaDataRef", aTable.getMetaDataRef());
+        return b;
+    }
 
-        DataTableMeta meta = b.build();
-        aMetaHolder[0] = meta;
 
-        IDataTypeMapper[] typeMappers = Arrays.stream(meta.getColumns())
-                .map(this::createDataTypeMapper).toArray(IDataTypeMapper[]::new);
-        aMappersHolder[0] = typeMappers;
+    /**
+     * A label as loaded (owner ruling LBT-D1, 2026-12-08): right-trimmed like every Dataset-JSON
+     * string ({@code CDT.trimRight}, the set the row parsers apply to values), leading blanks kept;
+     * absent when nothing is left, so a library label can still fill it. Trimmed before the empty
+     * test: {@code CDT.isBlankOrNull} does not count NUL, so {@code "\0\0"} would set {@code ""}.
+     */
+    private static @Nullable String loadedLabel(@Nullable String aLabel)
+    {
+        if (aLabel == null)
+        {
+            return null;
+        }
+        String trimmed = CDT.trimRight(aLabel);
+        return trimmed.isEmpty() ? null : trimmed;
     }
 
 
@@ -599,9 +603,10 @@ public class DsjTableProvider extends AbstractDataTableProvider
 
         DataTableColumnMetaBuilder b = aSupport.addColumn(aColumn.getName(), type);
 
-        if (!CDT.isBlankOrNull(aColumn.getLabel()))
+        String label = loadedLabel(aColumn.getLabel());
+        if (label != null)
         {
-            b.label(aColumn.getLabel());
+            b.label(label);
         }
 
         if (!CDT.isBlankOrNull(aColumn.getDisplayFormat()))
