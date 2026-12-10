@@ -42,13 +42,4 @@ class FindingSourcesTest
         assertEquals("coreJ", FindingSources.canonical("coreJ"));
         assertNull(FindingSources.canonical(null));
     }
-
-
-    @Test
-    void theDisplayNameIsTheCanonicalSpelling()
-    {
-        assertEquals("CoreJ", FindingSources.displayName("cumba.core"));
-        assertEquals("pinnacle21", FindingSources.displayName("pinnacle21"));
-        assertNull(FindingSources.displayName(null));
-    }
 }

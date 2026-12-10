@@ -60,19 +60,4 @@ public final class FindingSources
     {
         return isCoreJ(aSource) ? COREJ : aSource;
     }
-
-
-    /**
-     * The name a source is shown under; the same as {@link #canonical(String)}. No caller is left
-     * in the data browser (it reads {@code getSource()}); kept for the pack's other open lanes and
-     * removed in both twins by PACK W's closing cleanup (PLAN-cleanup-corej-source-key, RV-W14 M1).
-     *
-     * @param aSource
-     *            the source, may be {@code null}.
-     * @return {@value #COREJ} for either coreJ value, otherwise {@code aSource} unchanged.
-     */
-    public static @Nullable String displayName(@Nullable String aSource)
-    {
-        return canonical(aSource);
-    }
 }
