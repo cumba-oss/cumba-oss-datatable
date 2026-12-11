@@ -55,6 +55,13 @@ values, the codelist and term C-codes and submission values and the column's rol
 value; off the roster reads UNCLASSIFIED and is never answered). Every other file, a misfit sheet
 or an off-roster codelist is a report line (`StoreSeedReport.codetableLines()`), never a warning.
 
+`StoreCodetablesUpdate.update(store, target, folder, dryRun)` rebuilds only this part of an existing
+store from a folder: no source is read, every other entry is copied byte for byte, the manifest's
+part hashes are recomputed and its `store-codetables` line replaced (inserted before the errata line
+in a store that has none). The folder is read first, a store of another format version is refused,
+and a folder yielding zero editions over a store whose part holds editions (or a part a newer reader
+wrote) is refused with nothing written.
+
 The part is additive: the store format stays 5. A store without the part reads `NOT_SEEDED`; a
 part written by an older reader revision reads `OUTDATED`; a reader that predates the part verifies
 its declared hash and ignores it. Without a folder a re-seed carries the existing part forward;
