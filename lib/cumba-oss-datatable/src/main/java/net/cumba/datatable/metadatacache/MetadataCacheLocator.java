@@ -106,8 +106,8 @@ public final class MetadataCacheLocator
 
     /**
      * The pinned tag of {@code cdisc-org/cdisc-rules-engine} whose {@code resources/cache} seeds
-     * the cache — the maintenance dialog's default, editable there so a user can move ahead of a
-     * release.
+     * the cache — the tag a seed without an explicit ref downloads. The data browser's seed form
+     * starts with the repository's most recent tag instead.
      *
      * <p>
      * ⚠ The same pin is recorded as {@code <dependency.cdisc-rules-engine-cache.tag>} in the root
