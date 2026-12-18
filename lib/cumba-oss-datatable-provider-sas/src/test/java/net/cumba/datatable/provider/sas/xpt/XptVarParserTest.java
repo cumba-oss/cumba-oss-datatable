@@ -1,14 +1,20 @@
 package net.cumba.datatable.provider.sas.xpt;
 
+// OSS-IDENTITY provider-sas: byte-identical in cumba-datatable and cumba-oss-datatable.
+// Edit in cumba-datatable, then copy; check_oss_identity.py fails on any divergence.
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.StandardCharsets;
+import java.util.HexFormat;
 import net.cumba.datatable.provider.sas.SasTextDecoding;
 import net.cumba.datatable.values.MissingValue;
 import net.cumba.sasutils.xpt.VariableXpt;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 class XptVarParserTest
 {
@@ -230,6 +236,82 @@ class XptVarParserTest
         vxpt.formatLength = (short) 0;
         vxpt.formatDecimals = (short) 0;
         return vxpt;
+    }
+
+
+    /**
+     * The 21 hand-made IBM values SAS 9.4 M7 read in P0 of the SAS direct file access plan (master
+     * fixture {@code cumba-sas-utils} {@code xpt/sas-oracle-p0/m14_crafted_values.tsv}, SAS's
+     * {@code put(x, hex16.)} in {@code m14_back.csv}), those with a non-zero mantissa: SAS
+     * truncates the 56-bit mantissa to 53 bits. Rows 2, 3, 5, 6, 7 and 8 have more than 53
+     * significant bits (a division in {@code double} rounds them, 1 ULP off); the others are exact
+     * either way. Row 18 is our answer, not SAS's ({@code CC70000000000000}: a sign SAS invents on
+     * bytes SAS never writes - a quirk we do not follow).
+     */
+    @ParameterizedTest(name = "row {0}: {1} -> {2}")
+    @CsvSource(
+    {
+            "1, 4180000000000004, 4020000000000000", "2, 418000000000000C, 4020000000000001",
+            "3, 4180000000000005, 4020000000000000", "4, 4180000000000003, 4020000000000000",
+            "5, 4180000000000007, 4020000000000000", "6, C180000000000005, C020000000000000",
+            "7, C18000000000000C, C020000000000001", "8, 41FFFFFFFFFFFFFF, 402FFFFFFFFFFFFF",
+            "9, 4100000000000001, 3CB0000000000000", "10, 410FFFFFFFFFFFFF, 3FEFFFFFFFFFFFFE",
+            "12, 2E00000000000001, 37F0000000000000", "14, 5F00000000000001, 4430000000000000",
+            "15, 0010000000000000, 2FB0000000000000", "16, 8010000000000000, AFB0000000000000",
+            "17, 7F10000000000000, 4F70000000000000", "18, 0000000000000001, 2C70000000000000",
+            "20, 4110000000000001, 3FF0000000000001", "21, 4118000000000008, 3FF8000000000008"
+    })
+    void theCraftedValuesReadAsSasTruncatesThem(int aRow, String aIbm, String aSasBits)
+    {
+        assertEquals(aSasBits, bits(XptVarParser.ibmToIeee(HexFormat.of().parseHex(aIbm), 0, 8)));
+    }
+
+
+    /**
+     * A short numeric (3 to 7 bytes) is promoted to 8 bytes with zero low bytes BEFORE the
+     * conversion: the 3-byte {@code 41 0F FF} (an unnormalised mantissa) reads as the 8-byte
+     * {@code 410FFF0000000000}, the 5-byte {@code C1 0F FF FF FF} as {@code C10FFFFFFF000000}.
+     */
+    @ParameterizedTest(name = "{0} -> {1}")
+    @CsvSource(
+    {
+            "410FFF, 3FEFFE0000000000", "C10FFFFFFF, BFEFFFFFFE000000", "411000, 3FF0000000000000"
+    })
+    void aShortNumericIsPromotedBeforeTheConversion(String aIbm, String aBits)
+    {
+        byte[] buf = HexFormat.of().parseHex("FF" + aIbm + "FF");
+        assertEquals(aBits, bits(XptVarParser.ibmToIeee(buf, 1, aIbm.length() / 2)));
+    }
+
+
+    /**
+     * A zero mantissa stays the provider's own: a lead byte that is no missing tag ({@code a},
+     * {@code $}: bytes SAS never writes) is {@link MissingValue#MIS_UNKNOWN}.
+     */
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+    {
+            "6100000000000000", "2400000000000000"
+    })
+    void aZeroMantissaWithAnUnknownLeadByteIsAnUnknownMissing(String aIbm)
+    {
+        double value = XptVarParser.ibmToIeee(HexFormat.of().parseHex(aIbm), 0, 8);
+        assertEquals(MissingValue.MIS_UNKNOWN,
+                MissingValue.forValue(value, MissingValue.MIS_UNKNOWN));
+        assertEquals(Double.doubleToRawLongBits(MissingValue.MIS_UNKNOWN.asDouble()),
+                Double.doubleToRawLongBits(value));
+    }
+
+
+    private static String bits(double aValue)
+    {
+        long b = Double.doubleToRawLongBits(aValue);
+        byte[] out = new byte[Long.BYTES];
+        for (int i = 0; i < out.length; i++)
+        {
+            out[i] = (byte) (b >>> (Long.SIZE - Byte.SIZE * (i + 1)));
+        }
+        return HexFormat.of().withUpperCase().formatHex(out);
     }
 
 

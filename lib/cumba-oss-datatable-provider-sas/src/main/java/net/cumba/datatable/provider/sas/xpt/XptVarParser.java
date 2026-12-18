@@ -1,10 +1,14 @@
 package net.cumba.datatable.provider.sas.xpt;
 
+// OSS-IDENTITY provider-sas: byte-identical in cumba-datatable and cumba-oss-datatable.
+// Edit in cumba-datatable, then copy; check_oss_identity.py fails on any divergence.
+
 import java.nio.charset.Charset;
 
 import net.cumba.datatable.provider.sas.SasTextDecoding;
 import net.cumba.datatable.values.MissingValue;
 import net.cumba.sasutils.VariableType;
+import net.cumba.sasutils.xpt.IbmFloat;
 import net.cumba.sasutils.xpt.VariableXpt;
 
 /**
@@ -99,11 +103,16 @@ public class XptVarParser
 
 
     /**
-     * Convert an IBM System/360 floating-point number to an IEEE 754 double. Handles SAS missing
-     * values encoded as special byte patterns when the mantissa is zero: {@code '.'} maps to
-     * {@link MissingValue#MIS}, {@code '_'} to {@link MissingValue#MIS__}, and
-     * {@code 'A'}-{@code 'Z'} to the per-letter constants {@link MissingValue#MIS_A} onwards;
-     * anything else falls back to {@link MissingValue#MIS_UNKNOWN}.
+     * Convert an IBM System/360 floating-point number to an IEEE 754 double as SAS does: the 56-bit
+     * mantissa is truncated to 53 bits, never rounded ({@link IbmFloat#ieeeBits(long)}; measured on
+     * SAS 9.4 M7, SD-M14 of the SAS direct file access plan - a rounding conversion is 1 ULP off on
+     * mantissas of more than 53 significant bits and on SAS's own clamp {@code 7FFFFFFFFFFFFFFF},
+     * which SAS reads as {@code 4FAFFFFFFFFFFFFF}). A shorter number is promoted to 8 bytes with
+     * zero low bytes first. Handles SAS missing values encoded as special byte patterns when the
+     * mantissa is zero: {@code '.'} maps to {@link MissingValue#MIS}, {@code '_'} to
+     * {@link MissingValue#MIS__}, and {@code 'A'}-{@code 'Z'} to the per-letter constants
+     * {@link MissingValue#MIS_A} onwards; anything else falls back to
+     * {@link MissingValue#MIS_UNKNOWN}.
      *
      * @param aBuffer
      *            the byte buffer containing the IBM float.
@@ -129,12 +138,6 @@ public class XptVarParser
             throw new IllegalArgumentException(
                     "XPT numeric length must be 1..8 bytes, was " + aLength);
         }
-
-        // Extract sign bit (bit 0)
-        int sign = (aBuffer[aOffset] & 0x80) != 0 ? 1 : 0;
-
-        // Extract exponent (bits 1-7, biased by 64)
-        int exponent = aBuffer[aOffset] & 0x7F;
 
         // Extract mantissa (56 bits in bytes 1-7)
         long mantissa = 0;
@@ -185,10 +188,9 @@ public class XptVarParser
             return MissingValue.MIS_UNKNOWN.asDouble();
         }
 
-        double value = mantissa / Math.pow(2, 56);
-        value *= Math.pow(16, (double) exponent - 64);
-
-        return sign != 0 ? -value : value;
+        // sign and exponent byte, then the promoted mantissa: SAS's truncating conversion
+        long ibm = ((long) (aBuffer[aOffset] & 0xFF) << 56) | mantissa;
+        return Double.longBitsToDouble(IbmFloat.ieeeBits(ibm));
     }
 
 }

@@ -498,8 +498,10 @@ public class XptTableProvider extends AbstractDataTableProvider
      * The count applies the framing rule of {@code ObservationFrameReaderXpt}, which the load uses:
      * the blank padding of the last 80-byte record is not data, and an all-blank frame that lies
      * wholly in that record with only blanks after it is padding too - so the trailing frames of
-     * blanks in the last record are not counted, exactly as the load does not deliver them. File
-     * size and observation size alone cannot give that count; the last record's bytes can.
+     * blanks in the last record are not counted, exactly as the load does not deliver them. The
+     * member's first frame is never padding (SAS reads an all-blank member of one record as 1 row),
+     * so a non-empty section counts at least 1. File size and observation size alone cannot give
+     * that count; the last record's bytes can.
      * </p>
      * <p>
      * Every layout the count cannot be exact for answers {@code -1} (unknown), never a guess: a
@@ -585,8 +587,9 @@ public class XptTableProvider extends AbstractDataTableProvider
         {
             // the frames wholly in the last record, from the back, while they are blank: each is
             // the padding the load stops at (blanks after it up to the record's end, checked by
-            // the previous step)
-            while (rows > 0 && (rows - 1) * observation >= length - XPT_RECORD
+            // the previous step) - except the member's first frame, which the load returns as a
+            // row even when blank (an all-blank member of one record reads 1 row, as in SAS)
+            while (rows > 1 && (rows - 1) * observation >= length - XPT_RECORD
                     && blankFrom(tail, (rows - 1) * observation - tailStart))
             {
                 rows--;

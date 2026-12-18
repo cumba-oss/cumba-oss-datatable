@@ -87,8 +87,9 @@ class ObservationIteratorXptTest
     @Test
     void testHasNextWithAllSpaces() throws IOException
     {
-        // A blank frame inside the final 80-byte record, followed by end of file, is record
-        // padding (TS-140), so no observation is read
+        // The member's only observation is all blank: its first frame is a row, never padding (a
+        // writer writes a data record only for an observation; SAS 9.4 M7 reads an all-blank
+        // one-record member as 1 row, PLAN-bugfix-xpt-reader-ibm-truncation.md XI-D2)
         DatasetXpt ds = createMockDataset(4);
         byte[] data =
         {
@@ -97,6 +98,8 @@ class ObservationIteratorXptTest
         ByteArrayInputStream in = new ByteArrayInputStream(data);
 
         ObservationIteratorXpt iter = new ObservationIteratorXpt(ds, in);
+        assertTrue(iter.hasNext());
+        assertNotNull(iter.next());
         assertFalse(iter.hasNext());
     }
 
