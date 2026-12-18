@@ -18,6 +18,9 @@ import java.util.List;
 import java.util.zip.GZIPInputStream;
 import net.cumba.datatable.DataTableMeta;
 import net.cumba.datatable.IDataTable;
+import net.cumba.sasutils.bdat.DatasetBdat;
+import net.cumba.sasutils.bdat.ObservationIteratorBdat2;
+import net.cumba.sasutils.bdat.ParserBdat;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -140,6 +143,77 @@ class BdatSasOracleP0Test
 
         assertEquals("ISO-8859-1", meta.getMetaData("Encoding"), aMember);
         assertEquals("DECLARED", meta.getMetaData("EncodingSource"), aMember);
+    }
+
+
+    /**
+     * The dropped tails are counted per column, and the provider logs them in one DEBUG line per
+     * member (RD-Q1 (a): silent in the data, visible for diagnosis): {@code trunc}'s column
+     * {@code c} has two - rows 1 and 3; row 2 is ASCII.
+     */
+    @Test
+    void theDroppedTailsAreCountedAndLoggedPerMember() throws IOException
+    {
+        Path file = materialise("trunc");
+        DatasetBdat bdat = new ParserBdat().parseDataset(file.toFile());
+        BdatVarParser tolerant = new BdatVarParser(bdat.getVariables().get(1),
+                StandardCharsets.UTF_8, bdat.getByteOrder().getByteOrder(), true);
+        List<String> values = new ArrayList<>();
+        try (InputStream in = Files.newInputStream(file))
+        {
+            ObservationIteratorBdat2 rows = new ObservationIteratorBdat2(bdat, in);
+            while (rows.hasNext())
+            {
+                // the parser decodes the whole field; the table loader right-trims it
+                values.add(tolerant.parseString(rows.next()).stripTrailing());
+            }
+        }
+        assertEquals(printedValues(), values);
+        assertEquals(2, tolerant.getCutTails());
+
+        java.util.logging.Logger jul = java.util.logging.Logger
+                .getLogger(BdatTableProvider.class.getName());
+        List<java.util.logging.LogRecord> records = new ArrayList<>();
+        java.util.logging.Handler handler = new java.util.logging.Handler()
+        {
+
+            @Override
+            public void publish(java.util.logging.LogRecord aRecord)
+            {
+                records.add(aRecord);
+            }
+
+
+            @Override
+            public void flush()
+            {
+                // nothing buffered
+            }
+
+
+            @Override
+            public void close()
+            {
+                // nothing held
+            }
+        };
+        java.util.logging.Level level = jul.getLevel();
+        jul.setLevel(java.util.logging.Level.ALL);
+        jul.addHandler(handler);
+        try
+        {
+            load(file, "false", "false");
+        }
+        finally
+        {
+            jul.removeHandler(handler);
+            jul.setLevel(level);
+        }
+        List<List<Object>> cutLines = records.stream()
+                .filter(r -> String.valueOf(r.getMessage()).contains("dropped the cut"))
+                .map(r -> List.of(r.getParameters())).toList();
+        assertEquals(List.of(List.of("trunc.sas7bdat", 2L, "c: 2")), cutLines.stream()
+                .map(l -> List.of(l.get(0), l.get(1), String.valueOf(l.get(2)))).toList());
     }
 
 

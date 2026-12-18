@@ -707,6 +707,15 @@ public class XptTableProvider extends AbstractDataTableProvider
     public IDataTable provide(URI aUri, File aFile, DatasetXpt aDataSet) throws IOException
     {
         requireReadable(aDataSet);
+        if (aDataSet.getVariables().isEmpty())
+        {
+            // SAS writes such a member with an empty data section and reads it as 0 rows; a table
+            // needs a column, so say what the member is instead of letting the table parser
+            // fail with an unrelated "At least 1 column must be specified!".
+            throw new IOException(sourceLabel(aUri, aDataSet)
+                    + " has no variables: SAS reads it as 0 rows, and a table needs at least one"
+                    + " column.");
+        }
         DataTableMetaSupport dtms = new DataTableMetaSupport(getMetadata());
 
         dtms.setTable(aUri, aDataSet.getName());

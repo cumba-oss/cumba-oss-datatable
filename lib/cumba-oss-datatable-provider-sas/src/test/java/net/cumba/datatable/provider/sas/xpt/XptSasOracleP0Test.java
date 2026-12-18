@@ -6,6 +6,9 @@ package net.cumba.datatable.provider.sas.xpt;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -13,6 +16,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -101,6 +105,59 @@ class XptSasOracleP0Test
         assertEquals(blank, libraryCounts("blank.xpt", blank));
         assertEquals(chr, tableCounts("t1_v5.xpt", chr));
         assertEquals(chr, libraryCounts("t1_v5.xpt", chr));
+    }
+
+
+    /**
+     * Members without variables: SAS writes them with an empty data section and reads 0 rows
+     * ({@code zv_counts_direct.csv}). The metadata read states SAS's 0 records; a load, through the
+     * file and the library provider, fails naming the member - a table needs a column - instead of
+     * returning rows without end (the reader's old reading of a member before another) or an
+     * unrelated parser error. The member after one reads its row. Bounded, so it fails rather than
+     * hangs.
+     */
+    @Test
+    void membersWithoutVariablesReadAsSasReadsThem()
+    {
+        assertTimeoutPreemptively(Duration.ofSeconds(60), () ->
+        {
+            List<String[]> sas = csv("zv_counts_direct.csv");
+            assertEquals(12, sas.size());
+            for (String[] cells : sas)
+            {
+                String name = cells[1].toUpperCase(Locale.ROOT);
+                long rows = Long.parseLong(cells[2]);
+                URI uri = member(cells[0] + ".xpt", name);
+                String where = cells[0] + "#" + name;
+                assertEquals(
+                        rows, new XptTableProvider()
+                                .provideMetaData(uri, XptProviderSupplier.FI_XPT).getRowCount(),
+                        where);
+                if (name.startsWith("Z"))
+                {
+                    assertEquals(0, rows, where);
+                    IOException e = assertThrows(IOException.class,
+                            () -> new XptTableProvider().provide(uri, XptProviderSupplier.FI_XPT),
+                            where);
+                    assertTrue(String.valueOf(e.getMessage()).contains(name)
+                            && e.getMessage().contains("no variables"), e.getMessage());
+                    try (IDataTableLibrary library = new XptLibraryProvider().provide(
+                            materialise(cells[0] + ".xpt").toUri(), XptProviderSupplier.FI_XPT,
+                            Map.of()))
+                    {
+                        XptLibraryMember m = ((XptLibrary) library).getMembers()
+                                .filter(x -> x.getName().equals(name)).findFirst().orElseThrow();
+                        assertThrows(IOException.class, () -> new XptTableProvider().provide(m,
+                                XptProviderSupplier.FI_XPT, Map.of()), where);
+                    }
+                }
+                else
+                {
+                    assertEquals(Map.of(name, rows),
+                            tableCounts(cells[0] + ".xpt", Map.of(name, rows)), where);
+                }
+            }
+        });
     }
 
     // ------------------------------------------------------------------ helpers
