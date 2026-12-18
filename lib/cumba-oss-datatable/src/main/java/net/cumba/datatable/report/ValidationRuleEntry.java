@@ -143,6 +143,17 @@ public class ValidationRuleEntry
     private final @Nullable String ruleHash;
 
     /**
+     * The template this rule was generated from, for a generated copy of an ADaM name template or a
+     * declared {@code &NAME&} template (coreJ v2 {@code template_id},
+     * {@code PLAN-bugfix-expanded-rule-template-id.md} TI-D4): the authored rule the installed
+     * corpus ships, whose version, hash and publisher ids the copy's entry reports. {@code null}
+     * for an authored rule and on every path that does not state it. An older remote peer does not
+     * send it and reads past it.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private final @Nullable String templateId;
+
+    /**
      * Returns the normalised outcome.
      *
      * @return the status, {@link RuleRunStatus#UNKNOWN} when none; never {@code null}.

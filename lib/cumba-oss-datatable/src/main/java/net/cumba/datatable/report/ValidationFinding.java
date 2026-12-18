@@ -53,6 +53,20 @@ public class ValidationFinding
      */
     private final @Nullable String ruleId;
 
+    /**
+     * The template the finding's rule was generated from (coreJ v2 {@code template_id}, report
+     * version 2.4, {@code PLAN-bugfix-expanded-rule-template-id.md} TI-D3): the engine runs an ADaM
+     * name template ({@code SMQzzNAM}) or a declared {@code &NAME&} template as one generated copy
+     * per matched column, whose {@link #ruleId} is the copy's own ({@code CDISC-AD0304-SMQ01NAM});
+     * this names the authored rule behind it ({@code CDISC-AD0304}), the id the installed corpus
+     * ships. {@code null} for an authored rule, and on every path that does not state it (an older
+     * report, another format). Not part of the finding's identity: within a report it is a function
+     * of {@link #ruleId}.
+     */
+    @EqualsAndHashCode.Exclude
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private final @Nullable String templateId;
+
     /** How this finding was produced — see {@link FindingKind}. */
     private final FindingKind kind;
 
