@@ -501,7 +501,10 @@ public class XptTableProvider extends AbstractDataTableProvider
      * blanks in the last record are not counted, exactly as the load does not deliver them. The
      * member's first frame is never padding (SAS reads an all-blank member of one record as 1 row),
      * so a non-empty section counts at least 1. File size and observation size alone cannot give
-     * that count; the last record's bytes can.
+     * that count; the last record's bytes can. The count is SAS's {@code %XPT2LOC}'s on every
+     * SAS-written member measured; SAS's {@code LIBNAME XPORT} engine differs on some multi-record
+     * members because it drops records - a known SAS defect, not followed
+     * (PLAN-bugfix-xpt-reader-trailing-blank-rows.md, TB-Q1 (a)).
      * </p>
      * <p>
      * Every layout the count cannot be exact for answers {@code -1} (unknown), never a guess: a
