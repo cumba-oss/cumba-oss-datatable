@@ -357,7 +357,9 @@ public class BdatTableProvider extends AbstractDataTableProvider
                 // the reopener serves text SAS stored after the data pages (FR-D14)
                 DatasetBdat bdat = parse(aUri, () -> new ParserBdat().parseDataset(null, null, pais,
                         () -> URIHelper.openStream(aUri)));
-                return buildMeta(aUri, bdat);
+                DataTableMeta meta = buildMeta(aUri, bdat);
+                logCutLabels(aUri, bdat);
+                return meta;
             }
         }
     }
@@ -548,6 +550,22 @@ public class BdatTableProvider extends AbstractDataTableProvider
                     "{0}: dropped the cut multi-byte character at the end of {1}"
                             + " value(s) SAS cut at their column length ({2})",
                     sourceLabel(aUri), total, columns);
+        }
+    }
+
+
+    /**
+     * One DEBUG line per member whose labels SAS cut at their 256-byte cap mid-character (the cut
+     * character is dropped silently, as SAS drops it for values; owner ruling RD-Q1 (a) for
+     * labels).
+     */
+    private static void logCutLabels(URI aUri, DatasetBdat aDataSet)
+    {
+        int labels = aDataSet.getCutLabelTails();
+        if (labels > 0)
+        {
+            LOGGER.log(Level.DEBUG, "{0}: dropped the cut multi-byte character at the end of {1}"
+                    + " label(s) SAS cut at 256 bytes", sourceLabel(aUri), labels);
         }
     }
 
@@ -828,6 +846,7 @@ public class BdatTableProvider extends AbstractDataTableProvider
         checkAllRowsRead(aDataSet.getRowCount(), aDataSet.getDeletedObservationCount(),
                 identifiedDeletedRecords, table.getRowCount());
         logCutTails(aUri, parsers);
+        logCutLabels(aUri, aDataSet);
         return table;
 
     }

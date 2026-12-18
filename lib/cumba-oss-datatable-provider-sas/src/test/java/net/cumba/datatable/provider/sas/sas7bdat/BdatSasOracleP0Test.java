@@ -171,49 +171,99 @@ class BdatSasOracleP0Test
         assertEquals(printedValues(), values);
         assertEquals(2, tolerant.getCutTails());
 
-        java.util.logging.Logger jul = java.util.logging.Logger
-                .getLogger(BdatTableProvider.class.getName());
-        List<java.util.logging.LogRecord> records = new ArrayList<>();
-        java.util.logging.Handler handler = new java.util.logging.Handler()
-        {
-
-            @Override
-            public void publish(java.util.logging.LogRecord aRecord)
-            {
-                records.add(aRecord);
-            }
-
-
-            @Override
-            public void flush()
-            {
-                // nothing buffered
-            }
-
-
-            @Override
-            public void close()
-            {
-                // nothing held
-            }
-        };
-        java.util.logging.Level level = jul.getLevel();
-        jul.setLevel(java.util.logging.Level.ALL);
-        jul.addHandler(handler);
-        try
-        {
-            load(file, "false", "false");
-        }
-        finally
-        {
-            jul.removeHandler(handler);
-            jul.setLevel(level);
-        }
-        List<List<Object>> cutLines = records.stream()
-                .filter(r -> String.valueOf(r.getMessage()).contains("dropped the cut"))
-                .map(r -> List.of(r.getParameters())).toList();
+        List<List<Object>> cutLines = debugLines("value(s) SAS cut",
+                () -> load(file, "false", "false"));
         assertEquals(List.of(List.of("trunc.sas7bdat", 2L, "c: 2")), cutLines.stream()
                 .map(l -> List.of(l.get(0), l.get(1), String.valueOf(l.get(2)))).toList());
+    }
+
+    /** {@code "Lng€"} x 50 cut by SAS at 256 bytes: 42 whole repeats and {@code Lng}. */
+    private static final String LNG_CUT = "Lng\u20AC".repeat(42) + "Lng";
+
+    /** {@code "xx" + "€"} x 90 cut by SAS at 256 bytes: {@code xx} and 84 euros. */
+    private static final String XX_CUT = "xx" + "\u20AC".repeat(84);
+
+    /**
+     * {@code utf8} - multi-byte values, and a variable label SAS cut at its 256-byte cap at a lone
+     * lead byte - opens: values and labels as SAS reads them ({@code corpus_utf8.tsv},
+     * {@code columns-all.tsv}, {@code tables.tsv}), the cut label without the cut character (owner
+     * ruling RD-Q1 (a) for labels). SAS stores that label as {@code LNG_CUT} + {@code E2}, which
+     * its own TSV holds raw (read back here as U+FFFD).
+     */
+    @Test
+    void aMemberWithALabelSasCutAt256BytesOpensAsSasReadsIt() throws IOException
+    {
+        IDataTable table = new BdatTableProvider().provide(materialise("utf8").toUri(),
+                BdatProviderSupplier.FI_BDAT);
+
+        for (String[] cells : tsv("corpus_utf8.tsv"))
+        {
+            if (cells[2].equals("C"))
+            {
+                int row = Integer.parseInt(cells[0]) - 1;
+                int column = table.getMetaData().getColumnIndex(cells[1]);
+                String value = String.valueOf(table.getValue(row, column));
+                if (cells[1].equals("longtxt"))
+                {
+                    // SAS's formatted column is cut to the TSV's width; the stored bytes are whole
+                    assertTrue(value.startsWith(cells[5].stripTrailing()), cells[1] + " " + row);
+                }
+                else
+                {
+                    assertEquals(cells[5].stripTrailing(), value, cells[1] + " row " + row);
+                }
+            }
+        }
+        for (String name : List.of("txt", "short"))
+        {
+            assertEquals(sasLabel("UTF8", name), table.getMetaData()
+                    .getColumn(table.getMetaData().getColumnIndex(name)).getLabel(), name);
+        }
+        assertEquals(LNG_CUT + "\uFFFD", sasLabel("UTF8", "longtxt"), "SAS's stored bytes");
+        assertEquals(LNG_CUT, table.getMetaData()
+                .getColumn(table.getMetaData().getColumnIndex("longtxt")).getLabel());
+        assertEquals(sasTableLabel("UTF8"), table.getMetaData().getLabel());
+
+        // one DEBUG line for the member's cut label
+        Path file = materialise("utf8");
+        assertEquals(List.of(List.of("utf8.sas7bdat", 1)),
+                debugLines("label(s) SAS cut", () -> load(file, "false", "false")));
+    }
+
+
+    /**
+     * The other cut labels through the metadata read: variable labels cut at a lead byte and two
+     * bytes into a euro, and a data set label PROC DATASETS MODIFY cut two bytes into one.
+     */
+    @Test
+    void labelsSasCutAt256BytesReadWithoutTheCutCharacter() throws IOException
+    {
+        assertEquals(LNG_CUT, columnLabel("lbllead", "a"));
+        assertEquals(XX_CUT, columnLabel("lblcut2", "a"));
+        assertEquals(XX_CUT, new BdatTableProvider()
+                .provideMetaData(materialise("lblmod").toUri(), BdatProviderSupplier.FI_BDAT)
+                .getLabel());
+    }
+
+
+    private String columnLabel(String aMember, String aColumn) throws IOException
+    {
+        DataTableMeta meta = new BdatTableProvider().provideMetaData(materialise(aMember).toUri(),
+                BdatProviderSupplier.FI_BDAT);
+        return meta.getColumn(meta.getColumnIndex(aColumn)).getLabel();
+    }
+
+
+    private static String sasTableLabel(String aMember)
+    {
+        for (String[] cells : tsv("tables.tsv"))
+        {
+            if (cells[1].equals(aMember))
+            {
+                return cells[3];
+            }
+        }
+        throw new AssertionError("SAS reports no member " + aMember);
     }
 
 
@@ -366,4 +416,59 @@ class BdatSasOracleP0Test
         return in;
     }
 
+    /** An action that may fail reading a file. */
+    @FunctionalInterface
+    private interface IoAction
+    {
+
+        void run() throws IOException;
+    }
+
+    /**
+     * The parameters of the provider's DEBUG lines containing {@code aText} while {@code aAction}
+     * runs.
+     */
+    private static List<List<Object>> debugLines(String aText, IoAction aAction) throws IOException
+    {
+        java.util.logging.Logger jul = java.util.logging.Logger
+                .getLogger(BdatTableProvider.class.getName());
+        List<java.util.logging.LogRecord> records = new ArrayList<>();
+        java.util.logging.Handler handler = new java.util.logging.Handler()
+        {
+
+            @Override
+            public void publish(java.util.logging.LogRecord aRecord)
+            {
+                records.add(aRecord);
+            }
+
+
+            @Override
+            public void flush()
+            {
+                // nothing buffered
+            }
+
+
+            @Override
+            public void close()
+            {
+                // nothing held
+            }
+        };
+        java.util.logging.Level level = jul.getLevel();
+        jul.setLevel(java.util.logging.Level.ALL);
+        jul.addHandler(handler);
+        try
+        {
+            aAction.run();
+        }
+        finally
+        {
+            jul.removeHandler(handler);
+            jul.setLevel(level);
+        }
+        return records.stream().filter(r -> String.valueOf(r.getMessage()).contains(aText))
+                .map(r -> List.of(r.getParameters())).toList();
+    }
 }

@@ -1,0 +1,5 @@
+libname	memname	memtype	memlabel	nobs	nlobs	delobs	obslen	nvar	compress	encrypt	pcompress	datarep	datarepname	encoding	filesize	crdate	modate	protect	reuse	bufsize	npage	sortname	typemem
+CORPUS	BIGEND	DATA	Big-endian member	6	6	0	32	4	NO	NO	0	FOREIGN	HP_UX_64, RS_6000_AIX_64, SOLARIS_64, HP_IA64	latin1  Western (ISO)	131072	18DEC26:14:09:38	18DEC26:14:09:38	---	no	65536	1		DATA
+CORPUS	ENCRYPT	DATA																R--					
+CORPUS	UTF8	DATA	UTF-8 Ä€ 日本 member label	5	5	0	1056	4	NO	NO	0	NATIVE	SOLARIS_X86_64, LINUX_X86_64, ALPHA_TRU64, LINUX_IA64	utf-8  Unicode (UTF-8)	180224	18DEC26:14:09:38	18DEC26:14:09:38	---	no	90112	1		DATA
+CORPUS	WLATIN1	DATA	WLATIN1 member Ä	3	3	0	24	2	NO	NO	0	NATIVE	SOLARIS_X86_64, LINUX_X86_64, ALPHA_TRU64, LINUX_IA64	wlatin1  Western (Windows)	131072	18DEC26:14:09:38	18DEC26:14:09:38	---	no	65536	1		DATA
