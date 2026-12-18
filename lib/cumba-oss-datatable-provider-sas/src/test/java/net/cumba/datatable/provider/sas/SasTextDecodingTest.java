@@ -198,4 +198,72 @@ class SasTextDecodingTest
                 "r");
         assertTrue(dataset.contains("the dataset label cannot"), dataset);
     }
+
+    // ---------- the SAS7BDAT variant (RD-T7; RD-Q1 (a): the cut tail dropped) ----------
+
+
+    private static String sas7bdat(byte[] aBytes, Charset aCharset, int[] aCuts)
+    {
+        return SasTextDecoding.decodeSas7bdat(aBytes, 0, aBytes.length, aCharset,
+                SasTextDecoding.isAsciiCompatible(aCharset), () -> aCuts[0]++);
+    }
+
+
+    /** A multi-byte character cut at the end of the field, two bytes or one: the text before it. */
+    @Test
+    void theSas7bdatVariantDropsACutCharacterAtTheEnd()
+    {
+        int[] cuts = new int[1];
+        assertEquals("\u00C4", sas7bdat(new byte[]
+        {
+                (byte) 0xC3, (byte) 0x84, (byte) 0xE2, (byte) 0x82
+        }, StandardCharsets.UTF_8, cuts));
+        assertEquals("\u65E5", sas7bdat(new byte[]
+        {
+                (byte) 0xE6, (byte) 0x97, (byte) 0xA5, (byte) 0xE6
+        }, StandardCharsets.UTF_8, cuts));
+        assertEquals(2, cuts[0], "each dropped tail is reported");
+    }
+
+
+    /**
+     * The fast path is untouched: an all-ASCII value is the same string as {@link #decode}, and no
+     * cut is reported; text that decodes on the slow path is unchanged too.
+     */
+    @Test
+    void theSas7bdatVariantAnswersWhatDecodeAnswersForTextThatDecodes()
+    {
+        int[] cuts = new int[1];
+        byte[] ascii = "plain value     ".getBytes(StandardCharsets.US_ASCII);
+        byte[] utf8 = "caf\u00E9 \u20AC   ".getBytes(StandardCharsets.UTF_8);
+
+        assertEquals(decode(ascii, StandardCharsets.UTF_8),
+                sas7bdat(ascii, StandardCharsets.UTF_8, cuts));
+        assertEquals(decode(utf8, StandardCharsets.UTF_8),
+                sas7bdat(utf8, StandardCharsets.UTF_8, cuts));
+        assertEquals(0, cuts[0]);
+    }
+
+
+    /**
+     * Every other failure fails as {@link #decode} does: a byte that cannot start a character, and
+     * an unfinished character followed by blanks.
+     */
+    @Test
+    void theSas7bdatVariantStaysStrictWhereTheBytesAreNoCut()
+    {
+        int[] cuts = new int[1];
+        // 0x92 cannot start a UTF-8 character (a windows-1252 quote read as UTF-8)
+        assertThrows(UndecodableTextException.class, () -> sas7bdat(new byte[]
+        {
+                'C', 'a', (byte) 0x92, 'e'
+        }, StandardCharsets.UTF_8, cuts));
+        UndecodableTextException blanks = assertThrows(UndecodableTextException.class,
+                () -> sas7bdat(new byte[]
+                {
+                        (byte) 0xC3, (byte) 0x84, (byte) 0xE2, (byte) 0x82, 0x20, 0x20
+                }, StandardCharsets.UTF_8, cuts));
+        assertFalse(blanks.getMessage().contains("truncated"), blanks.getMessage());
+        assertEquals(0, cuts[0]);
+    }
 }

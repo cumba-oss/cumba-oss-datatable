@@ -299,6 +299,64 @@ class BdatUndecodableTextTest
     }
 
 
+    /**
+     * RD-T6 (PLAN-bugfix-sas7bdat-reader-p0-differences RD-D2, owner RD-Q1 (a)): a value whose
+     * stored field (TXT, 16 bytes) ends inside a multi-byte character - SAS's cut at the column's
+     * byte length - loads on every path, the cut character dropped, as SAS's PROC PRINT shows it.
+     */
+    @Test
+    void aValueCutAtTheEndOfItsFieldLoadsWithoutTheCutCharacter() throws IOException
+    {
+        URI uri = write(patch(patch(fixture(), "CELL-MARK", 14, 0xE2), "CELL-MARK", 15, 0x82));
+        for (String[] path : PATHS)
+        {
+            IDataTable t = load(uri, Map.of(), path[0], path[1]);
+            assertEquals("CELL-MARK", t.getValue(699, t.getMetaData().getColumnIndex("TXT")));
+        }
+    }
+
+
+    /**
+     * The same two bytes followed by blanks are no cut SAS writes: the strict rule stands and the
+     * load fails naming them, on every path.
+     */
+    @Test
+    void anUnfinishedCharacterBeforeBlanksStillFails() throws IOException
+    {
+        URI uri = write(patch(patch(fixture(), "CELL-MARK", 9, 0xE2), "CELL-MARK", 10, 0x82));
+        for (String[] path : PATHS)
+        {
+            IOException e = assertThrows(IOException.class,
+                    () -> load(uri, Map.of(), path[0], path[1]));
+            assertNames(e.getMessage(), "TXT", "row 700", "UTF-8", "E2 82");
+            assertFalse(String.valueOf(e.getMessage()).contains("truncated"), e.getMessage());
+        }
+    }
+
+
+    /**
+     * The tolerance holds only under the declared charset (RD-D2, review MED-2): a "Charset" option
+     * equal to the declared UTF-8 keeps it; a file declaring windows-1252 (byte 70 = 0x3E) read
+     * with "Charset" UTF-8 fails on the same cut bytes, naming them - SAS cuts in the declared
+     * encoding, so under another one a cut-looking tail is the wrong charset.
+     */
+    @Test
+    void theCutIsDroppedOnlyUnderTheDeclaredCharset() throws IOException
+    {
+        byte[] cut = patch(patch(fixture(), "CELL-MARK", 14, 0xE2), "CELL-MARK", 15, 0x82);
+        IDataTable same = load(write(cut.clone()), Map.of(BdatTableProvider.PROP_CHARSET, "UTF-8"),
+                null, null);
+        assertEquals("CELL-MARK", same.getValue(699, same.getMetaData().getColumnIndex("TXT")));
+
+        byte[] wlatin1 = cut.clone();
+        wlatin1[ENCODING_BYTE] = 0x3E;
+        URI other = write(wlatin1);
+        IOException e = assertThrows(IOException.class,
+                () -> load(other, Map.of(BdatTableProvider.PROP_CHARSET, "UTF-8"), null, null));
+        assertNames(e.getMessage(), "TXT", "row 700", "UTF-8", "E2 82", "probably truncated");
+    }
+
+
     /** The metadata-only read adopts the "Charset" option as a load does. */
     @Test
     void theMetadataReadDecodesWithTheCharsetOption() throws IOException

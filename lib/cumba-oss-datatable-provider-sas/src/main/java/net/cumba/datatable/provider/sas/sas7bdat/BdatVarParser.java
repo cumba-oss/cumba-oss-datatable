@@ -4,6 +4,7 @@ import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
 import java.nio.ByteOrder;
 import java.nio.charset.Charset;
+import java.util.concurrent.atomic.LongAdder;
 import lombok.Getter;
 import net.cumba.datatable.provider.sas.SasTextDecoding;
 import net.cumba.datatable.values.MissingValue;
@@ -49,7 +50,17 @@ public class BdatVarParser
     private final ByteOrder byteOrder;
 
     /**
-     * Create a new parser for the given BDAT variable.
+     * Whether a value SAS cut mid-character at the column's byte length loses the cut character
+     * instead of failing ({@link SasTextDecoding#decodeSas7bdat}): only when {@link #charset} is
+     * the file's declared charset.
+     */
+    private final boolean cutTolerant;
+
+    /** The values whose cut character was dropped; the parallel loader's workers share it. */
+    private final LongAdder cutTails = new LongAdder();
+
+    /**
+     * Create a new parser for the given BDAT variable; a character value decodes strictly.
      *
      * @param aVar
      *            the BDAT variable descriptor.
@@ -60,6 +71,28 @@ public class BdatVarParser
      */
     public BdatVarParser(VariableBdat aVar, Charset aCharset, ByteOrder aByteOrder)
     {
+        this(aVar, aCharset, aByteOrder, false);
+    }
+
+
+    /**
+     * Create a new parser for the given BDAT variable.
+     *
+     * @param aVar
+     *            the BDAT variable descriptor.
+     * @param aCharset
+     *            the charset for decoding character variables.
+     * @param aByteOrder
+     *            the byte order used in the BDAT file.
+     * @param aCutTolerant
+     *            whether {@code aCharset} is the file's declared charset, so that a value SAS cut
+     *            mid-character at the column's byte length is read without the cut character (RD-Q1
+     *            (a)); {@code false} decodes strictly
+     */
+    public BdatVarParser(VariableBdat aVar, Charset aCharset, ByteOrder aByteOrder,
+            boolean aCutTolerant)
+    {
+        cutTolerant = aCutTolerant;
         bdatVar = aVar;
         type = aVar.getType();
         length = aVar.getLength();
@@ -266,7 +299,10 @@ public class BdatVarParser
 
     /**
      * Parse a character value from the observation buffer, decoding it strictly with the parser's
-     * charset ({@link SasTextDecoding}).
+     * charset ({@link SasTextDecoding}) - except that, under the file's declared charset, a value
+     * SAS cut mid-character at the column's byte length loses the cut character
+     * ({@link SasTextDecoding#decodeSas7bdat}; the whole field is decoded, so the cut runs to its
+     * end), counted by {@link #getCutTails()}.
      *
      * @param aBuffer
      *            the observation byte buffer.
@@ -277,7 +313,21 @@ public class BdatVarParser
      */
     public String parseString(byte[] aBuffer)
     {
-        return SasTextDecoding.decode(aBuffer, offset, length, charset, asciiCompatible);
+        return cutTolerant
+                ? SasTextDecoding.decodeSas7bdat(aBuffer, offset, length, charset, asciiCompatible,
+                        cutTails::increment)
+                : SasTextDecoding.decode(aBuffer, offset, length, charset, asciiCompatible);
+    }
+
+
+    /**
+     * The values of this variable whose cut character was dropped so far.
+     *
+     * @return the count
+     */
+    public long getCutTails()
+    {
+        return cutTails.sum();
     }
 
 }

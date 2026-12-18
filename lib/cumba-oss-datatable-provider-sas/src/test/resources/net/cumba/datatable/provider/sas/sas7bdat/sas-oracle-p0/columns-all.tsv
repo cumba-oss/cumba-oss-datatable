@@ -1,0 +1,18 @@
+libname	memname	varnum	name	type	length	npos	label	format	informat	xtype	transcode
+CORPUS	BIGEND	1	id	num	8	0				num	yes
+CORPUS	BIGEND	2	x	num	8	8		BEST16.		num	yes
+CORPUS	BIGEND	3	s	char	12	20				char	yes
+CORPUS	BIGEND	4	sh	num	4	16				num	yes
+CORPUS	UTF8	1	id	num	8	0				num	yes
+CORPUS	UTF8	2	txt	char	40	8	Größe — ラベル mit Umlauten und 日本語 (multi-byte label)	$CHAR40.		char	yes
+CORPUS	UTF8	3	short	char	6	48	Six bytes, two-byte chars			char	yes
+CORPUS	UTF8	4	longtxt	char	1000	54	Lng€Lng€Lng€Lng€Lng€Lng€Lng€Lng€Lng€Lng€Lng€Lng€Lng€Lng€Lng€Lng€Lng€Lng€Lng€Lng€Lng€Lng€Lng€Lng€Lng€Lng€Lng€Lng€Lng€Lng€Lng€Lng€Lng€Lng€Lng€Lng€Lng€Lng€Lng€Lng€Lng€Lng€Lng�			char	yes
+CORPUS	WLATIN1	1	id	num	8	0				num	yes
+CORPUS	WLATIN1	2	s	char	12	8	Latin-1 text äöü			char	yes
+CORPUS	BIGEND2	1	id	num	8	0				num	yes
+CORPUS	BIGEND2	2	s	char	12	16	Latin-1 text äöü			char	yes
+CORPUS	BIGEND2	3	x	num	8	8				num	yes
+CORPUS	UTF8B	1	id	num	8	0				num	yes
+CORPUS	UTF8B	2	txt	char	40	8	Größe — ラベル mit Umlauten und 日本語 (multi-byte label)	$CHAR40.		char	yes
+CORPUS	UTF8B	3	short	char	6	48	Six bytes, two-byte chars			char	yes
+CORPUS	UTF8B	4	longtxt	char	1000	54	Long € text			char	yes

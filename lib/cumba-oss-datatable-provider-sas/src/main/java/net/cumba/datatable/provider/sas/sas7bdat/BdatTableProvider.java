@@ -57,7 +57,9 @@ import net.cumba.datatable.values.MissingValue;
 import net.cumba.sasutils.PositionAwareInputStream;
 import net.cumba.sasutils.TextDecodingException;
 import net.cumba.sasutils.VariableType;
+import net.cumba.sasutils.bdat.BdatEncryption;
 import net.cumba.sasutils.bdat.DatasetBdat;
+import net.cumba.sasutils.bdat.EncryptedBdatException;
 import net.cumba.sasutils.bdat.FormatAndLabelSubHeader;
 import net.cumba.sasutils.bdat.ObservationIteratorBdat2;
 import net.cumba.sasutils.bdat.ParserBdat;
@@ -81,10 +83,11 @@ public class BdatTableProvider extends AbstractDataTableProvider
             .ofPattern("yyyy-MM-dd'T'HH:mm:ss", Locale.ROOT);
 
     /**
-     * The integer (one or two bytes) at the {@code SasFileConstants.ENCODING_OFFSET} indicates the
-     * character encoding of string data. The SAS_CHARACTER_ENCODINGS map links the values that are
-     * known to occur and the associated encoding. This list excludes encodings present in SAS but
-     * missing support in {@link java.nio.charset} <br/>
+     * The byte at file offset 70 ({@code SasFileConstants.ENCODING_OFFSET}), in either byte order
+     * ({@code DatasetBdat.getEncodingByte()}), indicates the character encoding of string data. The
+     * SAS_CHARACTER_ENCODINGS map links the values that are known to occur and the associated
+     * encoding. This list excludes encodings present in SAS but missing support in
+     * {@link java.nio.charset} <br/>
      * This list is copied from parso library (https://github.com/epam/parso)
      */
     public static final Map<Byte, String> SAS_CHARACTER_ENCODINGS;
@@ -336,8 +339,8 @@ public class BdatTableProvider extends AbstractDataTableProvider
             {
                 // the reopener serves text SAS stored after the data pages (FR-D14); the rows
                 // keep reading pais
-                DatasetBdat bdat = new ParserBdat().parseDataset(null, null, pais,
-                        () -> URIHelper.openStream(aUri));
+                DatasetBdat bdat = parse(aUri, () -> new ParserBdat().parseDataset(null, null, pais,
+                        () -> URIHelper.openStream(aUri)));
                 return provide(aUri, pais, bdat, mmapCandidate(aUri));
             }
         }
@@ -352,8 +355,8 @@ public class BdatTableProvider extends AbstractDataTableProvider
             try (PositionAwareInputStream pais = new PositionAwareInputStream(in))
             {
                 // the reopener serves text SAS stored after the data pages (FR-D14)
-                DatasetBdat bdat = new ParserBdat().parseDataset(null, null, pais,
-                        () -> URIHelper.openStream(aUri));
+                DatasetBdat bdat = parse(aUri, () -> new ParserBdat().parseDataset(null, null, pais,
+                        () -> URIHelper.openStream(aUri)));
                 return buildMeta(aUri, bdat);
             }
         }
@@ -444,8 +447,7 @@ public class BdatTableProvider extends AbstractDataTableProvider
     private Charset applyCharset(DatasetBdat aDataSet)
     {
         Charset override = charsetOverride;
-        Charset charset = override != null ? override
-                : resolveCharset(aDataSet.getHeader2().encoding & 0xFF);
+        Charset charset = override != null ? override : resolveCharset(aDataSet.getEncodingByte());
         aDataSet.setTextCharset(charset);
         return charset;
     }
@@ -454,7 +456,7 @@ public class BdatTableProvider extends AbstractDataTableProvider
     /** {@code EncodingSource}: {@code DECLARED} when the effective charset is the declared one. */
     private String encodingSource(DatasetBdat aDataSet, Charset aCharset)
     {
-        int encoding = aDataSet.getHeader2().encoding & 0xFF;
+        int encoding = aDataSet.getEncodingByte();
         String declaredSource = resolveEncodingSource(encoding);
         if (charsetOverride == null)
         {
@@ -474,7 +476,7 @@ public class BdatTableProvider extends AbstractDataTableProvider
         {
             return "the \"Charset\" option";
         }
-        int encoding = aDataSet.getHeader2().encoding & 0xFF;
+        int encoding = aDataSet.getEncodingByte();
         if (DataTableMetaSupport.ENCODING_SOURCE_DECLARED.equals(resolveEncodingSource(encoding)))
         {
             return "the file's declared encoding";
@@ -487,6 +489,66 @@ public class BdatTableProvider extends AbstractDataTableProvider
     private String remedy()
     {
         return charsetOverride != null ? REMEDY_OVERRIDE : REMEDY_DECLARED;
+    }
+
+    /** A parse of the file's header and metadata pages. */
+    @FunctionalInterface
+    private interface BdatParse
+    {
+
+        DatasetBdat parse() throws IOException;
+    }
+
+    /**
+     * Runs {@code aParse}; an encrypted member fails naming the file, the kind and what it needs
+     * (RD-D5: SAS's ENCRYPT=YES / ENCRYPT=AES markers, recognised before the metadata pages).
+     */
+    private static DatasetBdat parse(URI aUri, BdatParse aParse) throws IOException
+    {
+        try
+        {
+            return aParse.parse();
+        }
+        catch (EncryptedBdatException e)
+        {
+            BdatEncryption kind = e.getEncryption();
+            throw new IOException(sourceLabel(aUri) + " is encrypted by SAS (" + kind.option()
+                    + ") and cannot be read without its "
+                    + (kind == BdatEncryption.AES ? "key" : "password")
+                    + ". Open it in a SAS session that has it.", e);
+        }
+    }
+
+
+    /**
+     * One DEBUG line per member that held values SAS cut mid-character (the cut character is
+     * dropped silently, as SAS shows the values; RD-Q1 (a)), counted per column.
+     */
+    private static void logCutTails(URI aUri, List<BdatVarParser> aParsers)
+    {
+        if (!LOGGER.isLoggable(Level.DEBUG))
+        {
+            return;
+        }
+        StringBuilder columns = new StringBuilder();
+        long total = 0;
+        for (BdatVarParser parser : aParsers)
+        {
+            long cut = parser.getCutTails();
+            if (cut > 0)
+            {
+                total += cut;
+                columns.append(columns.isEmpty() ? "" : ", ").append(parser.getBdatVar().getName())
+                        .append(": ").append(cut);
+            }
+        }
+        if (total > 0)
+        {
+            LOGGER.log(Level.DEBUG,
+                    "{0}: dropped the cut multi-byte character at the end of {1}"
+                            + " value(s) SAS cut at their column length ({2})",
+                    sourceLabel(aUri), total, columns);
+        }
     }
 
 
@@ -624,7 +686,7 @@ public class BdatTableProvider extends AbstractDataTableProvider
      */
     public IDataTable provide(URI aUri, File aFile) throws IOException
     {
-        DatasetBdat bdat = new ParserBdat().parseDataset(aFile);
+        DatasetBdat bdat = parse(aUri, () -> new ParserBdat().parseDataset(aFile));
         try (InputStream in = new FileInputStream(aFile))
         {
             return provide(aUri, in, bdat, isMmapEnabled() ? aFile : null);
@@ -697,9 +759,16 @@ public class BdatTableProvider extends AbstractDataTableProvider
 
         ByteOrder bo = aDataSet.getByteOrder().getByteOrder();
 
+        // A value SAS cut mid-character at its column's byte length loses the cut character, but
+        // only under the declared charset: SAS cuts in the declared encoding, so under any other
+        // one a cut-looking tail is the wrong charset and fails (RD-D2, RD-Q1 (a)).
+        int encodingByte = aDataSet.getEncodingByte();
+        boolean cutTolerant = DataTableMetaSupport.ENCODING_SOURCE_DECLARED
+                .equals(resolveEncodingSource(encodingByte))
+                && resolveCharset(encodingByte).equals(charset);
         for (VariableBdat variable : aDataSet.getVariables())
         {
-            parsers.add(new BdatVarParser(variable, charset, bo));
+            parsers.add(new BdatVarParser(variable, charset, bo, cutTolerant));
         }
 
         DataTableMeta builtMeta = dtms.getTableMeta().build();
@@ -758,6 +827,7 @@ public class BdatTableProvider extends AbstractDataTableProvider
 
         checkAllRowsRead(aDataSet.getRowCount(), aDataSet.getDeletedObservationCount(),
                 identifiedDeletedRecords, table.getRowCount());
+        logCutTails(aUri, parsers);
         return table;
 
     }

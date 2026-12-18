@@ -100,6 +100,49 @@ public final class SasTextDecoding
     }
 
 
+    /**
+     * The SAS7BDAT variant of {@link #decode}: a multi-byte character SAS cut at the end of the
+     * stored field is dropped ({@link StrictText#decodeCutTolerant}), every other failure throws as
+     * {@link #decode} does. SAS cuts a value longer than its column at the column's byte length,
+     * mid-character and silently, and shows the text before the cut; the owner ruled the cut tail
+     * dropped (PLAN-bugfix-sas7bdat-reader-p0-differences RD-Q1 (a); SD-D44 item 5). Only for a
+     * whole field read with the file's declared charset - the caller decides. XPT keeps
+     * {@link #decode} (XU-Q8 ⓐ: it records no encoding).
+     *
+     * @param aBytes
+     *            the observation bytes
+     * @param aOffset
+     *            the value's first byte
+     * @param aLength
+     *            the value's length in bytes: the whole stored field
+     * @param aCharset
+     *            the file's declared charset
+     * @param aAsciiCompatible
+     *            {@link #isAsciiCompatible(Charset)} of {@code aCharset}
+     * @param aOnCut
+     *            run once when a cut character is dropped (the reader counts them)
+     * @return the text
+     * @throws UndecodableTextException
+     *             if the bytes do not decode for any other reason
+     */
+    public static String decodeSas7bdat(byte[] aBytes, int aOffset, int aLength, Charset aCharset,
+            boolean aAsciiCompatible, Runnable aOnCut)
+    {
+        if (aAsciiCompatible && isAscii(aBytes, aOffset, aLength))
+        {
+            return new String(aBytes, aOffset, aLength, StandardCharsets.ISO_8859_1);
+        }
+        try
+        {
+            return StrictText.decodeCutTolerant(aBytes, aOffset, aLength, aCharset, aOnCut);
+        }
+        catch (TextDecodingException e)
+        {
+            throw new UndecodableTextException(e);
+        }
+    }
+
+
     private static boolean isAscii(byte[] aBytes, int aOffset, int aLength)
     {
         int end = aOffset + aLength;
