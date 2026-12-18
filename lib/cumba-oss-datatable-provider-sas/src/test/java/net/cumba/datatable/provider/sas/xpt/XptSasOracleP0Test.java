@@ -123,6 +123,11 @@ class XptSasOracleP0Test
         {
             List<String[]> sas = csv("zv_counts_direct.csv");
             assertEquals(12, sas.size());
+            // a plain file URI opens the file's first member: zv_z0_mid.xpt's Z0, named as such
+            IOException plain = assertThrows(IOException.class, () -> new XptTableProvider()
+                    .provide(materialise("zv_z0_mid.xpt").toUri(), XptProviderSupplier.FI_XPT));
+            assertTrue(String.valueOf(plain.getMessage()).contains("zv_z0_mid.xpt#Z0"),
+                    plain.getMessage());
             for (String[] cells : sas)
             {
                 String name = cells[1].toUpperCase(Locale.ROOT);
@@ -139,7 +144,8 @@ class XptSasOracleP0Test
                     IOException e = assertThrows(IOException.class,
                             () -> new XptTableProvider().provide(uri, XptProviderSupplier.FI_XPT),
                             where);
-                    assertTrue(String.valueOf(e.getMessage()).contains(name)
+                    String named = cells[0] + ".xpt#" + name;
+                    assertTrue(String.valueOf(e.getMessage()).contains(named)
                             && e.getMessage().contains("no variables"), e.getMessage());
                     try (IDataTableLibrary library = new XptLibraryProvider().provide(
                             materialise(cells[0] + ".xpt").toUri(), XptProviderSupplier.FI_XPT,
@@ -147,8 +153,14 @@ class XptSasOracleP0Test
                     {
                         XptLibraryMember m = ((XptLibrary) library).getMembers()
                                 .filter(x -> x.getName().equals(name)).findFirst().orElseThrow();
-                        assertThrows(IOException.class, () -> new XptTableProvider().provide(m,
-                                XptProviderSupplier.FI_XPT, Map.of()), where);
+                        IOException fromLibrary = assertThrows(IOException.class,
+                                () -> new XptTableProvider().provide(m, XptProviderSupplier.FI_XPT,
+                                        Map.of()),
+                                where);
+                        assertTrue(
+                                String.valueOf(fromLibrary.getMessage()).contains(named)
+                                        && fromLibrary.getMessage().contains("no variables"),
+                                fromLibrary.getMessage());
                     }
                 }
                 else

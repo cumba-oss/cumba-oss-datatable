@@ -715,7 +715,11 @@ public class XptTableProvider extends AbstractDataTableProvider
             // SAS writes such a member with an empty data section and reads it as 0 rows; a table
             // needs a column, so say what the member is instead of letting the table parser
             // fail with an unrelated "At least 1 column must be specified!".
-            throw new IOException(sourceLabel(aUri, aDataSet)
+            // name the member also for a plain file URI, which opens the file's first member
+            String file = sourceLabel(aUri, aDataSet);
+            String member = file.endsWith("#" + aDataSet.getName()) ? file
+                    : file + "#" + aDataSet.getName();
+            throw new IOException(member
                     + " has no variables: SAS reads it as 0 rows, and a table needs at least one"
                     + " column.");
         }
