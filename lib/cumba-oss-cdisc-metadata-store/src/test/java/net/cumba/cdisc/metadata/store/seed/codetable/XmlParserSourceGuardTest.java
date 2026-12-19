@@ -72,7 +72,7 @@ class XmlParserSourceGuardTest
     /**
      * Every Java file under {@code src/main/java} of this module (fewer: the scan lost its reach).
      */
-    private static final int MIN_MAIN_FILES = 91;
+    private static final int MIN_MAIN_FILES = 98;
 
     /** A main file the scan must have read. */
     private static final String MAIN_ANCHOR = "src/main/java/net/cumba/cdisc/metadata/store/seed/codetable/CodetableFolderReader.java";
